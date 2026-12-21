@@ -1,31 +1,11 @@
 #!/bin/bash
 set -euo pipefail
-export ANDROID_USER_HOME="$RUNNER_TEMP/android"
-export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
-mkdir -p "$ANDROID_AVD_HOME" "$HOME/.android"
 sdk="$ANDROID_HOME"
-export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
-image='system-images;android-35;google_apis;x86_64'
-sdkmanager "$image" platform-tools emulator > "$RUNNER_TEMP/sdk.log"
-avdmanager create avd -n magua -k "$image" --device pixel_4 -p "$ANDROID_AVD_HOME/magua.avd" <<<no
-avdmanager list avd
-test -s "$ANDROID_AVD_HOME/magua.ini"
+export PATH="$sdk/emulator:$sdk/platform-tools:$PATH"
 emulator -list-avds | grep -F magua
+emulator -accel-check
 adb start-server
-accel=on
-runner=()
-if [[ ! -w /dev/kvm ]]; then
-  # Only this emulator process on a temporary hosted VM needs the existing
-  # kvm group. Keep the current uid, device ACLs and group database unchanged.
-  test "${RUNNER_ENVIRONMENT:-}" = github-hosted
-  test -c /dev/kvm
-  stat -c '%A %U %G' /dev/kvm
-  test "$(stat -c %G /dev/kvm)" = kvm
-  runner=(sudo -n -u "$(id -un)" -g kvm -- /usr/bin/env "HOME=$HOME"
-          "ANDROID_HOME=$sdk" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" "ANDROID_USER_HOME=$ANDROID_USER_HOME")
-fi
-"${runner[@]}" "$sdk/emulator/emulator" -accel-check
-"${runner[@]}" "$sdk/emulator/emulator" -accel "$accel" -avd magua -no-window -no-metrics -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back none -camera-front none -memory 2560 -cores 3 -skin 720x1280 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+emulator -accel on -avd magua -no-window -no-metrics -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back none -camera-front none -memory 2560 -cores 3 -skin 720x1280 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT
 for n in {1..180}; do
@@ -34,11 +14,11 @@ for n in {1..180}; do
   sleep 1
 done
 if ! timeout 240s adb wait-for-device; then
-  echo "No Android target (accel=$accel)"
+  echo "No Android target (KVM)"
   tail -60 "$RUNNER_TEMP/emulator.log"
   exit 1
 fi
-echo "Device connected (accel=$accel)"
+echo "Device connected (KVM)"
 for attempt in {1..320}; do
   if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]]; then break; fi
   kill -0 "$pid"
