@@ -37,15 +37,17 @@ export function parseDesktopRelease(value: unknown): DesktopRelease {
 /** Product lineage, distinct from the engine, legacy installers and each other. */
 export const MAGUA_PRODUCT = 'magua.windows.preview'
 export const MAGUA_STABLE_PRODUCT = 'magua.windows.desktop'
+export const MAGUA_MAC_PREVIEW = 'com.maguanovel.desktop.preview'
 export interface MaguaIdentity {
-  readonly product: typeof MAGUA_PRODUCT | typeof MAGUA_STABLE_PRODUCT
+  readonly product: typeof MAGUA_PRODUCT | typeof MAGUA_STABLE_PRODUCT | typeof MAGUA_MAC_PREVIEW
   readonly version: string
   readonly runtime: string
 }
 
 /** Require an explicit engine pin even when the product happens to have the same version. */
 export function maguaIdentity(manifest: unknown): MaguaIdentity {
-  if (!isRecord(manifest) || (manifest.maguaProduct !== MAGUA_PRODUCT && manifest.maguaProduct !== MAGUA_STABLE_PRODUCT)
+  if (!isRecord(manifest) || (manifest.maguaProduct !== MAGUA_PRODUCT && manifest.maguaProduct !== MAGUA_STABLE_PRODUCT
+    && manifest.maguaProduct !== MAGUA_MAC_PREVIEW)
     || typeof manifest.version !== 'string' || valid(manifest.version) !== manifest.version
     || (manifest.maguaProduct === MAGUA_STABLE_PRODUCT && prerelease(manifest.version) !== null)
     || typeof manifest.maguaRuntimeVersion !== 'string' || valid(manifest.maguaRuntimeVersion) !== manifest.maguaRuntimeVersion) {

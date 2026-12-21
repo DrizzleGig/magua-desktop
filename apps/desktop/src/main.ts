@@ -81,11 +81,13 @@ import { installDesktopFileDrag } from './file-drag.ts'
 // Electron opens its cache before app.whenReady; a late setPath cannot move it.
 // Electron reads productName from the packaged manifest before creating any session.
 const packagedWindows = app.isPackaged && process.platform === 'win32'
-const dataName = packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
-const maguaProtocol = process.platform !== 'win32' ? 'magua' : dataName === 'Magua Desktop' ? 'magua-desktop' : 'magua-preview'
+const packagedMac = app.isPackaged && process.platform === 'darwin'
+const dataName = packagedMac ? 'Magua Mac Preview' : packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
+const maguaProtocol = packagedMac ? 'magua-mac-preview' : process.platform !== 'win32' ? 'magua' : dataName === 'Magua Desktop' ? 'magua-desktop' : 'magua-preview'
 const defaultUserData = join(app.getPath('appData'), dataName, 'desktop')
 const stableWindows = dataName === 'Magua Desktop'
-const launchWorkspaceEnv = stableWindows ? stableWindowsWorkspaceEnvironment(app.getPath('appData'))
+const launchWorkspaceEnv: import('./workspace-electron-paths.ts').WorkspaceElectronEnvironment = stableWindows ? stableWindowsWorkspaceEnvironment(app.getPath('appData'))
+  : packagedMac ? { MAGUA_WORKSPACE_ROOT: join(app.getPath('appData'), dataName, 'registry') }
   : packagedWindows ? { ...process.env, MAGUA_WORKSPACE_ROOT: join(app.getPath('appData'), dataName) } : process.env
 const workspaceElectronPaths = resolveWorkspaceElectronPaths({
   appDataPath: app.getPath('appData'),
@@ -142,7 +144,7 @@ import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
-import { maguaIdentity, assertMaguaRuntime, MAGUA_STABLE_PRODUCT } from './release.ts'
+import { maguaIdentity, assertMaguaRuntime, MAGUA_STABLE_PRODUCT, MAGUA_MAC_PREVIEW } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
@@ -492,7 +494,7 @@ async function main(): Promise<void> {
     syntax: process.platform === 'win32' ? 'win32' : 'posix',
     create: workspaceStartup.create,
     ...(launchWorkspaceEnv.MAGUA_WORKSPACE_ACTIVE === undefined ? {} : { activeId: launchWorkspaceEnv.MAGUA_WORKSPACE_ACTIVE }),
-    requireIsolation: stableWindows,
+    requireIsolation: stableWindows || packagedMac,
   })
   assertWorkspaceDataRootCoverage(workspaceBoot.manifests, workspaceRoot)
   // A new copy may enter the menu only after its SID has been fenced on every root at boot.
@@ -1187,6 +1189,9 @@ async function main(): Promise<void> {
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const product = maguaIdentity(manifest)
+  if (app.isPackaged && (product.product === MAGUA_MAC_PREVIEW) !== packagedMac) {
+    throw new Error('Magua: incorrect platform for the Mac test build')
+  }
   if (packagedWindows && (product.product === MAGUA_STABLE_PRODUCT) !== stableWindows) {
     throw new Error('Magua: packaged product and workspace identity do not match')
   }

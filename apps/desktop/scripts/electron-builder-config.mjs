@@ -117,14 +117,17 @@ export function createElectronBuilderConfig(
   const stable = desktopManifest.maguaProduct === 'magua.windows.desktop'
   if (!maguaRuntimeVersion || (!stable && desktopManifest.maguaProduct !== 'magua.windows.preview')
     || (packagesWindows && appId !== desktopManifest.maguaProduct)) throw new Error('Magua: desktop release identity required')
+  const macPreview = packagesMacOS && unsigned
+  if (macPreview && appId !== 'com.maguanovel.desktop.preview') throw new Error('Magua: invalid Mac test identity')
   const productName = packagesWindows ? (stable ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
-    protocols: [{ name: 'Magua', schemes: [packagesWindows ? (stable ? 'magua-desktop' : 'magua-preview') : 'magua'] }],
+    protocols: [{ name: 'Magua', schemes: [packagesWindows ? (stable ? 'magua-desktop' : 'magua-preview') : macPreview ? 'magua-mac-preview' : 'magua'] }],
     extraMetadata: {
       productName,
+      ...(macPreview ? { maguaProduct: appId } : {}),
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -199,7 +202,7 @@ export function createElectronBuilderConfig(
     ],
     mac: {
       icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-      category: 'public.app-category.developer-tools',
+      category: 'public.app-category.productivity',
       // macOS matches the application locale against this bundle, not Electron Framework resources.
       extendInfo: {
         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
