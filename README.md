@@ -2,9 +2,17 @@
 
 English | [中文](README.zh.md)
 
-开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
+[Try the web demo](https://maguanovel.com/) · [Windows x64 download and checksum](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1) · [MIT license](LICENSE)
 
-Magua is an open-source writing app for Windows. Select a passage, discuss how a scene could unfold, compare two drafts and ask readers with different preferences for feedback. You choose what goes into the manuscript and can undo an accepted change.
+**Magua is an open-source desktop app for writing fiction.** Select a passage, discuss the next scene with a writing agent, compare drafts and ask for feedback from different reader perspectives. You decide which words enter the manuscript. You can undo an accepted change.
+
+## One gesture, two endings
+
+A swordsman meets his master after ten years. His master switches the sword to his left hand. In chapter three, that gesture meant a lesson. This time, does the student put his sword away or switch hands too?
+
+[![Two drafts of the reunion. The student can decline the lesson or challenge the master. The demo lets you edit, accept and undo a draft.](assets/magua-en.gif)](https://maguanovel.com/)
+
+On the [website](https://maguanovel.com/), select **体验创作演示** to start the Chinese-language demo. Open the chapter three reference and choose an ending. Use **换个走向** to compare the other one, **采纳这一稿** to accept a draft and **撤销采纳** to undo it. The demo uses prewritten text and makes no model calls. Refreshing clears your edits.
 
 ## Four workspaces
 

@@ -2,9 +2,17 @@
 
 [English](README.md) | 中文
 
-开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
+[体验创作演示](https://maguanovel.com/) · [Windows x64 下载与校验](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1) · [MIT 许可证](LICENSE)
 
-Magua 是一款开源小说创作桌面应用。选中一段正文，和麻瓜讨论这一幕可以怎么写，对照两份试稿，再听听偏好不同的读者怎么想。是否采用由你决定，采用后也可以撤回。
+**Magua 麻瓜是一款开源的桌面小说创作 Agent。** 选中一段正文，和麻瓜讨论下一场戏，对照不同写法，听听偏好不同的模拟读者怎么想。哪句话进正文，由你决定。采纳之后，也可以撤回。
+
+## 同一个伏笔，两种写法
+
+十年后师徒重逢，师父把剑换到了左手。第三章里，右手是比试，换左手是要教他。这次，徒弟会收剑拒绝，还是也把剑换到左手？
+
+[![徒弟可以提前收剑，也可以反过来给师父喂招。演示展示了换个走向、改写、采纳与撤销。](assets/magua-zh.gif)](https://maguanovel.com/)
+
+在[官网](https://maguanovel.com/)点**体验创作演示**，查第三章的前文，选一个走向。点**换个走向**对照另一稿，改好后点**采纳这一稿**，再试试**撤销采纳**。网页用预写片段演示流程，不调用模型，刷新后清空改动。
 
 ## 四个工作区
 

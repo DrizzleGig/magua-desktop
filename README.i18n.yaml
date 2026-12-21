@@ -3,8 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /magua:
-  en: 24d558cdacdbdc7b
-  zh: 63c79c6434e24d6a
+  en: 52b1730da1ed9c4a
+  zh: 54c2915d9ca3670c
+/magua/one-gesture-two-endings:
+  en: 6d0906658991d98e
+  zh: 2d74d40b312bbafd
 /magua/four-workspaces:
   en: a4a5dd72a4450f71
   zh: 5e8b48ec26fdc965
