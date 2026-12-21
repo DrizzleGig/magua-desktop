@@ -1,17 +1,27 @@
 #!/bin/bash
 set -euo pipefail
-export ANDROID_EMULATOR_USE_SYSTEM_LIBS=1
+export ANDROID_USER_HOME="$RUNNER_TEMP/android"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 sdk="$ANDROID_HOME"
 export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
 image='system-images;android-35;google_apis;x86_64'
 sdkmanager "$image" platform-tools emulator > "$RUNNER_TEMP/sdk.log"
-echo no | avdmanager create avd --name magua --package "$image" --device pixel_4
+avdmanager create avd -n magua -k "$image" --device pixel_4 -p "$ANDROID_AVD_HOME/magua.avd" <<<no
+avdmanager list avd
+test -s "$ANDROID_AVD_HOME/magua.ini"
+emulator -list-avds | grep -F magua
 accel=auto
 if [[ ! -w /dev/kvm ]]; then accel=off; fi
 emulator -accel "$accel" -avd magua -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-snapshot-save -camera-back none -camera-front none -memory 2048 -cores 2 -skin 720x1280 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT
-if ! timeout 70s adb wait-for-device; then
+for n in {1..90}; do
+  if ! kill -0 "$pid" 2>/dev/null; then tail -50 "$RUNNER_TEMP/emulator.log"; exit 1; fi
+  if adb devices | grep -q 'emulator-'; then break; fi
+  sleep 1
+done
+if ! timeout 90s adb wait-for-device; then
   echo "No Android target (accel=$accel)"
   tail -60 "$RUNNER_TEMP/emulator.log"
   exit 1
