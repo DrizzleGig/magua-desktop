@@ -1,5 +1,5 @@
 name: Magua Windows x64 build
-run-name: Verify unsigned Windows installer from v1.0.0
+run-name: Verify unsigned Windows installer from v1.0.1
 on:
   workflow_dispatch:
 
@@ -16,7 +16,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 55
     env:
-      SOURCE_COMMIT: 2cf6737285604c72f8e2bb5cde5459a7c62d5481
+      SOURCE_COMMIT: b7166e2616ad04bc5b7dde1c377a95e0dcdc04ef
       DSH_DESKTOP_BUILD_ROOT: D:\mb
       PNPM_CONFIG_STORE_DIR: D:\mp
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -40,7 +40,7 @@ jobs:
         shell: pwsh
         run: |
           if ((git rev-parse HEAD) -cne $env:SOURCE_COMMIT) { throw 'Unexpected source revision' }
-          if ((git rev-parse 'HEAD^{tree}') -cne 'e07b4f535d715d91df9e8351916ecd0075424a37') { throw 'Unexpected release tree' }
+          if ((git rev-parse 'HEAD^{tree}') -cne 'a6ef57254568c1e7f0ba84a63c5bcd6d0250b943') { throw 'Unexpected release tree' }
           npm install --global pnpm@11.28.5 --no-audit --no-fund
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if ((pnpm --version) -cne '11.28.5') { throw 'Unexpected pnpm version' }
@@ -48,7 +48,7 @@ jobs:
       - name: Build Windows x64 without publication or signing credentials
         shell: pwsh
         run: |
-          # The v1.0.0 TS build emits these four siblings of types.ts. Keep
+          # The v1.0.1 TS build emits these four siblings of types.ts. Keep
           # generated outputs out of Git's source-state check in this job only.
           $generated = @('types.d.ts', 'types.d.ts.map', 'types.js', 'types.js.map')
           foreach ($name in $generated) {
@@ -65,9 +65,9 @@ jobs:
       - name: Verify the package and record provenance
         shell: pwsh
         run: |
-          $exe = Join-Path $env:DSH_DESKTOP_BUILD_ROOT 'targets\win-x64\unsigned-artifacts\magua-1.0.0-win-x64-unsigned.exe'
+          $exe = Join-Path $env:DSH_DESKTOP_BUILD_ROOT 'targets\win-x64\unsigned-artifacts\magua-1.0.1-win-x64-unsigned.exe'
           $file = Get-Item -LiteralPath $exe
-          if (!$file.Length -or $file.VersionInfo.ProductVersion -notmatch '^1\.0\.0($|\.)') { throw 'Unexpected installer version' }
+          if (!$file.Length -or $file.VersionInfo.ProductVersion -notmatch '^1\.0\.1($|\.)') { throw 'Unexpected installer version' }
           if ((Get-AuthenticodeSignature -LiteralPath $exe).Status -ne 'NotSigned') { throw 'Expected an unsigned installer' }
           $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant()
           @(
@@ -84,7 +84,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: magua-windows-x64-unsigned-verification
-          path: D:/mb/targets/win-x64/unsigned-artifacts/magua-1.0.0-win-x64-unsigned.exe
+          path: D:/mb/targets/win-x64/unsigned-artifacts/magua-1.0.1-win-x64-unsigned.exe
           if-no-files-found: error
           retention-days: 1
           compression-level: 0
