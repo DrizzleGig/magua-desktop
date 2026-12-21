@@ -1,21 +1,32 @@
 #!/bin/bash
 set -euo pipefail
+export ANDROID_EMULATOR_USE_SYSTEM_LIBS=1
 sdk="$ANDROID_HOME"
 export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
 image='system-images;android-35;google_apis;x86_64'
 sdkmanager "$image" platform-tools emulator > "$RUNNER_TEMP/sdk.log"
-echo no | avdmanager create avd --name magua --package "$image" --device pixel_6
+echo no | avdmanager create avd --name magua --package "$image" --device pixel_4
 accel=auto
 if [[ ! -w /dev/kvm ]]; then accel=off; fi
-emulator -accel "$accel" -avd magua -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &
+emulator -accel "$accel" -avd magua -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -no-snapshot-save -camera-back none -camera-front none -memory 2048 -cores 2 -skin 720x1280 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT
-adb wait-for-device
+if ! timeout 70s adb wait-for-device; then
+  echo "No Android target (accel=$accel)"
+  tail -60 "$RUNNER_TEMP/emulator.log"
+  exit 1
+fi
+echo "Device connected (accel=$accel)"
 for attempt in {1..240}; do
   if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]]; then break; fi
   kill -0 "$pid"
   sleep 2
 done
+if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
+  tail -40 "$RUNNER_TEMP/emulator.log"
+  exit 1
+fi
+echo 'System booted'
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb install "$1"

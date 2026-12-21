@@ -143,21 +143,73 @@ public final class MainActivity extends Activity {
         } finally {conn.disconnect();}
     }
 
+    private int requestId = -1;
+    private String exportText;
+
+    private void choose(int id, JSONObject req, boolean exporting) {
+        if (requestId!=-1) {reply(id,false,"请先完成当前选择");return;}
+        Intent intent=new Intent(exporting ? Intent.ACTION_CREATE_DOCUMENT : Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        if (exporting) {
+            String name=req.optString("name");
+            intent.setType(name.endsWith(".json") ? "application/json" : "text/markdown");
+            intent.putExtra(Intent.EXTRA_TITLE,name);
+            exportText=req.optString("text");
+        } else {
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"text/plain","text/markdown","application/json","application/octet-stream"});
+        }
+        requestId=id;
+        try { startActivityForResult(intent,71); }
+        catch(Exception ex){ requestId=-1;exportText=null;reply(id,false,"无法打开系统文件选择器"); }
+    }
+
+    @Override protected void onActivityResult(int code,int result,Intent data) {
+        super.onActivityResult(code,result,data);
+        if(code!=71||requestId<0)return;
+        final int id=requestId;
+        final String writing=exportText;
+        requestId=-1;exportText=null;
+        if(result!=RESULT_OK||data==null||data.getData()==null){reply(id,true,null);return;}
+        final Uri uri=data.getData();
+        if(!"content".equals(uri.getScheme())){reply(id,false,"请通过系统文件选择器选择文档");return;}
+        DISK.execute(()->{
+            try {
+                if(writing!=null){
+                    try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){
+                        if(out==null)throw new IOException();
+                        out.write(writing.getBytes(StandardCharsets.UTF_8));
+                    }
+                    reply(id,true,"ok");
+                }else{
+                    String name="";
+                    String col=android.provider.OpenableColumns.DISPLAY_NAME;
+                    try(android.database.Cursor c=getContentResolver().query(uri,new String[]{col},null,null,null)){
+                        if(c!=null&&c.moveToFirst())name=c.getString(0);
+                    }
+                    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                    try(InputStream stream=getContentResolver().openInputStream(uri)){
+                        if(stream==null)throw new IOException();
+                        byte[] block=new byte[8192];int n;
+                        while((n=stream.read(block))!=-1){
+                            if(bytes.size()+n>LIMIT)throw new IOException();
+                            bytes.write(block,0,n);
+                        }
+                    }
+                    String raw=StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString();
+                    reply(id,true,new JSONObject().put("name",name).put("text",raw).toString());
+                }
+            }catch(Exception ex){reply(id,false,writing==null?"请检查文件是否为 8 MiB 内的 UTF-8 文本":"未能导出，请检查可用空间");}
+        });
+    }
     public final class Bridge {
         @JavascriptInterface public void postMessage(String json) {
             try {
                 JSONObject req=new JSONObject(json);
                 int id=req.getInt("id");
                 String op=req.getString("op");
-                if ("export".equals(op)) {
-                    runOnUiThread(()->{
-                        try {
-                            Intent intent=new Intent(Intent.ACTION_SEND).setType("text/plain")
-                                .putExtra(Intent.EXTRA_TEXT,req.optString("text"));
-                            startActivity(Intent.createChooser(intent,"导出文本"));
-                            reply(id,true,"ok");
-                        } catch(Exception ex){ reply(id,false,"无法打开分享，请复制文本"); }
-                    });
+                if ("export".equals(op) || "pick".equals(op)) {
+                    runOnUiThread(()->choose(id,req,"export".equals(op)));
                     return;
                 }
                 boolean model="model".equals(op);

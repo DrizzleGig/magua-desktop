@@ -47,6 +47,41 @@ const Book = (() => {
     change(u, append && u.text ? u.text+'\n'+u.proposal.text : u.proposal.text, true)
     u.proposal = null
   }
-  return {modes, unit, record, open, baseline, eligible, change, accept}
+  function previewImport(mode, file, shelf) {
+    if (!file || typeof file.text !== 'string' || !file.text.trim()) throw Error('文件为空')
+    let records
+    if (file.name.toLowerCase().endsWith('.json')) {
+      let source
+      try { source = open(mode,file.text) }
+      catch { throw Error('只接受本区导出的手机快照，不能跨区或覆盖导入') }
+      if (!source?.records.length) throw Error('快照里没有内容')
+      records=source.records.map(r=>{
+        const copy=record(mode,r.title+' · 副本',r.source)
+        copy.units=r.units.map(u=>{
+          const next=unit(u.name,u.text)
+          if (!u.history.every(x=>typeof x==='string') || !u.messages.every(x=>Array.isArray(x)&&x.length===2&&x.every(t=>typeof t==='string')))throw Error('快照记录不完整')
+          Object.assign(next,{input:u.input,notes:u.notes,messages:u.messages,history:u.history.slice(0,10)})
+          // IDs and revision ownership never transfer from an imported archive.
+          if (u.proposal!==null) {
+            if(typeof u.proposal?.text!=='string') throw Error('候选格式无效')
+            next.proposal={text:u.proposal.text,external:true}
+          }
+          if(u.id===r.current)copy.current=next.id
+          return next
+        })
+        return copy
+      })
+    } else {
+      if (!/\.(txt|md|markdown)$/i.test(file.name) || mode==='roleplay')throw Error('请选择本区手机快照，或在写作区导入 TXT、Markdown')
+      const name=file.name.replace(/\.[^.]+$/,'').slice(0,80)||'导入'
+      const r=record(mode,name,mode==='fanfic'?file.text:'')
+      if(mode!=='fanfic')r.units[0].text=file.text
+      records=[r]
+    }
+    const bytes=new TextEncoder().encode(JSON.stringify({...shelf,records:[...records,...shelf.records]})).length
+    if (bytes>8*1024*1024)throw Error('导入后将超出本区 8 MiB 的测试上限，原件未改变')
+    return records
+  }
+  return {previewImport, modes, unit, record, open, baseline, eligible, change, accept}
 })()
 if (typeof module !== 'undefined') module.exports = Book

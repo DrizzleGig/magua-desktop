@@ -39,3 +39,22 @@ test('Only explicit adoption can replace a branch and its original is retained',
   assert.equal(r.source,'原作')
   assert.equal(u.proposal,null)
 })
+
+test('Import copies never acquire editorial authority or cross spaces',()=>{
+  const shelf=Book.open('novel',null)
+  const r=Book.record('novel','作品')
+  const u=r.units[0]
+  u.text='原文'
+  u.proposal={...Book.baseline('novel',r,u),text:'旧候选'}
+  const file={name:'a.json',text:JSON.stringify({...shelf,generation:4,records:[r]})}
+  const [copy]=Book.previewImport('novel',file,shelf)
+  assert.notEqual(copy.id,r.id)
+  assert.equal(copy.current,copy.units[0].id)
+  assert.equal(copy.units[0].proposal.text,'旧候选')
+  assert.equal(Book.eligible('novel',copy,copy.units[0]),false)
+  assert.throws(()=>Book.previewImport('fanfic',file,Book.open('fanfic',null)))
+  const [fanfic]=Book.previewImport('fanfic',{name:'书稿.md',text:'原作'},Book.open('fanfic',null))
+  assert.equal(fanfic.source,'原作')
+  assert.equal(fanfic.units[0].text,'')
+  assert.equal(shelf.records.length,0)
+})

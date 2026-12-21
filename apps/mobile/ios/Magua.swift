@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 import WebKit
 
 @main
@@ -56,7 +57,7 @@ private final class NoRedirect: NSObject, URLSessionTaskDelegate {
     }
 }
 
-private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate {
+private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
     private var web: WKWebView!
     private let files = Bundle.main.bundleURL.appendingPathComponent("web",isDirectory:true)
     private let api = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
@@ -99,11 +100,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
               let id = obj["id"] as? Int, let op = obj["op"] as? String, let mode = obj["mode"] as? String else { return }
         let text = obj["text"] as? String ?? ""
         switch op {
-        case "export":
-            let share = UIActivityViewController(activityItems:[text],applicationActivities:nil)
-            share.popoverPresentationController?.sourceView = view
-            present(share,animated:true)
-            result(id,true,"ok")
+        case "export", "pick":
+            choose(id,name:op == "export" ? obj["name"] as? String : nil,text:text)
         case "model":
             ask(id,text,key:obj["key"] as? String ?? "")
         default:
@@ -116,6 +114,60 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                     DispatchQueue.main.async { self.result(id,false,"本机读写失败") }
                 }
             }
+        }
+    }
+
+    private var pickerID: Int?
+    private var exporting: URL?
+    private func choose(_ id: Int, name: String?, text: String) {
+        guard pickerID == nil else { result(id,false,"请先完成当前选择"); return }
+        let picker: UIDocumentPickerViewController
+        if let name=name {
+            guard (name as NSString).lastPathComponent == name && (name.hasSuffix(".md") || name.hasSuffix(".json"))
+                else { result(id,false,"文件名无效");return }
+            do {
+                let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+                try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false)
+                let file=folder.appendingPathComponent(name)
+                try Data(text.utf8).write(to:file,options:[.atomic,.completeFileProtection])
+                exporting=file
+                picker=UIDocumentPickerViewController(forExporting:[file],asCopy:true)
+            } catch { result(id,false,"导出失败，请检查可用空间");return }
+        } else {
+            picker=UIDocumentPickerViewController(forOpeningContentTypes:[.text,.json,UTType(filenameExtension:"md") ?? .plainText],asCopy:false)
+        }
+        pickerID=id
+        picker.delegate=self
+        picker.allowsMultipleSelection=false
+        present(picker,animated:true)
+    }
+    private func finishPick(_ ok:Bool,_ data:String?){
+        guard let id=pickerID else { return }
+        if let file=exporting {try? FileManager.default.removeItem(at:file)}
+        exporting=nil
+        pickerID=nil
+        result(id,ok,data)
+    }
+    func documentPickerWasCancelled(_ controller:UIDocumentPickerViewController){finishPick(true,nil)}
+    func documentPicker(_ controller:UIDocumentPickerViewController,didPickDocumentsAt urls:[URL]) {
+        if exporting != nil { finishPick(true,"ok");return }
+        guard let url=urls.first else {finishPick(true,nil);return}
+        Storage.queue.async {
+            let access=url.startAccessingSecurityScopedResource()
+            defer{ if access { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let stream=try FileHandle(forReadingFrom:url)
+                defer{try? stream.close()}
+                let limit=8*1024*1024
+                var bytes=Data()
+                while let block=try stream.read(upToCount:8192), !block.isEmpty {
+                    bytes.append(block)
+                    guard bytes.count<=limit else {throw Storage.Problem.invalid}
+                }
+                guard let str=String(data:bytes,encoding:.utf8) else {throw Storage.Problem.invalid}
+                let json=try JSONSerialization.data(withJSONObject:["name":url.lastPathComponent,"text":str])
+                DispatchQueue.main.async {self.finishPick(true,String(data:json,encoding:.utf8))}
+            }catch{ DispatchQueue.main.async {self.finishPick(false,"请检查文件是否为 8 MiB 内的 UTF-8 文本")} }
         }
     }
 

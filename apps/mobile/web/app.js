@@ -79,9 +79,11 @@ function sheet(title,body){
   modal.scrollTop=0
 }
 function closeSheet(){
+  review=incoming=null
   modal.close()
   modal.innerHTML=''
   if(fault) error(fault)
+  if(current && $('[data-do="proposal"]'))$('[data-do="proposal"]').textContent=current.proposal?'查看候选':'写候选稿'
 }
 function top(title,back='首页'){
   return '<nav>'+button('back',icon('back')+back,'flat')+'<span>'+esc(title)+'</span><small id="status"></small></nav>'
@@ -105,7 +107,7 @@ function catalogue(){
   ++session
   project=current=undefined
   const [name,,object,,caption]=space[mode]
-  screenRoot.innerHTML=top(name)+'<i class="art hero '+mode+'"></i><h1>'+name+'</h1><p class="muted">'+caption+'</p><div class="row">'+button('new',icon('plus')+'新建'+object,'primary')+button('connect','模型与连接','flat')+'</div>'+
+  screenRoot.innerHTML=top(name)+'<i class="art hero '+mode+'"></i><h1>'+name+'</h1><p class="muted">'+caption+'</p><div class="row">'+button('new',icon('plus')+'新建'+object,'primary')+button('connect','模型与连接','flat')+button('transfer','导入和备份','flat')+'</div>'+
     (db.records.length?db.records.map((r,i)=>listing('open',r.title,r.units.find(u=>u.id===r.current).name+' · '+r.units.length+' 个'+space[mode][3],i)).join(''):
     '<div class="empty"><h2>还没有'+object+'</h2><p class="muted">可以先离线创作，不需要配置模型。</p></div>')
   status(); window.scrollTo(0,0)
@@ -142,9 +144,9 @@ function room(){
 function proposal(){
   const p=current.proposal
   const valid=p && Book.eligible(mode,project,current)
-  const stale=p&&!valid&&p.text?.trim()
+  const stale=p&&(p.external||(!valid&&p.text?.trim()))
   sheet('候选与原文','<small>当前内容 · 第 '+current.revision+' 版</small><div class="block">'+esc(current.text)+'</div>'+
-    (stale?'<small>原稿已经改变，以下候选只供对照</small><div class="block">'+esc(p.text)+'</div>':
+    (stale?'<small>无法核实当前版本，以下候选只供对照</small><div class="block">'+esc(p.text)+'</div>':
     field('draft','候选全文',p?.text||'',true))+
     '<div class="row">'+(!stale?button('keep','存为候选')+button('accept','替换原文','primary')+button('append','接到末尾'):'')+
     (p?button('discard','放弃候选','flat'):'')+'</div>')
@@ -159,7 +161,7 @@ function chat(){
     field('input','想问什么？',current.input,true)+'<div class="row">'+button('note','记下想法')+button('ask','讨论')+button('suggest','试写候选','primary')+'</div>')
   modal.scrollTop=modal.scrollHeight
 }
-let review
+let review,incoming
 function preview(kind){
   if(!key)return connection()
   if(kind==='suggest' && current.proposal) throw Error('请先处理现有候选')
@@ -240,9 +242,42 @@ async function dispatch(action,i){
     case 'history':
       sheet('最近十次修改',current.history.map((text,j)=>'<div class="block">'+esc(text||'空白')+'</div>'+button('restore','恢复此版','',j)).join('')||'<p>尚无历史版本</p>');return
     case 'restore':Book.change(current,current.history[i],true);dirty();break
+    case 'transfer':{
+      const allow=mode!=='roleplay'
+      sheet('导入和备份','<small>本区最多保存 8 MiB。快照包含本区全部内容，包括对话、历史和未发送文字。明文文件请妥善保管。</small>'+
+        button('read',allow?'导入 TXT、Markdown 或本区快照':'导入本区快照')+
+        (db.records.length?button('backup','导出本区快照'):''))
+      return
+    }
+    case 'read':{
+      await flush()
+      const raw=await call('pick')
+      if(!raw)return
+      const file=JSON.parse(raw)
+      incoming=Book.previewImport(mode,file,db)
+      const first=incoming[0]
+      const snippet=(first.source||first.units[0].text||first.title).slice(0,300)
+      sheet('导入预览','<small>'+esc(file.name)+' · '+space[mode][0]+'</small>'+
+        '<div class="block">'+esc(snippet)+'</div><p>新建 '+incoming.length+' 个'+space[mode][2]+'，保留现有内容。快照中的候选仅供对照。</p>'+
+        button('import','确认导入','primary'))
+      return
+    }
+    case 'import':{
+      if(!incoming?.length)throw Error('请重新选择文件')
+      db.records=[...incoming,...db.records]
+      incoming=null
+      dirty()
+      closeSheet()
+      catalogue()
+      return
+    }
+    case 'backup':
+      await flush()
+      await call('export',{name:'Magua-'+mode+'-'+db.generation+'.json',text:JSON.stringify(db)})
+      return
     case 'export':
       await flush()
-      await call('export',{text:current.text,name:project.title+'-'+current.name})
+      await call('export',{text:current.text,name:(project.title+'-'+current.name).replace(/[^a-zA-Z0-9_\u3400-\u9fff-]/g,'_').slice(0,56)+'.md'})
       return
     case 'trial':
       sheet('本地试跑','<small>只展开 {{样本}}，不执行脚本，不联网。</small>'+field('sample','样本文字',current.notes,true)+button('render','查看展开结果')+'<div class="block" id="result"></div>');return
@@ -279,7 +314,11 @@ async function dispatch(action,i){
 document.addEventListener('input',e=>{
   const {id,value}=e.target
   if(!current)return
-  if(id==='page'){
+  if(id==='draft'){
+    if(current.proposal?.external)return
+    if(!current.proposal)current.proposal={...Book.baseline(mode,project,current),text:value}
+    else current.proposal.text=value
+  }else if(id==='page'){
     Book.change(current,value,firstChange)
     firstChange=false
   }else if(id==='sample'||id==='memory')current.notes=value
@@ -289,7 +328,7 @@ document.addEventListener('input',e=>{
 })
 async function run(action,i){
   if(working){
-    if(action==='close'&&modal.open){session++;closeSheet()}
+    if(action==='close'&&modal.open&&!$('#sheet [data-do="read"]')){session++;closeSheet()}
     return
   }
   working=true
