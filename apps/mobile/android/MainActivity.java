@@ -6,7 +6,9 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.util.AtomicFile;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.webkit.*;
+import android.widget.FrameLayout;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
@@ -23,14 +25,25 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         page = new WebView(this);
-        setContentView(page);
+        // WebView may paint over its own padding. Size its parent around the
+        // status bar, keyboard, camera cutout and gesture area on Android 15+.
+        FrameLayout frame = new FrameLayout(this);
+        frame.addView(page);
+        setContentView(frame);
         if (android.os.Build.VERSION.SDK_INT >= 35) {
-            page.setOnApplyWindowInsetsListener((v, insets) -> {
+            frame.setOnApplyWindowInsetsListener((v, insets) -> {
                 android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars()
                     | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
                 v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+                boolean dark = getResources().getConfiguration().isNightModeActive();
+                frame.setBackgroundColor(dark ? 0xff1d1e26 : 0xffffffff);
+                int light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                WindowInsetsController controller = v.getWindowInsetsController();
+                if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : light, light);
                 return WindowInsets.CONSUMED;
             });
+            frame.requestApplyInsets();
         }
         WebSettings settings = page.getSettings();
         settings.setJavaScriptEnabled(true);

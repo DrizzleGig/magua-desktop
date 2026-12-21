@@ -54,3 +54,12 @@ summary{cursor:pointer}
 #status{font-size:12px}
 @media(max-width:350px){main{padding-inline:13px}.tiles{gap:10px}.tile span{font-size:15px}.tile small{font-size:12px}.brand{padding-bottom:22px}}
 @media(max-height:660px){.brand{padding-bottom:18px}.tiles{margin-top:16px}}
+@media(max-width:300px),(max-height:560px) and (orientation:portrait){
+  .brand{padding:7px 0;font-size:18px}.brand img{width:30px;height:30px}
+  .home h1{font-size:19px;margin-bottom:3px}.home>p,.home>small{font-size:12px;margin-bottom:4px}
+  .tiles{max-width:236px;gap:8px;margin:8px auto}.tile{padding-bottom:6px;border-radius:12px}
+  .tile .art{margin-bottom:5px}.tile span{font-size:14px;margin:0 8px 1px;gap:4px}
+  .tile span svg{width:16px;height:16px}.tile small{font-size:11px;margin-inline:8px}
+  nav{padding-block:4px;margin-bottom:10px}.stack{gap:9px}
+  textarea.page{min-height:144px;height:40vh}.hero{width:86px}
+}
