@@ -12,12 +12,20 @@ avdmanager list avd
 test -s "$ANDROID_AVD_HOME/magua.ini"
 emulator -list-avds | grep -F magua
 adb start-server
-accel=auto
+accel=on
+runner=()
 if [[ ! -w /dev/kvm ]]; then
-  export ANDROID_I_WANT_MY_TCG=yes
-  accel=off
+  # Only this emulator process on a temporary hosted VM needs the existing
+  # kvm group. Keep the current uid, device ACLs and group database unchanged.
+  test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+  test -c /dev/kvm
+  stat -c '%A %U %G' /dev/kvm
+  test "$(stat -c %G /dev/kvm)" = kvm
+  runner=(sudo -n -u "$(id -un)" -g kvm -- /usr/bin/env "HOME=$HOME"
+          "ANDROID_HOME=$sdk" "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" "ANDROID_USER_HOME=$ANDROID_USER_HOME")
 fi
-emulator -accel "$accel" -avd magua -no-window -no-metrics -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back none -camera-front none -memory 2560 -cores 3 -skin 720x1280 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+"${runner[@]}" "$sdk/emulator/emulator" -accel-check
+"${runner[@]}" "$sdk/emulator/emulator" -accel "$accel" -avd magua -no-window -no-metrics -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -camera-back none -camera-front none -memory 2560 -cores 3 -skin 720x1280 > "$RUNNER_TEMP/emulator.log" 2>&1 &
 pid=$!
 trap 'adb emu kill || true' EXIT
 for n in {1..180}; do
@@ -42,15 +50,21 @@ if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" != 1 ]]; then
 fi
 echo 'System booted'
 adb shell input keyevent KEYCODE_WAKEUP
-adb shell settings put secure show_ime_with_hard_keyboard 1
+adb shell settings put secure show_ime_with_hard_keyboard 0
 adb shell wm dismiss-keyguard
-adb install "$1"
+for n in {1..60}; do
+  if adb shell pm path android 2>/dev/null | grep -q '^package:'; then break; fi
+  sleep 2
+done
+adb shell pm path android | grep '^package:'
+adb install --no-incremental "$1"
 app=com.maguanovel.mobile.preview
 launch() {
   adb shell am start -W -n "$app/.MainActivity"
   sleep 4
 }
 find_ui() {
+  echo "Checking screen for $1"
   for attempt in {1..6}; do
     adb shell uiautomator dump /sdcard/phone.xml >/dev/null || { sleep 1; continue; }
     adb exec-out cat /sdcard/phone.xml > "$RUNNER_TEMP/ui.xml"
@@ -70,10 +84,11 @@ PY
     then return; fi
     sleep 1
   done
-  cat "$RUNNER_TEMP/ui.xml" | head -c 1800
+  head -c 4600 "$RUNNER_TEMP/ui.xml"
   exit 1
 }
 launch
+adb exec-out screencap -p > "$RUNNER_TEMP/android-home.png"
 find_ui '长篇小说'
 find_ui '新建作品'
 find_ui 'android.widget.EditText'
@@ -89,4 +104,5 @@ launch
 find_ui '长篇小说'
 find_ui 'TestBook'
 find_ui 'River123' check
+adb exec-out screencap -p > "$RUNNER_TEMP/android-reopened.png"
 echo 'Cold start and saved text verified'
