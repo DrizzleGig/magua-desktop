@@ -1,15 +1,10 @@
 #!/bin/bash
-# This check runs on an ephemeral Apple Silicon runner with an empty user profile.
+# Mount the exact, already hashed and uploaded DMG in a fresh account.
 set -euo pipefail
 test "$GITHUB_ACTIONS" = true
-out="$RUNNER_TEMP/mac-test"
 mount="$RUNNER_TEMP/magua-volume"
-mkdir "$out" "$mount"
-dir="$DSH_DESKTOP_BUILD_ROOT/targets/mac-arm64/unsigned-artifacts"
-image=("$dir"/*-mac-arm64-unsigned.dmg)
-test "${#image[@]}" = 1
-test -s "${image[0]}"
-hdiutil verify "${image[0]}"
+mkdir "$mount"
+image=("$RUNNER_TEMP/mac-test/"*.dmg)
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "${image[0]}"
 trap 'hdiutil detach "$mount" || true' EXIT
 app="$mount/Magua.app/Contents"
@@ -52,8 +47,3 @@ for i in {1..15}; do
 done
 if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid"; fi
 wait "$pid" || true
-cp "${image[0]}" "$out/"
-cd "$out"
-shasum -a 256 *.dmg | tee SHA256SUMS.txt
-printf 'Magua Apple Silicon test build\nSource %s\nNo Developer ID or notarization. Ad-hoc app signature only. Use sample data.\n' "$GITHUB_SHA" > BUILD.txt
-cat BUILD.txt SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"

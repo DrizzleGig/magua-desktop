@@ -34,7 +34,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           df -h .
           node apps/desktop/scripts/probe-mac-workspace.mjs
-          echo "DSH_DESKTOP_BUILD_ROOT=$RUNNER_TEMP/magua" >> "$GITHUB_ENV"
+          # electron-builder matches unpack patterns against sources below appDir.
+          echo "DSH_DESKTOP_BUILD_ROOT=$GITHUB_WORKSPACE/apps/desktop/.desktop-build" >> "$GITHUB_ENV"
           npm install --global pnpm@11.28.5 --no-audit --no-fund
           test "$(pnpm --version)" = 11.28.5
           pnpm install --frozen-lockfile
@@ -50,8 +51,22 @@ jobs:
           pnpm run package:desktop:mac:arm64:unsigned
           git status --short
           test -z "$(git status --porcelain)"
-      - name: Check mounted image, provenance and app launch
-        run: bash apps/desktop/scripts/check-magua-mac.sh
+      - name: Verify disk image and record its checksum
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          out="$RUNNER_TEMP/mac-test"
+          mkdir "$out"
+          dir="$DSH_DESKTOP_BUILD_ROOT/targets/mac-arm64/unsigned-artifacts"
+          image=("$dir"/*-mac-arm64-unsigned.dmg)
+          test "${#image[@]}" = 1
+          test -s "${image[0]}"
+          hdiutil verify "${image[0]}"
+          cp "${image[0]}" "$out/"
+          cd "$out"
+          shasum -a 256 *.dmg | tee SHA256SUMS.txt
+          printf 'Magua Apple Silicon test build\nSource %s\nNo Developer ID or notarization. Ad-hoc app signature only. Use sample data.\n' "$GITHUB_SHA" > BUILD.txt
+          cat BUILD.txt SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: magua-mac-arm64-unsigned-test
@@ -59,3 +74,5 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+      - name: Check mounted image, provenance and app launch
+        run: bash apps/desktop/scripts/check-magua-mac.sh
