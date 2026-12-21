@@ -12,7 +12,7 @@ jobs:
   dmg:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/macos-arm64'
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 55
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -33,6 +33,7 @@ jobs:
           test "$(node -p process.arch)" = arm64
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           df -h .
+          node apps/desktop/scripts/probe-mac-workspace.mjs
           echo "DSH_DESKTOP_BUILD_ROOT=$RUNNER_TEMP/magua" >> "$GITHUB_ENV"
           npm install --global pnpm@11.28.5 --no-audit --no-fund
           test "$(pnpm --version)" = 11.28.5

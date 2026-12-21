@@ -36,13 +36,21 @@ for attempt in {1..60}; do
   sleep 1
 done
 sleep 6
-kill -0 "$pid"
+if ! kill -0 "$pid" || ! test -d "$registry/workspaces/ws-novel/library"; then
+  grep -Ei "error|failed|workspace|fatal" "$log" | sed -E 's/(token|key)=[^ &]+/REDACTED/g' | tail -20 || true
+  exit 1
+fi
 for mode in novel fanfic roleplay creative; do test -d "$registry/workspaces/ws-$mode"; done
 if grep -Eiq 'fatal error|uncaught exception|error in main process|failed to start host' "$log"; then
   echo "Startup reported a failure"
   exit 1
 fi
 kill -TERM "$pid"
+for i in {1..15}; do
+  if ! kill -0 "$pid" 2>/dev/null; then break; fi
+  sleep 1
+done
+if kill -0 "$pid" 2>/dev/null; then kill -KILL "$pid"; fi
 wait "$pid" || true
 cp "${image[0]}" "$out/"
 cd "$out"

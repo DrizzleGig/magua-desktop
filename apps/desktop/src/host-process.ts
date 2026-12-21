@@ -5,6 +5,7 @@ import { DesktopParentAuthentication } from './parent-authentication.ts'
 import { join } from 'node:path'
 import { z } from 'zod'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
+import { macWorkspaceCommand } from './mac-workspace-command.ts'
 import { desktopNodeEnvironment } from './node-environment.ts'
 import { parsePluginOperationRecord, type PluginOperationRecord, type PluginOperationRunId } from '@deepseek-ai/dsh-plugin-manager/diagnostic'
 
@@ -212,6 +213,8 @@ export interface DesktopHostProcessOptions {
   readonly channels?: readonly DesktopHostChannel[]
   /** Windows restricted-token launcher configuration; absent runs the Host directly. */
   readonly isolation?: DesktopHostIsolation | undefined
+  /** Registry protected by the macOS Host launcher in the packaged preview. */
+  readonly macRegistry?: string
   /** Workspace identity the Host must find in its profile and match on argv. */
   readonly workspaceIdentity?: DesktopHostWorkspaceIdentity
 }
@@ -307,7 +310,14 @@ export class DesktopHostProcess {
       ...isolation.deniedFenceSids.flatMap(sid => ['--deny-fence-sid', sid]),
       '--', this.node, ...hostArgs,
     ]
-    const child = spawn(this.node, args, {
+    const { macRegistry } = this.options
+    if (macRegistry && (!workspaceIdentity || process.platform !== 'darwin' || isolation)) {
+      throw new Error('Magua: invalid Mac Host identity')
+    }
+    const command = macRegistry && workspaceIdentity
+      ? macWorkspaceCommand(macRegistry, workspaceIdentity.workspaceId, this.node, args)
+      : { executable: this.node, args }
+    const child = spawn(command.executable, command.args, {
       cwd: this.projectDir,
       env: desktopNodeEnvironment(this.node, undefined, environment),
       stdio: ['ignore', 'pipe', 'pipe', 'ipc'],

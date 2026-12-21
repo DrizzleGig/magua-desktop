@@ -905,7 +905,7 @@ async function main(): Promise<void> {
       })
     }
     const targetPaths = resolveDesktopWorkspacePaths(workspaceRoot, manifest)
-    if (hostLauncherEntry !== undefined) await prepareWorkspaceHostTemp(targetPaths)
+    if (packagedMac || hostLauncherEntry !== undefined) await prepareWorkspaceHostTemp(targetPaths)
     const project = new DesktopProjectManager({ profile: targetPaths.profile, lock: join(targetPaths.profile, 'lock') }, resources)
     await project.applyRelease()
     assertCreativeWorkspacePluginsDisabled(manifest.modeId, targetPaths.profile)
@@ -1013,6 +1013,10 @@ async function main(): Promise<void> {
         const sharedTexture = textures.bindHost(manifest.workspaceId)
         const adapter = createWorkspaceHostAdapter(node, runtimeDir, projectDir, {
           ...hostOptions,
+          ...(packagedMac ? {
+            macRegistry: workspaceRoot,
+            environment: { ...hostOptions.environment, TMPDIR: join(workspaceRoot, 'workspaces', manifest.workspaceId, 'host-temp') },
+          } : {}),
           channels: [sharedTexture.channel],
           onPlatformSession(next) {
             platformSessions.set(manifest.workspaceId, next)

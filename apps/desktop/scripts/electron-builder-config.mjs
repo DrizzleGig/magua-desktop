@@ -3,7 +3,7 @@ import { officePackageDirectories } from '../../../scripts/libreoffice-packages.
 import { sharedTextureAddonNames, verifySharedTextureAddons } from './verify-shared-texture.mjs'
 import { X509Certificate } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
-import { readFile, writeFile } from 'node:fs/promises'
+import { cp, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFile } from 'node:child_process'
@@ -242,6 +242,18 @@ export function createElectronBuilderConfig(
     afterPack: async context => {
       const { verifyDesktopRuntime } = await import('../lib/types/runtime-tree.js')
       const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
+      if (macPreview) {
+        // The Office worker resolves real files, including package.json. Glob-only
+        // unpacking can miss dependencies when the runtime is outside the repo.
+        const dirs = await officePackageDirectories(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })
+        for (const source of dirs) {
+          const dest = join(resourcesDir, 'app.asar.unpacked', 'dsh', relative(buildPaths.dsh, source))
+          await cp(source, dest, { recursive: true, verbatimSymlinks: true })
+          if (!(await readFile(join(source, 'package.json'))).equals(await readFile(join(dest, 'package.json')))) {
+            throw new Error('Magua: incomplete packaged Office dependencies')
+          }
+        }
+      }
       if (resolvedPlatform === 'darwin' && update !== undefined) {
         await writeMacOSAppUpdateConfig(resourcesDir, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)
