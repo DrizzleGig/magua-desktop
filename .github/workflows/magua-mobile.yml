@@ -2,6 +2,7 @@ name: Magua phone tests
 on:
   push:
     branches: [test/mobile]
+    paths: ['apps/mobile/android/**', 'apps/mobile/web/**', 'apps/mobile/assemble.sh', 'apps/mobile/tests/**']
   workflow_dispatch:
 permissions:
   contents: read
