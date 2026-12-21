@@ -47,7 +47,21 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Build Windows x64 without publication or signing credentials
         shell: pwsh
-        run: pnpm run package:desktop:win:x64:unsigned
+        run: |
+          # The v1.0.0 TS build emits these four siblings of types.ts. Keep
+          # generated outputs out of Git's source-state check in this job only.
+          $generated = @('types.d.ts', 'types.d.ts.map', 'types.js', 'types.js.map')
+          foreach ($name in $generated) {
+            $output = "packages/magua/api-novel/src/$name"
+            if (Test-Path -LiteralPath $output) { throw "Unexpected input $output" }
+            Add-Content -LiteralPath .git/info/exclude -Value "/$output" -Encoding utf8
+          }
+          if (git status --porcelain=v1) { throw 'Unexpected changes before build' }
+          pnpm run package:desktop:win:x64:unsigned
+          $exitCode = $LASTEXITCODE
+          $changes = git status --porcelain=v1
+          if ($changes) { $changes | Write-Output; throw 'Source tree changed during build' }
+          if ($exitCode -ne 0) { exit $exitCode }
       - name: Verify the package and record provenance
         shell: pwsh
         run: |
