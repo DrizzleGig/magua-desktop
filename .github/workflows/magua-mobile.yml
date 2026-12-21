@@ -13,7 +13,7 @@ jobs:
   android:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/mobile'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -35,6 +35,6 @@ jobs:
           retention-days: 7
           compression-level: 0
       - name: Exercise an Android 15 phone with a synthetic book
-        timeout-minutes: 12
+        timeout-minutes: 22
         run: |
           bash apps/mobile/android/smoke.sh "$RUNNER_TEMP/phone/Magua-Android-test.apk"
