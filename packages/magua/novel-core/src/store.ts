@@ -570,21 +570,21 @@ function proposalBaseHash(
     return draft.baseChapterId === chapterId ? draft.baseContentHash : undefined
   }
 
-  // Old exports could infer a hash from an unrelated copy. Only an unmapped file
-  // captured its own hash at proposal time. Every restore of that format set a scope.
+  // Old exports could infer a hash from an unrelated copy. An unbound file
+  // may have lost its restore marker. Never let its hash override a conflicting
+  // current-text citation. Verified remaps above keep their original citations.
   if (draft.revisionScope !== undefined) return undefined
+  const citations = draft.evidence?.citations.filter(citation => citation.section === 'current') ?? []
+  const ref = citations[0]
+  if (citations.length > 1 || (ref && (ref.sourceKind !== 'current' || ref.sourceId !== chapterId
+    || (ref.chapterId !== undefined && ref.chapterId !== chapterId)
+    || (ref.revision !== undefined && ref.revision !== base)))) return undefined
   if (origin === 'file' && draft.baseContentHash !== undefined) return draft.baseContentHash
 
   // Older generated proposals may independently identify the original revision.
   // A focus excerpt, a different chapter, or a revision without a record cannot do so.
   if (!record || record.contentHash !== hash || !(Date.parse(draft.createdAt) >= Date.parse(record.at))) return undefined
-  const citations = draft.evidence?.citations.filter(citation => citation.section === 'current')
-  if (citations?.length !== 1) return undefined
-  const ref = citations[0]
-  if (!ref || ref.sourceKind !== 'current'
-    || ref.sourceId !== chapterId || ref.revision !== base
-    || (ref.chapterId !== undefined && ref.chapterId !== chapterId)) return undefined
-  return record.contentHash
+  return ref?.revision === base ? record.contentHash : undefined
 }
 
 function isBackupDraft(value: unknown): value is BackupDraft {

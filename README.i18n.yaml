@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /magua:
-  en: d91eaf2e00edfba3
-  zh: 2e1ada1bf79e188b
+  en: 24d558cdacdbdc7b
+  zh: 63c79c6434e24d6a
 /magua/four-workspaces:
   en: a4a5dd72a4450f71
   zh: 5e8b48ec26fdc965
 /magua/install-on-windows:
-  en: 90303e807fedf129
-  zh: abd3580e901fcb09
+  en: 6e0a74ac5610d049
+  zh: 7a16ea6afbadff9c
 /magua/source:
-  en: 903de85ec2f2e8cf
-  zh: 6a2c41bd9f3cea58
+  en: 2fa23a0e8fd261e2
+  zh: 993042322daa2491

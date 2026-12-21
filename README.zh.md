@@ -2,7 +2,7 @@
 
 [English](README.md) | 中文
 
-开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.0/magua-1.0.0-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
+开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
 
 Magua 是一款开源小说创作桌面应用。选中一段正文，和麻瓜讨论这一幕可以怎么写，对照两份试稿，再听听偏好不同的读者怎么想。是否采用由你决定，采用后也可以撤回。
 
@@ -15,7 +15,7 @@ Magua 是一款开源小说创作桌面应用。选中一段正文，和麻瓜�
 
 ## 在 Windows 上安装
 
-[Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.0/magua-1.0.0-win-x64-unsigned.exe) · [SHA-256 校验值](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.0/magua-1.0.0-win-x64-unsigned.exe.sha256) · [v1.0.0 发行说明](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.0)
+[Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [SHA-256 校验值](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe.sha256) · [v1.0.1 发行说明](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1)
 
 本版安装包**未签名**，Windows 可能显示安全提示。运行前请核对下载来源和公布的 SHA-256。更新需手动下载。
 
@@ -27,4 +27,4 @@ Magua 是一款开源小说创作桌面应用。选中一段正文，和麻瓜�
 
 查看[构建指南](MAGUA.md)、[桌面端](apps/desktop)、[小说创作模块](packages/magua)和[安全说明](SAFETY.zh.md)。
 
-Magua 基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发。Magua v1.0.0 使用 0.2.3-alpha.3 版引擎，根目录的包版本指向引擎。详见 [MIT 许可证](LICENSE)及[第三方声明](THIRD_PARTY_NOTICES.md)。
+Magua 基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发。Magua v1.0.1 使用 0.2.3-alpha.3 版引擎，根目录的包版本指向引擎。详见 [MIT 许可证](LICENSE)及[第三方声明](THIRD_PARTY_NOTICES.md)。

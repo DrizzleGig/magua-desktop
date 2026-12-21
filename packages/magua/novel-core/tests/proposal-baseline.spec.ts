@@ -112,6 +112,45 @@ function cited(draft: Draft, sourceId: string): DraftEvidence {
   }
 }
 
+it.each([false, true])('keeps a conflicting legacy digest read-only across backup and restore, history %s', async (includeHistory) => {
+  const { lib, b, c, draft, path } = await setup('南方')
+  const legacy = JSON.stringify({ ...draft, baseContentHash: hash('南方'), evidence: cited(draft, 'north') })
+  await writeFile(path, legacy)
+  await readOnly(lib, b, c)
+  const { name } = await lib.createBackup({ includeHistory, includeDrafts: true })
+  const raw = await readFile(join(lib.backupRoot, name), 'utf8')
+  expect(raw).not.toContain('baseChapterId')
+  expect(raw).not.toContain('baseContentHash')
+  const { chapter } = await lib.restoreBackupChapter(name, { bookId: b, bookIndex: 1, chapterIndex: 1 })
+  await readOnly(lib, b, chapter.id)
+  expect(await readFile(path, 'utf8')).toBe(legacy)
+  const fresh = await lib.proposeDraft(b, c, { baseRevision: 2, content: '南方的渡船到了。' })
+  await lib.applyDraft(b, fresh.id, c, 2, fresh.content)
+  expect((await lib.readChapter(b, c)).content).toBe(fresh.content)
+})
+
+it('checks all current-text references before trusting a legacy digest and preserves verified remaps', async () => {
+  const { lib, b, c, draft, path } = await setup('北海')
+  const evidence = cited(draft, c)
+  const current = evidence.citations[0]!
+  const legacy = { ...draft, baseContentHash: hash('北海') }
+  for (const citations of [
+    [{ ...current, chapterId: 'other' }], [{ ...current, revision: 1 }],
+    [{ ...current, sourceKind: 'chapter' as const }], [current, { ...current, sourceId: 'other' }],
+  ]) {
+    await writeFile(path, JSON.stringify({ ...legacy, evidence: { ...evidence, citations } }))
+    await readOnly(lib, b, c)
+  }
+  await writeFile(path, JSON.stringify({ ...legacy, evidence }))
+  const { name } = await lib.createBackup({ includeDrafts: true })
+  const { chapter } = await lib.restoreBackupChapter(name, { bookId: b, bookIndex: 1, chapterIndex: 1 })
+  const [mapped] = (await lib.readDraftReviews(b, chapter.id)).drafts
+  expect(mapped).toMatchObject({ revisionScope: 'local', evidence })
+  await lib.applyDraft(b, mapped!.id, chapter.id, chapter.revision, draft.content)
+  await lib.applyDraft(b, draft.id, c, 2, draft.content)
+  await expect(lib.applyDraft(b, draft.id, c, 2, draft.content)).rejects.toMatchObject({ code: 'DRAFT_NOT_PROPOSED' })
+})
+
 it('matches a legacy current-text citation to its own revision record, never another chapter at the same number', async () => {
   const { lib, b, c, draft, path } = await setup('北海')
   await writeFile(path, JSON.stringify({ ...draft, evidence: cited(draft, 'other') }))

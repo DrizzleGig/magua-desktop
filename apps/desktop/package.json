@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-desktop",
   "description": "Magua: an independent novel-writing Agent desktop.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "maguaProduct": "magua.windows.desktop",
   "maguaRuntimeVersion": "0.2.3-alpha.3",
   "private": true,

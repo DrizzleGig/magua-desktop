@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.0/magua-1.0.0-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
+开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
 
 Magua is an open-source writing app for Windows. Select a passage, discuss how a scene could unfold, compare two drafts and ask readers with different preferences for feedback. You choose what goes into the manuscript and can undo an accepted change.
 
@@ -15,7 +15,7 @@ Magua is an open-source writing app for Windows. Select a passage, discuss how a
 
 ## Install on Windows
 
-[Windows x64 installer](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.0/magua-1.0.0-win-x64-unsigned.exe) · [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.0/magua-1.0.0-win-x64-unsigned.exe.sha256) · [v1.0.0 release notes](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.0)
+[Windows x64 installer](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe.sha256) · [v1.0.1 release notes](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1)
 
 The installer is **unsigned**. Windows may display a warning. Check the download against the published SHA-256 before running it. Updates are manual.
 
@@ -27,4 +27,4 @@ You can write without a model. Model features require your own provider and may 
 
 See the [build guide](MAGUA.md), [desktop](apps/desktop), [writing modules](packages/magua) and [safety notes](SAFETY.md).
 
-Magua builds on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Magua v1.0.0 uses engine version 0.2.3-alpha.3. The root package version tracks the engine. See the [MIT license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Magua builds on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Magua v1.0.1 uses engine version 0.2.3-alpha.3. The root package version tracks the engine. See the [MIT license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
