@@ -1,0 +1,5 @@
+# Magua 官方插件市场：dsh-market 内置分支的薄包装。
+# 上游实现保留在 vendor/，本包只提供 monorepo 可构建的 typed 入口。
+- insert:
+    - id: magua-market
+      name: '@deepseek-ai/dsh-magua-market'

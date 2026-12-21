@@ -1,0 +1,265 @@
+.heroMarkStage {
+  display: var(--magua-hero-display, flex);
+  width: min(760px, calc(100vw - 48px));
+  justify-content: center;
+  pointer-events: none;
+}
+
+.heroMark {
+  display: block;
+  width: min(420px, 100%);
+  aspect-ratio: 1.49;
+  overflow: hidden;
+  border-radius: 18px;
+  background-image: url('./assets/launcher-atlas.png');
+  background-repeat: no-repeat;
+  background-size: 200% 200%;
+  background-position: var(--magua-hero-position, var(--magua-hero-mode-position, 0 0));
+}
+
+.heroMark[data-mode='novel'] {
+  --magua-hero-mode-position: 0 0;
+}
+
+.heroMark[data-mode='fanfic'] {
+  --magua-hero-mode-position: 100% 0;
+}
+
+.heroMark[data-mode='roleplay'] {
+  --magua-hero-mode-position: 0 100%;
+}
+
+.heroMark[data-mode='creative'] {
+  --magua-hero-mode-position: 100% 100%;
+}
+
+:global(body[data-ds-dark-theme]) .heroMark {
+  filter: brightness(0.82) saturate(0.9);
+}
+
+.dock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 2px 4px;
+  color: var(--magua-caption);
+  font-size: 12px;
+}
+
+.label {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.context {
+  max-width: 260px;
+  overflow: hidden;
+  padding: 2px 8px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--magua-caption);
+  font: inherit;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.action {
+  min-height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--magua-caption);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.action:hover {
+  color: var(--magua-ink);
+  background: var(--magua-soft);
+}
+
+.drawer {
+  position: fixed;
+  top: 64px;
+  right: 14px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 28px));
+  height: min(360px, calc(100vh - 180px));
+  padding: 12px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 12px;
+  background: var(--magua-rail);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 18%);
+}
+
+.drawerHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.drawerTitle {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.drawerClose,
+.drawerDelete {
+  border: 0;
+  background: transparent;
+  color: var(--magua-caption);
+  font: inherit;
+  cursor: pointer;
+}
+
+.drawerTabs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.drawerTab,
+.drawerTabActive {
+  flex: 1;
+  height: 26px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--magua-caption);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.drawerTabActive {
+  border-color: var(--magua-accent);
+  color: var(--magua-accent);
+}
+
+.drawerList {
+  flex: 1;
+  min-height: 80px;
+  overflow-y: auto;
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+.drawerItem {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--magua-edge);
+}
+
+.drawerItemHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.drawerBody {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 4px 0 0;
+  color: var(--magua-caption);
+  font-size: 11px;
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.drawerForm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.drawerInput,
+.drawerTextarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--magua-edge-strong);
+  border-radius: 7px;
+  background: var(--magua-paper);
+  color: var(--magua-ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.drawerTextarea {
+  min-height: 64px;
+  resize: vertical;
+}
+
+.drawerSave,
+.drawerMore {
+  height: 28px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--magua-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.drawerSave {
+  border-color: transparent;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--magua-on-accent);
+}
+
+.drawerMore {
+  margin-top: 8px;
+}
+
+.drawerError {
+  margin: 0 0 6px;
+  color: var(--magua-danger);
+  font-size: 11px;
+}
+
+
+/*
+ * Magua hides the DSH right-panel entry in novel modes. The panel and its
+ * terminal/browser/files tabs stay mounted; the author can opt into the entry
+ * under Settings > Advanced & diagnostics, and the sidebar.right.toggle command
+ * still opens the panel for creation work.
+ */
+:global([data-sidebar-right-expand]) {
+  display: none !important;
+}
+
+:global(html[data-magua-advanced='on'] [data-sidebar-right-expand]) {
+  display: inline-flex !important;
+}
+
+:global(html[data-magua-density='compact']) .dock {
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 2px;
+}
+
+:global(html[data-magua-density='compact']) .action {
+  height: 22px;
+  padding: 0 6px;
+}

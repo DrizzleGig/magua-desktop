@@ -1,0 +1,43 @@
+/*
+ * Magua semantic design tokens.
+ *
+ * Apply `.scope` to a Magua surface root; descendants resolve these names against the active DSH
+ * theme. Every color maps to a host --dsw-alias-* semantic token, so palettes stay theme-owned.
+ * Shape, icon, and motion values carry the baselines from tokens.json.
+ */
+.scope {
+  /* Surfaces */
+  --magua-paper: var(--dsw-alias-bg-base);
+  --magua-background: var(--dsw-alias-bg-layer-1);
+  --magua-rail: var(--dsw-alias-bg-layer-2);
+  --magua-soft: var(--dsw-alias-bg-layer-3);
+
+  /* Ink */
+  --magua-ink: var(--dsw-alias-label-primary);
+  --magua-muted: var(--dsw-alias-label-secondary);
+  --magua-caption: var(--dsw-alias-label-caption);
+
+  /* Lines */
+  --magua-edge: var(--dsw-alias-border-l2);
+  --magua-hairline: var(--dsw-alias-border-l1);
+  --magua-edge-strong: var(--dsw-alias-border-l3);
+
+  /* Accents and states */
+  --magua-accent: var(--magua-accent-override, var(--dsw-alias-state-business-primary));
+  --magua-gold: var(--dsw-alias-state-warn-primary);
+  --magua-success: var(--dsw-alias-state-success-primary);
+  --magua-warning: var(--dsw-alias-state-warn-primary);
+  --magua-danger: var(--dsw-alias-state-error-primary);
+  --magua-on-accent: var(--dsw-alias-label-on-color);
+
+  /* Icon drawing */
+  --magua-icon-stroke: 1.7;
+
+  /* Shape and motion baselines from tokens.json */
+  --magua-radius-button: 9px;
+  --magua-radius-draft: 16px;
+  --magua-radius-card: 21px;
+  --magua-radius-panel: 22px;
+  --magua-motion-fast: 120ms;
+  --magua-motion-base: 180ms;
+}

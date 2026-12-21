@@ -1,0 +1,68 @@
+{
+  "name": "@deepseek-ai/dsh-magua-market",
+  "version": "0.2.3-alpha.3",
+  "description": "Magua 官方插件市场：浏览、搜索、安装为 Magua 开发的插件。",
+  "icon": "vendor/assets/logo.svg",
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dsh-market/dsh-market.git"
+  },
+  "keywords": [
+    "magua",
+    "dsh",
+    "marketplace",
+    "plugin-manager",
+    "novel"
+  ],
+  "dependencies": {
+    "js-yaml": "^4.3.2",
+    "undici": "^7.30.2"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "4.2.0-alpha.2",
+    "@deepseek-ai/dsh-settings": "0.2.3-alpha.3",
+    "@deepseek-ai/schemastery": "3.20.0-alpha.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-theme"
+      ],
+      "platform": "web"
+    }
+  },
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./client": "./vendor/client/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./vendor/locale/*.json",
+    "./assets/*": "./vendor/assets/*"
+  },
+  "files": [
+    "lib",
+    "vendor",
+    "plugins.json",
+    "cordis.patch.yml",
+    "LICENSE",
+    "README.md",
+    "README.zh.md",
+    "PROVENANCE.md",
+    "UPDATE-API-V1.md"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  }
+}

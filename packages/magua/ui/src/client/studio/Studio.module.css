@@ -1,0 +1,264 @@
+.conversation,
+.check {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  color: var(--magua-ink);
+  background: var(--magua-background);
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.agent, .buttons, .composeTools, .conditions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.agent { gap: 9px; }
+.agent i {
+  transform: scaleX(-1);
+  width: 33px;
+  height: 40px;
+  background: url('../assets/magua.png') center / contain no-repeat;
+}
+
+.conversation button, .check button, .modelBody button,
+.conditions input, .modelBody select {
+  min-width: 0;
+  padding: 6px 9px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 9px;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.conditions input { flex: 1 1 80px; cursor: text; }
+.conversation button:hover, .check .buttons button:hover, .models summary:hover { color: var(--magua-accent); }
+.conversation button[aria-pressed='true'], .check button[aria-pressed='true'] {
+  color: var(--magua-accent);
+  border-color: color-mix(in srgb, var(--magua-accent) 35%, transparent);
+  background: color-mix(in srgb, var(--magua-accent) 8%, var(--magua-paper));
+}
+.conversation button:disabled, .check button:disabled { opacity: .5; cursor: default; }
+.conversation .agentLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--magua-muted);
+}
+
+.compose {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--magua-paper);
+  border: 1px solid var(--magua-edge);
+  border-radius: 14px;
+}
+.compose:focus-within { border-color: var(--magua-accent); }
+.compose textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 85px;
+  resize: vertical;
+  padding: 2px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: none;
+  font: inherit;
+  line-height: 1.8;
+}
+.composeTools { align-items: flex-start; flex-wrap: nowrap; }
+.composeTools button[type='submit'] {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  flex: 0 0 31px;
+  height: 31px;
+  padding: 0;
+  color: var(--magua-on-accent);
+  background: var(--magua-accent);
+  border: 0;
+  border-radius: 50%;
+}
+
+.models { min-width: 0; flex: 1 1 auto; }
+.models summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 31px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.models summary svg { flex: none; }
+.modelBody {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  max-height: 240px;
+  overflow: auto;
+  padding: 8px 2px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+.modelBody select { display: block; width: 100%; }
+.check p, .conversation p { margin: 0; white-space: pre-wrap; }
+.exchange {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  max-height: 36vh;
+  overflow-y: auto;
+  padding-right: 6px;
+  user-select: text;
+}
+.exchange pre {
+  margin: 0;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--magua-paper);
+  border-radius: 10px;
+}
+.exchange .question {
+  margin-left: 20px;
+  padding: 9px 12px;
+  background: var(--magua-soft);
+  border-radius: 10px;
+}
+.conversation small, .check small { font-size: 12px; color: var(--magua-muted); }
+.conversation [role='alert'], .check [role='alert'] { color: var(--magua-danger); }
+.check [role='status'] { display: grid; gap: 6px; user-select: text; }
+
+.conversation[data-view], .check {
+  --magua-paper: var(--page-color, light-dark(#fff,#242731));
+  --magua-ink: var(--ink,light-dark(#24293b,#eeeff4));
+  --magua-muted: var(--quiet,light-dark(#687083,#b8bad0));
+  --magua-edge: var(--trim,light-dark(#e0e2eb,#424452));
+  --magua-accent: var(--green,light-dark(#11766b,#9fd8cb));
+  --magua-on-accent: white;
+  --magua-soft: var(--tint,light-dark(#eaf4f2,#314947));
+  box-sizing: border-box;
+  color: var(--magua-ink);
+  background: transparent;
+  font-family: 'Microsoft YaHei UI','PingFang SC',sans-serif;
+}
+.conversation[data-view] { display: flex; width: 100%; padding: 0; gap: 14px; }
+.conversation[data-view] .agent { min-height: 38px; font-size: 14px; }
+.conversation[data-view] .agent i { width: 31px; height: 34px; }
+.conversation[data-view] .agent b { color: var(--magua-accent); }
+.conversation[data-view] .agent span {
+  border-left: 1px solid var(--magua-edge);
+  padding-left: 13px;
+  font-size: 14px;
+  color: var(--magua-muted);
+}
+.conversation[data-view] .compose {
+  padding: 13px 16px;
+  border-radius: 15px;
+  box-shadow: 0 4px 16px #30332008;
+  background: var(--magua-paper);
+  border-color: color-mix(in srgb, var(--magua-accent) 11%, var(--magua-edge));
+}
+.conversation[data-view] .compose:focus-within { border-color: var(--magua-accent); }
+.conversation[data-view] .compose textarea { font-size: 15px; line-height: 1.8; min-height: 60px; height: 66px; }
+.conversation[data-view] .composeTools { position: relative; align-items: center; }
+.conversation[data-view] .composeTools button[type='submit'] { height: 37px; flex-basis: 37px; background: var(--green-solid,#12796b); }
+.conversation[data-view] .models summary { color: var(--magua-accent); font-size: 13px; }
+.conversation[data-view] .buttons button, .check button {
+  background: var(--magua-paper);
+  color: var(--magua-ink);
+  border-radius: 18px;
+  border-color: var(--magua-edge);
+  padding: 7px 13px;
+  font-size: 13px;
+}
+.conversation[data-view] .buttons button[aria-pressed='true'], .check button[aria-pressed='true'],
+.conversation[data-view] .buttons button:hover {
+  background: var(--magua-soft);
+  color: var(--magua-accent);
+  border-color: transparent;
+}
+.conversation[data-view] [data-scope] { font-size: 12px; color: var(--magua-muted); }
+.conversation[data-view] [data-scope] button { font-size: 12px; padding: 3px 9px; }
+.conversation[data-view] .exchange {
+  font: 15px/1.95 'Microsoft YaHei','PingFang SC',sans-serif;
+  padding: 4px 9px 8px 0;
+  gap: 15px;
+  align-content: start;
+  flex: 1 0 auto;
+}
+.conversation[data-view] .question { justify-self: end; width: fit-content; max-width: 82%; }
+.conversation[data-view] .exchange button {
+  width: fit-content;
+  padding: 4px 10px;
+  border-color: var(--magua-edge);
+  color: var(--magua-accent);
+}
+.conversation[data-view] .exchange pre { background: var(--magua-paper); border: 1px solid var(--magua-edge); font: 14px/1.75 Consolas,monospace; }
+.hint { display: flex; flex-direction: column; gap: 11px; margin: 12px 0; }
+.hint strong { font: 600 22px/1.6 var(--book-font,Georgia),serif; }
+.hint p { color: var(--magua-muted); font-size: 14px; }
+.conversation[data-view='writer'] { padding: 19px clamp(16px,2cqw,34px) 30px; }
+.conversation[data-view='writer'] .exchange { max-height: 40vh; }
+.conversation[data-view='writer'] [data-actions] { margin-top: auto; }
+.conversation[data-view='writer'] [data-readers] { order: -1; }
+.conversation[data-view='writer'] .agent { order: -3; }
+.conversation[data-view='writer'] .hint { order: -2; }
+.conversation[data-view='writer'] .buttons button { font-size: 12px; padding: 6px 9px; }
+.conversation[data-view='writer'] .compose textarea { height: 88px; font-size: 14px; }
+.conversation[data-view='cover'], .conversation[data-view='fanfic'] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 12px 14px;
+  align-items: center;
+  align-content: start;
+  max-width: 990px;
+  margin-inline: auto;
+}
+.conversation[data-view='cover'] .agent, .conversation[data-view='fanfic'] .agent,
+.conversation[data-view='cover'] .compose, .conversation[data-view='fanfic'] .compose,
+.conversation[data-view='cover'] .exchange, .conversation[data-view='fanfic'] .exchange {
+  flex: 0 0 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.conversation[data-view='cover'] .agent b { font: 600 23px Georgia,serif; }
+.conversation[data-view='cover'] [data-actions], .conversation[data-view='cover'] [data-readers] { order: 2; }
+.conversation[data-view='cover'] [data-scope], .conversation[data-view='fanfic'] [data-scope] { order: 3; margin-left: auto; }
+.conversation[data-view='cover'] .compose { padding: 16px 20px; }
+.conversation[data-view='fanfic'] .compose textarea { height: 44px; min-height: 40px; }
+.conversation[data-view='project'] { min-height: max(410px, calc(100vh - 335px)); padding: 8px 2px; }
+.conversation[data-view='project'] [data-actions] { margin-top: auto; }
+.conversation[data-view='project'] .hint { padding: 14px 0; }
+.conversation[data-view='project'] .hint strong { font: 600 26px/1.4 Consolas,monospace; }
+.conversation[data-view='project'] .exchange { max-height: max(180px,calc(100vh - 570px)); }
+.check { gap: 16px; border-radius: 0; padding: 22px 17px; }
+.check b { font-size: 15px; }
+.check .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: var(--magua-soft); padding: 4px; border-radius: 11px; }
+.check .buttons button { border-radius: 8px; font-size: 12px; padding-inline: 3px; }
+.check .buttons button[aria-pressed='true'] { background: var(--magua-paper); color: var(--magua-accent); box-shadow: 0 1px 5px #21243714; }
+.check .buttons button[aria-pressed='false'] { background: transparent; border: 0; }
+.check > button:enabled:hover { filter: brightness(1.1); }
+.check > button { border-radius: 9px; background: var(--green-solid,#12796b); color: white; padding: 10px; }
+.check [role='status'] { background: var(--magua-paper); border: 1px solid var(--magua-edge); border-radius: 12px; padding: 14px; }

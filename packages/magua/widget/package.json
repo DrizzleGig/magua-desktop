@@ -1,0 +1,26 @@
+{
+  "name": "@magua/widget",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Magua 内置挂件：模型账户余额、用量记账与可自定义气泡。基于 dsh-whale-widget 0.4.2 的 MIT 代码 fork，角色与素材已替换。",
+  "type": "module",
+  "main": "src/host.js",
+  "icon": "icon.png",
+  "license": "MIT",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "src/host.js",
+    "src/accounting.mjs",
+    "assets",
+    "icon.png",
+    "cordis.patch.yml",
+    "LICENSE",
+    "PROVENANCE.md",
+    "UPSTREAM.md",
+    "README.md"
+  ]
+}

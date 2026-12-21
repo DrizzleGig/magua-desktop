@@ -1,0 +1,420 @@
+.page {
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 32px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scroll-padding-block: 24px;
+  background: var(--magua-paper);
+  color: var(--magua-ink);
+}
+
+.launcher {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 27px;
+  width: min(1190px, 100%);
+  max-width: 100%;
+  margin: auto;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.hero::before {
+  content: '';
+  width: 170px;
+  height: 3px;
+  margin-bottom: 20px;
+  background:
+    radial-gradient(circle at 50% 50%, var(--magua-gold) 0 2px, transparent 2.5px),
+    linear-gradient(90deg, transparent, var(--magua-gold) 30%, var(--magua-gold) 70%, transparent);
+}
+
+.title {
+  margin: 0;
+  font-size: 38px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.body {
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--magua-muted);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 21px;
+}
+
+.modeCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--magua-edge);
+  border-radius: 21px;
+  background: var(--magua-paper);
+  color: var(--magua-ink);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.modeCard:hover {
+  border-color: var(--magua-edge-strong);
+  background: var(--magua-rail);
+}
+
+.modeCard:focus-visible {
+  outline: 2px solid var(--magua-accent);
+  outline-offset: 2px;
+}
+
+.lastUsed {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 1;
+  padding: 4px 10px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 999px;
+  background: var(--magua-paper);
+  color: var(--magua-ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
+.cover {
+  display: block;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 1.49;
+  background-image: url('../assets/launcher-atlas.png');
+  background-repeat: no-repeat;
+  background-size: 200% 200%;
+}
+
+.modeCard[data-mode='novel'] .cover {
+  background-position: 0 0;
+}
+
+.modeCard[data-mode='fanfic'] .cover {
+  background-position: 100% 0;
+}
+
+.modeCard[data-mode='roleplay'] .cover {
+  background-position: 0 100%;
+}
+
+.modeCard[data-mode='creative'] .cover {
+  background-position: 100% 100%;
+}
+
+.cardBody {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 18px 20px 20px;
+}
+
+.cardHeading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--magua-accent);
+}
+
+.modeTitle {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.modeDesc {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--magua-muted);
+}
+
+.cardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.enter {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--magua-rail);
+  color: var(--magua-ink);
+  transition: background 120ms ease;
+}
+
+.modeCard:hover .enter {
+  background: var(--magua-soft);
+}
+
+.status,
+.error {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--magua-muted);
+}
+
+.error {
+  color: var(--magua-danger);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.startupOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--magua-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.startupOption input {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--magua-accent);
+}
+
+.isolationNotice {
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--magua-edge);
+  border-radius: 12px;
+  background: var(--magua-rail);
+  color: var(--magua-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.isolationNotice p {
+  margin: 0 0 6px;
+}
+
+.isolationAction {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--magua-paper);
+  color: var(--magua-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.isolationAction:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.modeCard:disabled {
+  cursor: default;
+  opacity: 0.68;
+}
+
+@media (max-width: 980px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .title {
+    font-size: 34px;
+  }
+}
+
+@media (max-width: 620px) {
+  .page {
+    padding: 22px 16px;
+  }
+
+  .launcher {
+    gap: 20px;
+  }
+
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .title {
+    font-size: 28px;
+  }
+}
+
+@media (max-height: 838px) and (min-width: 981px) {
+  .page {
+    padding-block: 16px;
+  }
+
+  .launcher {
+    gap: 16px;
+  }
+
+  .hero::before {
+    margin-bottom: 12px;
+  }
+
+  .title {
+    font-size: 32px;
+  }
+}
+
+.page[data-hub="true"] {
+  display: grid;
+  grid-template-columns: clamp(194px, 17vw, 248px) minmax(0, 1fr);
+  align-items: stretch;
+  padding: 0;
+  background: radial-gradient(ellipse at 55% 45%, color-mix(in srgb, var(--magua-accent) 5%, transparent), transparent 65%), var(--magua-paper);
+}
+
+.hubRail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 24px 15px;
+  min-height: 270px;
+  background: color-mix(in srgb, var(--magua-accent) 4%, var(--magua-paper));
+  border-right: 1px solid var(--magua-edge);
+}
+
+.hubRail strong, .hubRail button {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 11px;
+}
+
+.hubRail strong {
+  margin-bottom: 18px;
+  font: bold 27px Georgia, serif;
+  padding-block: 0;
+}
+
+.hubRail button {
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font-size: 14px;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.hubRail button:last-child { margin-top: auto; }
+.hubRail button:hover { background: var(--magua-soft); }
+.portrait {
+  display: block;
+  width: 82px;
+  height: 82px;
+  background: url('../assets/magua.png') center / contain no-repeat;
+  transform: scaleX(-1);
+}
+.hubRail .portrait { width: 38px; height: 38px; }
+.page[data-hub="true"] .launcher { width: min(90%, 1110px); padding: 35px 0; gap: 34px; }
+.page[data-hub="true"] .title { font-family: 'Noto Serif SC', 'Songti SC', SimSun, serif; margin: 16px 0 6px; }
+.hero::before { display: none; }
+.page[data-hub="true"] .modeCard { border-radius: 18px; background: var(--magua-paper); box-shadow: 0 3px 16px #301e4708; }
+.page[data-hub="true"] .cardBody { padding: 18px; gap: 9px; }
+.page[data-hub="true"] .modeCard:hover { transform: translateY(-3px); box-shadow: 0 7px 20px #301e4714; }
+.page[data-hub="true"] .cardFooter { display: none; }
+.page[data-hub="true"] .modeDesc { min-height: 0; }
+.page[data-hub="true"] .cardHeading::after { content: ''; margin-left: auto; width: 7px; height: 7px; border-right: 1.5px solid currentColor; border-top: 1.5px solid currentColor; transform: rotate(45deg); }
+@media (max-height: 790px) {
+  .page[data-hub="true"] .launcher { padding: 18px 0; gap: 18px; }
+  .hero .portrait { width: 56px; height: 56px; }
+}
+@media (max-width: 1120px) {
+  .page[data-hub="true"] .grid { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 780px) {
+  .page[data-hub="true"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 1fr; }
+  .hubRail { flex-flow: row wrap; position: static; padding: 8px; min-height: 0; }
+  .hubRail strong { margin: 0 auto 0 0; }
+}
+@media (max-width: 510px) {
+  .page[data-hub="true"] .grid { grid-template-columns: minmax(0,1fr); }
+}
+
+.page[data-hub='true'] { font-family: 'Microsoft YaHei UI', 'PingFang SC', sans-serif; }
+.activeHome, .resume {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.activeHome { background: light-dark(#f0edfc,#38344b); color: light-dark(#6750be,#c0aaff); padding: 13px 14px; font-weight: 600; }
+.resume { margin: 5px auto 0; background: transparent; color: var(--magua-muted); padding: 10px 17px; cursor: pointer; }
+.resume b { color: var(--magua-accent); font-weight: 500; }
+.resume:hover { background: var(--magua-rail); }
+.page[data-hub='true'] .footer { justify-content: center; align-self: center; font-size: 12px; }
+.page[data-hub='true'] .title { font-size: clamp(29px,3.3vw,44px); font-weight: 500; color: light-dark(#28283b,#f4f1ff); }
+.page[data-hub='true'] .grid { gap: 18px; }
+.page[data-hub='true'] .modeTitle { font-family: 'Noto Serif SC','SimSun',serif; font-size: 20px; }
+.page[data-hub='true'] .modeCard[data-mode='fanfic'] .icon { color: #4676ba; }
+.page[data-hub='true'] .modeCard[data-mode='roleplay'] .icon { color: #bb5c6c; }
+.page[data-hub='true'] .modeCard[data-mode='creative'] .icon { color: #147769; }
+@media (max-height: 800px) {
+  .page[data-hub='true'] .launcher { gap: 16px; }
+}

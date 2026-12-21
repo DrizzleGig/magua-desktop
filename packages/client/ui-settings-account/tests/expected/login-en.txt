@@ -1,0 +1,1 @@
+Get startedAdd an API Key to start. Sign in only if you want account features; your projects and files stay local.Add API KeySign in

@@ -1,0 +1,7 @@
+/* Geometry shared by registry icons; the component supplies the themed color and numeric size. */
+.icon {
+  display: inline-block;
+  flex: none;
+  overflow: visible;
+  vertical-align: -0.125em;
+}

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write README.md
+/magua:
+  en: d91eaf2e00edfba3
+  zh: 2e1ada1bf79e188b
+/magua/four-workspaces:
+  en: a4a5dd72a4450f71
+  zh: 5e8b48ec26fdc965
+/magua/install-on-windows:
+  en: 90303e807fedf129
+  zh: abd3580e901fcb09
+/magua/source:
+  en: 903de85ec2f2e8cf
+  zh: 6a2c41bd9f3cea58

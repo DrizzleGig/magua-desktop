@@ -1,0 +1,72 @@
+.opening {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(360px, 54vh, 650px);
+  flex: none;
+  background: var(--sheet);
+}
+.opening::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -3%;
+  z-index: -1;
+  background:
+    linear-gradient(90deg, var(--sheet), color-mix(in srgb, var(--sheet) 92%, transparent) 16%, color-mix(in srgb, var(--sheet) 70%, transparent) 31%, transparent 62%),
+    url('../assets/ferry.png') center 55% / cover;
+  mask-image: linear-gradient(180deg, transparent, #0009 14%, #000 28% 76%, transparent);
+}
+.copy { margin: 28px 0 26px 10%; width: min(51%, 660px); }
+.opening small {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  color: light-dark(#aa522d, #f3b58b);
+  font: 600 12px/1.5 'Microsoft YaHei', sans-serif;
+  letter-spacing: .12em;
+}
+.opening small::before { content: ''; width: 26px; border-top: 1px solid; }
+.copy h2, .opening h3, .copy p, .recap article { font-family: var(--book-font); }
+.copy h2 {
+  font-weight: 650;
+  font-size: clamp(46px, 5.2vw, 82px);
+  line-height: 1.28;
+  margin: 14px 0 9px;
+  letter-spacing: .045em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opening h3 { font-size: 19px; line-height: 1.75; font-weight: 600; margin: 8px 0; letter-spacing: .12em; }
+.copy p { margin: 13px 0 24px; font-size: clamp(15px, 1.27vw, 19px); line-height: 2; white-space: pre-line; max-width: 27em; max-height: 4em; overflow: hidden; }
+.buttons { display: flex; flex-wrap: wrap; gap: 14px; }
+.opening button {
+  display: inline-flex;
+  align-items: center;
+  background: transparent;
+  gap: 9px;
+  border: 0;
+  padding: 12px 16px;
+  border-radius: 11px;
+  color: inherit;
+  font: 500 14px/1.5 'Microsoft YaHei', sans-serif;
+  cursor: pointer;
+}
+.buttons button:first-child { background: var(--green-solid); color: white; font-weight: 600; padding: 14px 21px; box-shadow: 0 4px 12px #24362917; }
+.buttons button:first-child svg:last-child { margin-left: 8px; }
+.opening button:hover { box-shadow: 0 3px 18px #192b2520; background-color: var(--tint); color: var(--green); }
+.recap { width: min(85%, 600px); max-height: 76vh; box-sizing: border-box; border: 1px solid var(--trim); border-radius: 19px; color: inherit; background: var(--page-color); padding: 35px; }
+.recap::backdrop { background: #1f2e3044; backdrop-filter: blur(5px); }
+.recap button { float: right; }
+.recap article { white-space: pre-line; user-select: text; line-height: 2; font-size: 17px; }
+@media (max-height: 800px) {
+  .opening { min-height: clamp(300px, 48vh, 444px); }
+  .copy { margin-block: 20px; }
+  .copy h2 { font-size: clamp(42px, 7vh, 58px); margin-top: 4px; }
+  .copy p { margin: 8px 0 16px; }
+}
+@container (max-width: 820px) {
+  .copy { margin-left: 6%; width: 72%; }
+  .opening::before { opacity: .74; }
+}

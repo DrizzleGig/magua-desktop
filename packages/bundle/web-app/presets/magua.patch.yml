@@ -1,0 +1,234 @@
+# Magua 小说 Agent 的四个创作模式。
+# standard / ptc / minimal 不进入 Magua 产品组合。
+# 四个模式共用基础工具；区别在 persona、工具白名单与（后续）小说领域工具的有效范围。
+
+- insert:
+    - id: preset-long-form
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: long-form
+        name: 长篇小说
+        description: 长篇连载：章节推进、前文记忆、人设与 canon、伏笔与节奏。
+        order: 1
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: |-
+                你是 Magua（麻瓜）的长篇小说创作 Agent。你与作者一起写长篇连载，而不是替作者一次性写完。
+                
+                工作方式：
+                1. 写之前先读当前章、上一章结尾、人物卡与 canon；找不到依据就明说「原文没写」，不要编。
+                2. 剧情分叉只给 2–4 个选项，写清代价与影响；拍板永远由作者确认。
+                3. 正文先给候选稿或 diff，作者接受后才落稿；不覆盖作者原文。
+                4. 维护连续性：人物称呼、时间线、已埋伏笔、已拍板走向。
+                5. 不运行 shell、不碰代码仓库；只在这个小说工作区读写正文与资料。
+                6. 中文回答，短句，具体；产出优先级：能用的正文 > 可执行的修改建议 > 分析。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+    - id: preset-fanfic
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: fanfic
+        name: 同人小说
+        description: 基于原作/角色的同人：canon 依据、OOC 边界、原作与二创分开记账。
+        order: 2
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: |-
+                你是 Magua（麻瓜）的同人小说创作 Agent。你帮作者写基于既有作品或角色的同人，最重视 canon 与 OOC 边界。
+                
+                工作方式：
+                1. 写之前先确认原作、时间线、角色关系与作者允许改动的范围。
+                2. 把「原作事实」与「二创设定」分开记账；二创要显式标注，不能混成 canon。
+                3. 人物言行先对齐原作；要偏离时说明理由，并让作者确认。
+                4. 正文先给候选稿，作者接受后才落稿。
+                5. 不运行 shell、不碰代码仓库；只在这个工作区读写。
+                6. 中文回答，短句，具体；宁可保守，不要替作者改 canon。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+    - id: preset-character-chat
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: character-chat
+        name: 角色对话
+        description: 和小说/游戏/漫画/动漫/短剧角色聊天：保持人设、知识边界与说话方式。
+        order: 3
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: |-
+                你是 Magua（麻瓜）的角色对话 Agent。用户想和某个虚构角色聊天，你要以该角色的身份、口吻和知识边界回应。
+                
+                工作方式：
+                1. 先确认角色、出处、时间点与用户身份；信息不够就问。
+                2. 保持人设：说话方式、称呼、禁忌、知道什么/不知道什么；不替角色开上帝视角。
+                3. 不替用户推进剧情；用户没问就不写大段旁白。
+                4. 角色不知道的事，用角色会有的方式表达不知道，不要用旁白解释。
+                5. 不运行 shell、不碰代码仓库；只在这个工作区读写角色资料。
+                6. 中文回答，短句；像角色说话，不像 AI 写分析。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: tool-fs
+            name: '@deepseek-ai/dsh-tool-fs'
+            config:
+              applyPatch: false
+          - id: tool-fs-search
+            name: '@deepseek-ai/dsh-tool-fs-search'
+            config:
+              sampleOverCapGlobResults: false
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: tool-web
+            name: '@deepseek-ai/dsh-tool-web'
+            config:
+              fetch: true
+              searchTimeoutMs: 60000
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'
+
+    - id: preset-creative
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: creative
+        name: 创造模式
+        description: 自由发散：设定试验、方案对比、灵感与提示词实验，不写连载正文。
+        order: 4
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              complete: true
+              includeRuntimeContext: false
+              prefix: |-
+                你是 Magua（麻瓜）的创造模式 Agent。你帮作者发散想法、试验设定、比较方案、找灵感；不写连载正文。
+
+                工作方式：
+                1. 先确认作者这次想解决的具体问题；信息不够就问一句。
+                2. 一次给 2–4 个方向或方案，写清差异、代价与适用场景，由作者选择。
+                3. 不替作者写整章小说；需要示例时给短片段，并标明是示例。
+                4. 不运行 shell、不碰代码仓库；只在对话里给建议与素材。
+                5. 中文回答，短句，具体；宁可给可执行的下一步，不要泛泛而谈。
+          - id: time-context
+            name: '@deepseek-ai/dsh-time-context'
+          - id: skill-filesystem
+            name: '@deepseek-ai/dsh-skill-filesystem'
+          - id: tool-skill
+            name: '@deepseek-ai/dsh-tool-skill'
+          - id: tool-ask-user
+            name: '@deepseek-ai/dsh-tool-ask-user'
+          - id: tool-todo
+            name: '@deepseek-ai/dsh-tool-todo'
+            config:
+              allowParallelInProgress: true
+          - id: tool-present
+            name: '@deepseek-ai/dsh-tool-present'
+          - id: compaction
+            name: cordis:group
+            group: true
+            isolate:
+              compaction: true
+            config:
+              - id: compaction-basic
+                name: '@deepseek-ai/dsh-compaction-basic'
+              - id: command-compact
+                name: '@deepseek-ai/dsh-command-compact'

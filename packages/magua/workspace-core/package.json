@@ -1,0 +1,41 @@
+{
+  "name": "@magua/workspace-core",
+  "description": "Magua workspace identity, root ownership, migration ledger and cross-mode access policy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./tool-transfer": {
+      "types": "./lib/types/tool-transfer.d.ts",
+      "default": "./lib/types/tool-transfer.js"
+    },
+    "./creative-provider": {
+      "types": "./lib/types/creative-provider.d.ts",
+      "default": "./lib/types/creative-provider.js"
+    },
+    "./preferences": {
+      "types": "./lib/types/preferences.d.ts",
+      "default": "./lib/types/preferences.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/types/**/*.js",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
+    "src"
+  ],
+  "scripts": {
+    "test": "vitest run"
+  },
+  "license": "MIT"
+}

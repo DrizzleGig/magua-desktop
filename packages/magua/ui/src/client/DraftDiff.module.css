@@ -1,0 +1,78 @@
+.diff {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.summary {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  color: var(--dsw-alias-label-caption);
+  font-size: 12px;
+}
+
+.addedCount {
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.removedCount {
+  color: var(--dsw-alias-state-error-primary, var(--dsw-alias-label-caption));
+}
+
+.lines {
+  max-height: 260px;
+  overflow: auto;
+  padding: 4px 0;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 8px;
+  background: var(--dsw-alias-bg-base);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.line {
+  display: flex;
+  gap: 8px;
+  padding: 0 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.marker {
+  flex: 0 0 1ch;
+  color: var(--dsw-alias-label-caption);
+  user-select: none;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.added {
+  background: var(--dsw-alias-file-diff-added-bg);
+}
+
+.added .marker {
+  color: var(--dsw-alias-file-diff-added-marker);
+}
+
+.removed {
+  background: var(--dsw-alias-file-diff-deleted-bg);
+}
+
+.removed .marker {
+  color: var(--dsw-alias-file-diff-deleted-marker);
+}
+
+.same {
+  color: var(--dsw-alias-label-primary);
+}
+
+.empty {
+  margin: 0;
+  padding: 8px;
+  color: var(--dsw-alias-label-caption);
+  font-size: 13px;
+}

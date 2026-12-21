@@ -1,0 +1,3 @@
+- insert:
+    - id: magua-widget
+      name: '@magua/widget'

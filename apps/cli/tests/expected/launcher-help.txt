@@ -1,0 +1,32 @@
+Usage: magua [--profile] <name> [options] [app-args...]
+       magua plugin --profile <name> <pnpm-args...>
+
+magua: boot a Magua profile — an ordered stack of plugin-bundle patch layers
+under your own overrides.
+
+Arguments:
+  args                           arguments for the booted profile's app (see:
+                                 magua --profile <name> --help)
+
+Options:
+  -V, --version                  output the version number
+  --profile <name>               the profile under $DSH_HOME/profiles to boot
+  --from-default-profile <name>  replace a custom profile with a fresh copy of a
+                                 shipped profile template
+  --patch <path>                 extra patch-list overlay applied after the
+                                 profile layer (repeatable)
+  --dump-config                  print the composed profile tree and exit
+  --dump-config-schema           print JSON Schema for profile entries and
+                                 patches without mounting
+  --dump-default-config          print the profile tree without its user layer
+                                 or --patch overlays and exit
+
+Examples:
+  magua web                                   boot the web profile (same as: magua --profile web)
+  magua rescue --from-default-profile web
+                                            recreate rescue from the shipped web template, then boot it
+  magua headless "run the tests"              answer one task, print the result, and exit
+  magua tui --patch ./extra.yml               boot a custom profile with one extra overlay
+  magua tui --resume <session>                arguments after the launcher flags reach the app
+  magua web --help                            the web app's own flags and help
+  magua plugin --profile tui add <package>    install a plugin into the tui profile
