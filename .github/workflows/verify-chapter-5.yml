@@ -1,0 +1,326 @@
+name: Test the normal startup, writing, save, reopening and role chat in the packaged app
+on:
+  push:
+    branches: [test/verify-chapter-5]
+    paths: [.github/workflows/verify-chapter-5.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  mac:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/verify-chapter-5'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Fetch and verify the exact previously built disk image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17561545622/zip" > checked.zip
+          echo "7a7d2c359f4ab3c994fe251036720fdfa2ca8da284d7d5148babd7db520351ce  checked.zip" | shasum -a 256 -c -
+          unzip -p checked.zip magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg > Magua.dmg
+          echo "829a55b6a92be144746cb768e192531dc5d223ddaeca234e6a234a840d423b41  Magua.dmg" | shasum -a 256 -c -
+          unzip -p checked.zip BUILD.txt | grep -Fx "Source 0fe84a14310daa52a6799d1ed7ad94e5b08b9063"
+          hdiutil verify Magua.dmg
+      - name: Mount, run normally, check the four modes, add a friend and return home
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mount="$RUNNER_TEMP/magua-volume"
+          mkdir "$mount"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" Magua.dmg
+          trap 'hdiutil detach "$mount" || true' EXIT
+          app="$mount/Magua.app/Contents"
+          exe="$app/MacOS/Magua"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.maguanovel.desktop.preview
+          test "$(lipo -archs "$exe")" = arm64
+          codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
+          ELECTRON_RUN_AS_NODE=1 "$exe" -e '
+            const assert = require("node:assert/strict")
+            const pkg = require(process.argv[1])
+            assert.equal(pkg.maguaProduct, "com.maguanovel.desktop.preview")
+            assert.equal(pkg.dshBuildCommit, "0fe84a14310daa52a6799d1ed7ad94e5b08b9063")
+            assert.equal(pkg.dshBuildDirty, false)
+            console.log(pkg.productName, pkg.version, process.arch)
+          ' "$app/Resources/app.asar/package.json"
+          cat > probe.mjs <<'NODE'
+          import {spawn} from 'node:child_process'
+          import {join} from 'node:path'
+          import {existsSync,readFileSync,readdirSync} from 'node:fs'
+          import {once} from 'node:events'
+          import {setTimeout as pause} from 'node:timers/promises'
+          import assert from 'node:assert/strict'
+          assert.equal(process.env.GITHUB_ACTIONS,'true')
+          assert.equal(process.env.GITHUB_REPOSITORY,'DrizzleGig/magua-desktop')
+          const [, , exe, registry]=process.argv
+          assert(!existsSync(registry))
+          const app=spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port=19381'],{stdio:['ignore','pipe','pipe'],env:{...process.env,ELECTRON_ENABLE_LOGGING:'1'}})
+          let trace=''
+          for(const output of [app.stdout,app.stderr])output.on('data',b=>{trace+=b})
+          const running=()=>{if(app.exitCode!==null||app.signalCode)throw Error('Application exited early')}
+          async function until(check,label,limit=125){
+           for(let i=0;i<limit;i++){
+            running()
+            const v=await check()
+            if(v)return v
+            await pause(800)
+           }
+           throw Error(label)
+          }
+          const pages=async()=>{try{return await(await fetch('http://127.0.0.1:19381/json/list',{signal:AbortSignal.timeout(2500)})).json()}catch{return []}}
+          async function inspect(target,expression){
+           const socket=new WebSocket(target.webSocketDebuggerUrl)
+           try{
+            const {promise,resolve,reject}=Promise.withResolvers()
+            socket.addEventListener('error',()=>reject(Error('debug connection')))
+            socket.addEventListener('close',()=>reject(Error('window navigation')))
+            socket.addEventListener('open',()=>socket.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}})))
+            socket.addEventListener('message',e=>{const msg=JSON.parse(e.data);if(msg.id===1)resolve(msg.result?.result?.value)})
+            return await Promise.race([promise,pause(4000,false)])
+           }catch{return false}finally{socket.close()}
+          }
+          async function page(expression,child=false){
+           for(const item of await pages()){
+            if(child?!item.url.includes('/companion/web/index.html'):!item.url.startsWith('dsh-app://app/'))continue
+            const value=await inspect(item,expression)
+            if(value)return value
+           }
+           return false
+          }
+          try{
+           for(const mode of ['novel','roleplay','fanfic','creative'])await until(()=>existsSync(join(registry,'workspaces','ws-'+mode)),mode)
+           await until(()=>existsSync(join(registry,'workspaces/ws-novel/library')),'library')
+           await pause(7500)
+           running()
+           console.log('Normal launch and book library OK')
+           const report=await until(()=>page(`(async()=>{
+           const modes=Array.from(document.querySelectorAll('button[data-mode]')).filter(b=>b.offsetWidth)
+           if(modes.length!==4)return null
+           const bridge=window.dshDesktopWorkspace
+           return {version:bridge?.productVersion,account:typeof bridge?.account==='function'&&(await bridge.account('state'))?.name==='',modes:modes.map(x=>x.dataset.mode).sort(),images:modes.reduce((n,x)=>n+x.querySelectorAll('img,picture').length,0)}
+           })()`),'main card screen')
+           console.log('HOME',report)
+           assert.deepEqual(report.modes,['creative','fanfic','novel','roleplay'])
+           assert.equal(report.images,0)
+           assert.equal(report.account,true)
+           assert.equal(report.version,'2.0.0-alpha.5')
+           assert(!/uncaught exception|error in main process|failed to start host/i.test(trace))
+           console.log('DESKTOP_HOME_OK')
+           const click = async (selector)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled)return false;el.click();return true})()`),selector,45)
+           const enter = async (selector,content)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled||el.readOnly)return false;el.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(content)});el.dispatchEvent(new Event('input',{bubbles:true}));return true})()`),selector,45)
+           await click('button[data-mode="novel"]')
+           await click('main.m-book .m-opening [data-action="write"]')
+           await enter('dialog[open] form.m-row input','渡口测试')
+           await click('dialog[open] form.m-row button.m-solid')
+           await enter('.m-sheet textarea','雾里传来一声汽笛。')
+           await pause(1500)
+           await click('main.m-book .m-bar .m-bookmenu + small + button')
+           await pause(800)
+           await click('main.m-book .m-bar button:first-child')
+           await click('button[data-mode="novel"]')
+           const library=join(registry,'workspaces','ws-novel','library')
+           await until(()=>readdirSync(library,{recursive:true}).some(f=>f.split(/[/\\\\]/).at(-2)==='chapters'&&f.endsWith('.json')&&JSON.parse(readFileSync(join(library,f),'utf8')).content==='雾里传来一声汽笛。'),'saved chapter on disk',14)
+           console.log('SAVED_CHAPTER_ON_DISK')
+           await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='雾里传来一声汽笛。'`),'reopen editor',45)
+           await click('main.m-book .m-bar button:first-child')
+           await until(()=>page(`document.querySelectorAll('button[data-mode]').length===4`),'return from novel',45)
+           console.log('NORMAL_CREATE_WRITE_REOPEN_OK')
+           await page(`(()=>{document.querySelector('button[data-mode="roleplay"]').click();return true})()`)
+           const child=await until(()=>page(`!![...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]'))`,true),'role view')
+           console.log('ROLE_VIEW_OK',child)
+           const created=await page(`(async()=>{
+           const root=[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]')).shadowRoot
+           const click=a=>root.querySelector('[data-act="'+a+'"]').click()
+           click('add')
+           await new Promise(r=>setTimeout(r,300))
+           root.querySelector('#book').value='0'
+           root.querySelector('#book').dispatchEvent(new Event('change'))
+           root.querySelector('#name').value='裴舟'
+           click('confirmAdd')
+           return true
+           })()`,true)
+           assert(created)
+           const file=join(registry,'workspaces','ws-roleplay','friends','friends.json')
+           await until(()=>existsSync(file)&&Object.values(JSON.parse(readFileSync(file,'utf8')).friends.people).some(p=>p.name==='裴舟'),'friend not saved')
+           console.log('FRIEND_SAVED')
+           await page(`(()=>{[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="home"]')).shadowRoot.querySelector('[data-act="home"]').click();return true})()`,true)
+           await until(async()=>!(await pages()).some(x=>x.url.includes('/companion/web/index.html'))&&await page(`document.querySelectorAll('button[data-mode]').length===4`),'return to card screen')
+           await pause(3500)
+           running()
+           console.log('CHAT_RETURN_OK')
+           await click('button[data-mode="novel"]')
+           await until(()=>page(`document.querySelector('main.m-book .m-opening h1')?.textContent==='渡口测试'&&document.querySelector('main.m-book .m-opening p')?.textContent==='雾里传来一声汽笛。'`),'reopen book after leaving workspace',45)
+           await click('main.m-book .m-opening [data-action="write"]')
+           await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='雾里传来一声汽笛。'`),'chapter readback after switching',45)
+           console.log('FROM_CHAT_BACK_TO_CHAPTER_OK')
+          }catch(e){
+           console.log('Targets',(await pages()).map(x=>x.type+' '+x.url.split(/[?#]/)[0].split('/').at(-1).slice(0,50)))
+           console.log(trace.split('\n').filter(l=>/failed|error|workspace|unknown/i.test(l)&&!/token|key=|passwor|Authorization/i.test(l)).slice(-10).map(l=>l.slice(0,165)))
+           throw e
+          }finally{
+           if(app.exitCode===null&&!app.signalCode){
+            app.kill('SIGTERM')
+            await Promise.race([once(app,'exit'),pause(5000)])
+            if(app.exitCode===null&&!app.signalCode)app.kill('SIGKILL')
+           }
+          }
+          NODE
+          node probe.mjs "$exe" "$HOME/Library/Application Support/Magua Mac 2 Preview/registry"
+  windows:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/verify-chapter-5'
+    runs-on: windows-2025
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Verify the archived Windows installer and extract it without installing
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          gh api "repos/$env:GITHUB_REPOSITORY/actions/artifacts/17557596575/zip" > checked.zip
+          if($LASTEXITCODE -or (Get-FileHash checked.zip).Hash -ne '7b85498f08946e994dc7f3e245a9802cacf0ae22d0c324fda08b6720d57f34ea'){throw 'Archive digest'}
+          Expand-Archive -LiteralPath checked.zip -DestinationPath bundle
+          $file='bundle/magua-2.0.0-alpha.5-win-x64-unsigned.exe'
+          if((Get-FileHash $file).Hash -ne '51c044c6a6d8de33d277e286d17730bc90a29242346d942c67472fa32db901ff'){throw 'Installer digest'}
+          7z x $file -oextracted -y | Out-Null
+          $archive=Get-ChildItem extracted -Recurse -File -Filter '*.7z' | Sort-Object Length -Descending | Select-Object -First 1
+          if(!$archive){throw 'Missing payload'}
+          7z x $archive.FullName -oapp -y | Out-Null
+          if(!(Test-Path 'app/Magua Preview.exe')){throw 'Missing application'}
+      - name: Launch the extracted executable, open the role workspace, add a friend and return home
+        shell: pwsh
+        run: |
+          Set-Location $env:RUNNER_TEMP
+          @'
+          import {spawn} from 'node:child_process'
+          import {join} from 'node:path'
+          import {existsSync,readFileSync,readdirSync} from 'node:fs'
+          import {once} from 'node:events'
+          import {setTimeout as pause} from 'node:timers/promises'
+          import assert from 'node:assert/strict'
+          assert.equal(process.env.GITHUB_ACTIONS,'true')
+          assert.equal(process.env.GITHUB_REPOSITORY,'DrizzleGig/magua-desktop')
+          const [, , exe, registry]=process.argv
+          assert(!existsSync(registry))
+          const app=spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port=19381'],{stdio:['ignore','pipe','pipe'],env:{...process.env,ELECTRON_ENABLE_LOGGING:'1'}})
+          let trace=''
+          for(const output of [app.stdout,app.stderr])output.on('data',b=>{trace+=b})
+          const running=()=>{if(app.exitCode!==null||app.signalCode)throw Error('Application exited early')}
+          async function until(check,label,limit=125){
+           for(let i=0;i<limit;i++){
+            running()
+            const v=await check()
+            if(v)return v
+            await pause(800)
+           }
+           throw Error(label)
+          }
+          const pages=async()=>{try{return await(await fetch('http://127.0.0.1:19381/json/list',{signal:AbortSignal.timeout(2500)})).json()}catch{return []}}
+          async function inspect(target,expression){
+           const socket=new WebSocket(target.webSocketDebuggerUrl)
+           try{
+            const {promise,resolve,reject}=Promise.withResolvers()
+            socket.addEventListener('error',()=>reject(Error('debug connection')))
+            socket.addEventListener('close',()=>reject(Error('window navigation')))
+            socket.addEventListener('open',()=>socket.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression,returnByValue:true,awaitPromise:true}})))
+            socket.addEventListener('message',e=>{const msg=JSON.parse(e.data);if(msg.id===1)resolve(msg.result?.result?.value)})
+            return await Promise.race([promise,pause(4000,false)])
+           }catch{return false}finally{socket.close()}
+          }
+          async function page(expression,child=false){
+           for(const item of await pages()){
+            if(child?!item.url.includes('/companion/web/index.html'):!item.url.startsWith('dsh-app://app/'))continue
+            const value=await inspect(item,expression)
+            if(value)return value
+           }
+           return false
+          }
+          try{
+           for(const mode of ['novel','roleplay','fanfic','creative'])await until(()=>existsSync(join(registry,'workspaces','ws-'+mode)),mode)
+           await until(()=>existsSync(join(registry,'workspaces/ws-novel/library')),'library')
+           await pause(7500)
+           running()
+           console.log('Normal launch and book library OK')
+           const report=await until(()=>page(`(async()=>{
+           const modes=Array.from(document.querySelectorAll('button[data-mode]')).filter(b=>b.offsetWidth)
+           if(modes.length!==4)return null
+           const bridge=window.dshDesktopWorkspace
+           return {version:bridge?.productVersion,account:typeof bridge?.account==='function'&&(await bridge.account('state'))?.name==='',modes:modes.map(x=>x.dataset.mode).sort(),images:modes.reduce((n,x)=>n+x.querySelectorAll('img,picture').length,0)}
+           })()`),'main card screen')
+           console.log('HOME',report)
+           assert.deepEqual(report.modes,['creative','fanfic','novel','roleplay'])
+           assert.equal(report.images,0)
+           assert.equal(report.account,true)
+           assert.equal(report.version,'2.0.0-alpha.5')
+           assert(!/uncaught exception|error in main process|failed to start host/i.test(trace))
+           console.log('DESKTOP_HOME_OK')
+           const click = async (selector)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled)return false;el.click();return true})()`),selector,45)
+           const enter = async (selector,content)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled||el.readOnly)return false;el.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(content)});el.dispatchEvent(new Event('input',{bubbles:true}));return true})()`),selector,45)
+           await click('button[data-mode="novel"]')
+           await click('main.m-book .m-opening [data-action="write"]')
+           await enter('dialog[open] form.m-row input','渡口测试')
+           await click('dialog[open] form.m-row button.m-solid')
+           await enter('.m-sheet textarea','雾里传来一声汽笛。')
+           await pause(1500)
+           await click('main.m-book .m-bar .m-bookmenu + small + button')
+           await pause(800)
+           await click('main.m-book .m-bar button:first-child')
+           await click('button[data-mode="novel"]')
+           const library=join(registry,'workspaces','ws-novel','library')
+           await until(()=>readdirSync(library,{recursive:true}).some(f=>f.split(/[/\\\\]/).at(-2)==='chapters'&&f.endsWith('.json')&&JSON.parse(readFileSync(join(library,f),'utf8')).content==='雾里传来一声汽笛。'),'saved chapter on disk',14)
+           console.log('SAVED_CHAPTER_ON_DISK')
+           await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='雾里传来一声汽笛。'`),'reopen editor',45)
+           await click('main.m-book .m-bar button:first-child')
+           await until(()=>page(`document.querySelectorAll('button[data-mode]').length===4`),'return from novel',45)
+           console.log('NORMAL_CREATE_WRITE_REOPEN_OK')
+           await page(`(()=>{document.querySelector('button[data-mode="roleplay"]').click();return true})()`)
+           const child=await until(()=>page(`!![...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]'))`,true),'role view')
+           console.log('ROLE_VIEW_OK',child)
+           const created=await page(`(async()=>{
+           const root=[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]')).shadowRoot
+           const click=a=>root.querySelector('[data-act="'+a+'"]').click()
+           click('add')
+           await new Promise(r=>setTimeout(r,300))
+           root.querySelector('#book').value='0'
+           root.querySelector('#book').dispatchEvent(new Event('change'))
+           root.querySelector('#name').value='裴舟'
+           click('confirmAdd')
+           return true
+           })()`,true)
+           assert(created)
+           const file=join(registry,'workspaces','ws-roleplay','friends','friends.json')
+           await until(()=>existsSync(file)&&Object.values(JSON.parse(readFileSync(file,'utf8')).friends.people).some(p=>p.name==='裴舟'),'friend not saved')
+           console.log('FRIEND_SAVED')
+           await page(`(()=>{[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="home"]')).shadowRoot.querySelector('[data-act="home"]').click();return true})()`,true)
+           await until(async()=>!(await pages()).some(x=>x.url.includes('/companion/web/index.html'))&&await page(`document.querySelectorAll('button[data-mode]').length===4`),'return to card screen')
+           await pause(3500)
+           running()
+           console.log('CHAT_RETURN_OK')
+           await click('button[data-mode="novel"]')
+           await until(()=>page(`document.querySelector('main.m-book .m-opening h1')?.textContent==='渡口测试'&&document.querySelector('main.m-book .m-opening p')?.textContent==='雾里传来一声汽笛。'`),'reopen book after leaving workspace',45)
+           await click('main.m-book .m-opening [data-action="write"]')
+           await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='雾里传来一声汽笛。'`),'chapter readback after switching',45)
+           console.log('FROM_CHAT_BACK_TO_CHAPTER_OK')
+          }catch(e){
+           console.log('Targets',(await pages()).map(x=>x.type+' '+x.url.split(/[?#]/)[0].split('/').at(-1).slice(0,50)))
+           console.log(trace.split('\n').filter(l=>/failed|error|workspace|unknown/i.test(l)&&!/token|key=|passwor|Authorization/i.test(l)).slice(-10).map(l=>l.slice(0,165)))
+           throw e
+          }finally{
+           if(app.exitCode===null&&!app.signalCode){
+            app.kill('SIGTERM')
+            await Promise.race([once(app,'exit'),pause(5000)])
+            if(app.exitCode===null&&!app.signalCode)app.kill('SIGKILL')
+           }
+          }
+          '@ | Set-Content -Encoding utf8NoBOM probe.mjs
+          node probe.mjs "$env:RUNNER_TEMP/app/Magua Preview.exe" "$env:APPDATA/Magua Preview/registry"
