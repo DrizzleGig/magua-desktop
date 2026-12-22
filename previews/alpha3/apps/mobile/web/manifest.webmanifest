@@ -1,0 +1,18 @@
+{
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "name": "Magua 麻瓜",
+  "short_name": "Magua",
+  "lang": "zh-CN",
+  "display": "standalone",
+  "background_color": "#faf8f4",
+  "theme_color": "#faf8f4",
+  "icons": [
+    {
+      "src": "magua.png",
+      "sizes": "any",
+      "type": "image/png"
+    }
+  ]
+}
