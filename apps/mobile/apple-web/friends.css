@@ -1,0 +1,114 @@
+*{box-sizing:border-box}
+:host{--ink:#202840;--sub:#70798b;--pale:#f6f6fb;--muted:#f1f1f7;--rose:#bd4169;--pink:#fcf0f3;--line:#e7e7f0;--soft:#f3edf7;--paper:#fff;--rail:86px;--list:308px;--serif:"Songti SC","Noto Serif SC",SimSun,serif}
+:host{display:block;position:fixed;inset:0;z-index:31;margin:0;color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif;background:var(--paper);overflow:hidden;overflow-wrap:anywhere}
+button,input,textarea,select{font:inherit;color:inherit;max-width:100%;border:none;background:none}
+button{cursor:pointer;display:inline-flex;gap:8px;justify-content:center;align-items:center;border-radius:11px;padding:9px 12px;line-height:1.5;text-align:left;flex:none}
+button:hover{background:#e9e8f483}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #af7096;outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font:700 24px/1.4 var(--serif)}h2{font-size:18px;line-height:1.5}h3{font-size:15px}p{line-height:1.75}
+small,.sub{color:var(--sub);font-size:13px;font-weight:400}b,strong{font-weight:600}
+svg{width:20px;height:20px;flex-shrink:0}
+input,textarea,select{min-width:0;outline:none}
+input[type=file]{font-size:13px}
+input[type=checkbox]{width:19px;height:19px;accent-color:var(--rose)}
+.field{background:#f6f6fa;border:1px solid var(--line);width:100%;padding:10px 12px;border-radius:12px;margin-top:5px}
+label{display:block}textarea{resize:none}textarea.field{min-height:85px}
+.stack{display:flex;flex-direction:column;gap:16px}.row{display:flex;align-items:center;gap:10px;min-width:0}.fill{flex:1;min-width:0}
+.ic{width:39px;height:39px;padding:0;color:#596179}
+.primary{color:white;background:#b83e69;font-weight:500}
+.primary:hover{background:#a42f5b}.tint,.active{color:var(--rose);background:var(--pink)}
+.wide{width:100%;padding:12px}.phone{display:none}.lite{background:var(--muted)}
+#app{height:100dvh;display:grid;grid-template-columns:var(--rail) var(--list) minmax(0,1fr)}
+aside{background:var(--pale);border-right:1px solid var(--line);display:flex;align-items:center;flex-direction:column;gap:9px;padding:18px 9px 12px}
+.logo{background:url(magua.png) center/contain no-repeat;width:46px;height:46px;margin-bottom:16px}
+.nav{flex-direction:column;gap:4px;width:66px;font-size:12px;padding:11px 2px;color:#69738a}
+.nav svg{width:23px;height:23px}.nav.active{color:var(--rose);background:#fae8ef;font-weight:600}
+.vtag{font-size:11px;color:#747b91;letter-spacing:1px;padding-bottom:5px}
+#inbox{min-width:0;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.ibhead{padding:22px 16px 12px 19px}.ibhead h1{white-space:nowrap}
+.search{border-radius:12px;background:#f5f6fa;display:flex;align-items:center;gap:8px;color:#788198;padding:9px 12px;margin-top:16px}
+.search svg{width:17px}.search input{width:100%;color:var(--ink);font-size:14px}
+.filters{margin:0 16px 10px;gap:6px}.filters button{font-size:13px;padding:6px 13px}
+.scroll{overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#d3d6df transparent}
+#rows{padding:0 9px 16px}.chatrow{display:flex;align-items:center;width:100%;gap:12px;padding:15px 12px;margin:2px 0}
+.chatrow.sel{background:#f6f0f5}.chatrow b{display:block;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.chatrow .preview{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:2px;color:#737b90;font-size:13px}
+.when{font-size:11px;color:#82899d}.smallpin{width:13px;height:13px;color:#b58196}
+.avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;position:relative;overflow:hidden;background-color:#d6e6ef;background-repeat:no-repeat;background-position:center;background-size:cover;width:44px;height:44px;border-radius:14px;font:600 18px var(--serif);color:white}
+.pei{background-image:url(roleplay-scene.png);background-size:405%;background-position:95% 39%}
+.lan{background-image:url(launcher-atlas.png);background-size:355%;background-position:15% 92%}
+.shen{background-image:url(ferry.png);background-size:185%;background-position:44% 55%}
+.self{background:linear-gradient(147deg,#f4c78f,#b6737d 52%,#68425d)}.mm{background-image:url(magua.png);background-color:#fbecf3;background-size:94%}
+button.avatar{padding:0;background:none}
+.group{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:#e3e0eb;padding:3px}
+.group .avatar{width:100%;height:100%;border-radius:5px;font-size:10px}
+#room{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--paper)}
+.top{height:86px;flex-shrink:0;padding:0 28px;border-bottom:1px solid var(--line);gap:12px}
+.top h2{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.top small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.online{font-size:12px;display:inline-flex;align-items:center;gap:7px;color:#72637a;background:#f8f3f7;padding:5px 11px;border-radius:20px}
+.online svg{width:15px;height:15px}
+.thread{padding:24px clamp(18px,4vw,62px) 20px;background:#f5f6fa;overflow-x:hidden}
+.thread.mist{background:linear-gradient(#f4f5fae0,#f7f5f8c7),url(ferry.png) center 43%/cover}
+.thread.night{background:linear-gradient(#18172765,#181727a8),url(roleplay-scene.png) center/cover}
+.thread.night .date,.thread.night .sender{color:white}
+.thread.rose{background:linear-gradient(#fff6f7,#f3edf6)}
+.date{text-align:center;color:#848699;font-size:12px;margin:0 0 24px}
+.message{display:flex;gap:13px;align-items:flex-start;margin:0 0 22px}
+.message.mine{flex-direction:row-reverse}.message>.avatar{width:40px;height:40px;border-radius:13px}
+.say{max-width:min(77%,530px)}.sender{color:#6d7284;font-size:13px;margin-bottom:5px}
+.bubble{white-space:pre-wrap;background:white;border:1px solid #e4dfeb69;border-radius:4px 17px 17px;padding:12px 17px;box-shadow:0 3px 9px #43344e04;line-height:1.85}
+.mine .bubble{background:#f8dfea;border-radius:17px 4px 17px 17px}
+.highlight .bubble{box-shadow:0 0 0 3px #d8966e}
+.composer{border-top:1px solid var(--line);padding:10px 25px 15px}
+.composer textarea{width:100%;height:62px;padding:7px 4px;display:block;line-height:1.6}.composer .row{gap:4px}
+.composer .primary{padding:8px 21px}.composer small{font-size:12px}
+.empty{padding:36px 18px;text-align:center;color:var(--sub)}
+dialog{border:none;border-radius:24px;width:min(465px,94vw);padding:23px;max-height:91dvh;overflow:auto;color:inherit;background:white;box-shadow:0 20px 100px #1d193d33}
+dialog::backdrop{background:#21243748;backdrop-filter:blur(2px)}
+dialog .head{margin-bottom:15px}dialog .avatar.lg{width:59px;height:59px;border-radius:19px}
+dialog .option{padding:12px;border-radius:13px;background:#f7f7fb;display:flex;gap:12px;align-items:center}
+dialog .option small{display:block}
+.pane{padding:16px;background:var(--pale);border-radius:16px}
+.pane small,.learn small{display:block;margin-top:6px}
+.pane p+small{margin-top:10px}
+progress{display:block;width:100%;height:8px;accent-color:var(--rose);margin:13px 0}
+.learn{background:#fff;border:1px solid #e6e0eb;border-radius:17px;padding:17px;max-width:490px;line-height:1.8;display:grid;gap:10px}
+.learn h3{color:var(--rose);display:flex;align-items:center;gap:7px}
+.learn .quote{border-left:3px solid #edc3cd;padding-left:12px;font-family:var(--serif);font-size:17px}
+.learn button{font-size:14px}.learn .row{flex-wrap:wrap}
+#toast{display:none;position:fixed;bottom:110px;left:50%;transform:translateX(-50%);background:#242942;color:white;border-radius:30px;padding:10px 20px;font-size:14px;z-index:10;width:max-content;max-width:88%}
+#toast.show{display:block}
+@media(max-width:940px){:host{--rail:70px;--list:268px}.top{padding:0 16px}.online{display:none}.thread{padding-inline:21px}.composer{padding:8px 14px}.ibhead{padding:18px 12px 12px}.ibhead h1{font-size:21px}.nav{width:58px}.chatrow{padding-inline:8px}}
+@media(max-width:760px){
+#app{display:flex;flex-direction:column}aside{flex-direction:row;order:3;flex:none;gap:0;background:white;justify-content:space-evenly;border:0;border-top:1px solid var(--line);padding:5px 6px max(5px,env(safe-area-inset-bottom))}
+aside .fill,aside .vtag,.pc{display:none!important}.phone{display:inline-flex}.nav{height:58px;padding:6px 1px;width:19%;gap:2px}.nav.active{background:none}
+#room,#inbox{flex:1;min-height:0}#inbox{border:0}
+#app.read #inbox,#app.read aside,#app:not(.read) #room{display:none}
+.ibhead{padding:17px 17px 12px}.ibhead h1{font-size:23px}
+.top{height:70px;gap:6px;padding:0 10px}.top h2{font-size:16px}.top small{font-size:12px}.top>.avatar{display:none}
+.ic{width:36px;height:38px}.thread{padding:20px 14px}.message{gap:9px;margin-bottom:18px}
+.message>.avatar{height:36px;width:36px;border-radius:11px}.say{max-width:79%}.bubble{padding:9px 13px;font-size:15px}
+.composer{padding:8px 11px max(10px,env(safe-area-inset-bottom))}.composer textarea{height:45px}.composer .primary{padding:7px 16px}
+.composer small{font-size:11px}.date{margin-bottom:17px}.tiles{grid-template-columns:repeat(2,1fr)}
+.home{padding:22px 17px}.home h1{font-size:24px}.tiles button{padding-bottom:11px}.tiles b,.tiles small{margin-inline:10px}
+dialog{padding:18px}.scene{padding-inline:20px}.learn{padding:13px}.learn .row{gap:6px}.learn button{padding:9px}
+}
+
+.avatar img{width:100%;height:100%;object-fit:cover}
+.footnote{padding:14px 20px}
+.actions{margin:12px 5px;flex-wrap:wrap}
+.start{margin:auto;max-width:355px;text-align:center;padding:30px}
+.start .logo{margin:auto auto 20px}
+.stack pre{white-space:pre-wrap;max-height:32vh;overflow:auto;font:inherit;font-size:13px}
+#issue{color:#a93252}
+#partial{white-space:pre-wrap;max-height:45vh;overflow:auto;line-height:1.8}
+button:disabled{opacity:.6}
+#app #sync{padding:7px 10px;font-size:13px}
+.sender{overflow-wrap:anywhere}
+#app .bubble{white-space:pre-wrap}
+#app .actions button{flex:1;white-space:nowrap}
+#app .footer{padding:8px 13px 12px;border-top:1px solid var(--line)}
+#app .date{width:fit-content;margin-inline:auto}
+#app .composer .tint{font-size:13px;padding:7px 10px}
+@media(max-width:360px){#app .composer .primary{padding:8px} #app .composer .row{gap:4px}}

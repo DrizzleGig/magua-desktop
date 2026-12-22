@@ -1,0 +1,30 @@
+name: Magua Apple 2 preview
+on:
+  push:
+    branches: [test/apple-2]
+    paths: ['apps/mobile/**', '.github/workflows/magua-apple-2.yml']
+permissions:
+  contents: read
+jobs:
+  public:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/apple-2'
+    runs-on: macos-15
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [mac, ios]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash apps/mobile/${{ matrix.platform }}/build.sh "$RUNNER_TEMP/package"
+      - if: matrix.platform == 'ios'
+        run: bash apps/mobile/ios/test.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: magua-apple2-${{ matrix.platform }}
+          path: ${{ runner.temp }}/package/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

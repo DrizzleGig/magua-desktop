@@ -15,48 +15,6 @@ final class Magua: UIResponder, UIApplicationDelegate {
     }
 }
 
-private enum Storage {
-    static let queue = DispatchQueue(label: "com.maguanovel.preview.files")
-    enum Problem: Error { case invalid }
-    static func location(_ mode: String) throws -> URL {
-        guard ["novel","fanfic","roleplay","creative"].contains(mode) else { throw Problem.invalid }
-        let fm = FileManager.default
-        let directory = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                   appropriateFor: nil, create: true).appendingPathComponent(mode,isDirectory: true)
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.appendingPathComponent("shelf.json")
-    }
-    static func execute(_ op: String, mode: String, text: String, base: Int) throws -> String? {
-        let file = try location(mode)
-        let old = FileManager.default.fileExists(atPath:file.path) ? try Data(contentsOf:file) : nil
-        if op == "load" {
-            guard let old = old else { return nil }
-            guard let raw = String(data:old,encoding:.utf8) else { throw Problem.invalid }
-            return raw
-        }
-        var generation = 0
-        if let old = old {
-            guard let shelf = try JSONSerialization.jsonObject(with:old) as? [String:Any],
-                  let n = shelf["generation"] as? Int else { throw Problem.invalid }
-            generation = n
-        }
-        let data = Data(text.utf8)
-        guard op == "save", data.count <= 8 * 1024 * 1024, generation == base,
-              let next = try JSONSerialization.jsonObject(with:data) as? [String:Any],
-              next["generation"] as? Int == base+1, next["mode"] as? String == mode else { throw Problem.invalid }
-        try data.write(to:file,options:[.atomic,.completeFileProtection])
-        guard try Data(contentsOf:file) == data else { throw Problem.invalid }
-        return "ok"
-    }
-}
-
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?)->Void) {
-        completionHandler(nil)
-    }
-}
-
 private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
     private var web: WKWebView!
     private let files = Bundle.main.bundleURL.appendingPathComponent("web",isDirectory:true)
@@ -102,8 +60,11 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         switch op {
         case "export", "pick":
             choose(id,name:op == "export" ? obj["name"] as? String : nil,text:text)
-        case "model":
-            ask(id,text,key:obj["key"] as? String ?? "")
+        case "cancelReply":
+            if let target=obj["target"] as? Int { tasks.removeValue(forKey:target)?.cancel() }
+            result(id,true,"ok")
+        case "model","modelStream":
+            ask(id,text,stream:op=="modelStream",key:obj["key"] as? String ?? "")
         default:
             let base = obj["base"] as? Int ?? -1
             Storage.queue.async {
@@ -171,14 +132,16 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         }
     }
 
-    private func ask(_ id:Int, _ text:String, key:String) {
+    private var tasks:[Int:URLSessionDataTask]=[:]
+    private func ask(_ id:Int, _ text:String, stream:Bool, key:String) {
+        guard !key.isEmpty,key.count<=256,key.utf8.allSatisfy({ $0>=33 && $0<=126 }),text.count<=100000 else { result(id,false,"请检查密钥和文本长度");return }
         var request = URLRequest(url:URL(string:"https://api.deepseek.com/chat/completions")!,timeoutInterval:90)
         request.httpMethod = "POST"
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         request.setValue("Bearer "+key,forHTTPHeaderField:"Authorization")
         request.httpBody = try? JSONSerialization.data(withJSONObject:[
             "model":"deepseek-flash","max_tokens":2048,"messages":[["role":"user","content":text]]])
-        api.dataTask(with:request){ data, response, _ in
+        let task=api.dataTask(with:request){ data, response, _ in
             var answer:String?
             if let bytes=data, bytes.count <= 8*1024*1024, (response as? HTTPURLResponse)?.statusCode==200,
                let obj=try? JSONSerialization.jsonObject(with:bytes) as? [String:Any],
@@ -189,9 +152,16 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             }
             let value=answer
             DispatchQueue.main.async {
+                guard self.tasks.removeValue(forKey:id) != nil else { return }
+                if stream,let text=value {
+                    self.web.callAsyncJavaScript("window.maguaChunk(id,text);window.maguaResult(id,true,text)",arguments:["id":id,"text":text],in:nil,in:.page,completionHandler:nil)
+                    return
+                }
                 self.result(id,value != nil,value ?? "请求未完成，请检查网络、密钥和余额。正文未改变")
             }
-        }.resume()
+        }
+        tasks[id]=task
+        task.resume()
     }
     #if MAGUA_SMOKE
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -204,4 +174,45 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         }
     }
     #endif
+}
+private enum Storage {
+    static let queue = DispatchQueue(label: "com.maguanovel.preview.files")
+    enum Problem: Error { case invalid }
+    static func location(_ mode: String) throws -> URL {
+        guard ["novel","fanfic","roleplay","creative"].contains(mode) else { throw Problem.invalid }
+        let fm = FileManager.default
+        let directory = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                   appropriateFor: nil, create: true).appendingPathComponent(Bundle.main.bundleIdentifier!,isDirectory:true).appendingPathComponent(mode,isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory.appendingPathComponent("shelf.json")
+    }
+    static func execute(_ op: String, mode: String, text: String, base: Int) throws -> String? {
+        let file = try location(mode)
+        let old = FileManager.default.fileExists(atPath:file.path) ? try Data(contentsOf:file) : nil
+        if op == "load" {
+            guard let old = old else { return nil }
+            guard let raw = String(data:old,encoding:.utf8) else { throw Problem.invalid }
+            return raw
+        }
+        var generation = 0
+        if let old = old {
+            guard let shelf = try JSONSerialization.jsonObject(with:old) as? [String:Any],
+                  let n = shelf["generation"] as? Int else { throw Problem.invalid }
+            generation = n
+        }
+        let data = Data(text.utf8)
+        guard op == "save", data.count <= 8 * 1024 * 1024, generation == base,
+              let next = try JSONSerialization.jsonObject(with:data) as? [String:Any],
+              next["generation"] as? Int == base+1, next["mode"] as? String == mode else { throw Problem.invalid }
+        try data.write(to:file,options:[.atomic,.completeFileProtection])
+        guard try Data(contentsOf:file) == data else { throw Problem.invalid }
+        return "ok"
+    }
+}
+
+private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?)->Void) {
+        completionHandler(nil)
+    }
 }

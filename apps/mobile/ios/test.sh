@@ -8,7 +8,7 @@ print(phones[-1]["udid"])')"
 echo "$device"
 xcrun simctl boot "$device"
 xcrun simctl bootstatus "$device" -b
-bundle=com.maguanovel.mobile.preview
+bundle=com.maguanovel.mobile.preview2
 xcrun simctl install "$device" "$RUNNER_TEMP/verify/Magua.app"
 for expect in saved reopened; do
   xcrun simctl launch "$device" "$bundle"
