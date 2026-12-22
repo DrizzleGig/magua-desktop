@@ -9,6 +9,7 @@
   // apps/companion/friends/speech.mjs
   var speech_exports = {};
   __export(speech_exports, {
+    android: () => android,
     dictation: () => dictation,
     read: () => read,
     stop: () => stop
@@ -16,6 +17,8 @@
   var running;
   var control;
   var recognizer;
+  var native;
+  var android = window.MaguaNative?.localReader?.() === true;
   window.speechSynthesis?.getVoices();
   window.addEventListener("pagehide", stop);
   document.addEventListener("visibilitychange", () => {
@@ -27,6 +30,12 @@
       recognizer = null;
       old.abort();
     }
+    if (native) {
+      const send = native;
+      native = null;
+      void send("stopLocal").catch(() => {
+      });
+    }
     if (running) {
       running = null;
       window.speechSynthesis.cancel();
@@ -36,11 +45,24 @@
       control = null;
     }
   }
-  function read(text, button, notify) {
-    const cancel = !!running;
+  function read(text, button, notify, call) {
+    const cancel = !!running || !!native;
     stop();
     if (cancel) return;
     if (!text?.trim()) throw Error("\u5148\u5199\u4E00\u6BB5\u6B63\u6587\uFF0C\u6216\u9009\u62E9\u8981\u542C\u7684\u6587\u5B57");
+    if (android) {
+      control = button;
+      button.textContent = "\u505C\u6B62";
+      native = call;
+      void call("readLocal", { text }).catch((e) => notify(e.message)).finally(() => {
+        if (control === button) {
+          native = null;
+          control = null;
+          button.textContent = "\u6717\u8BFB";
+        }
+      });
+      return;
+    }
     const engine = window.speechSynthesis;
     const voice = engine?.getVoices().find((v) => v.localService && /^zh[-_](cn|hans)/i.test(v.lang));
     if (!voice) throw Error("\u8FD9\u53F0\u8BBE\u5907\u6CA1\u6709\u53EF\u7528\u7684\u672C\u5730\u4E2D\u6587\u6717\u8BFB\u58F0\u97F3\u3002\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u8BED\u97F3\u8BBE\u7F6E\u3002");
@@ -1512,7 +1534,7 @@
       const r = rooms[selected], multi = group(selected), p = people[selected];
       const caption = multi ? r.members.length + 1 + " \u4EBA \xB7 \u53EA\u5171\u4EAB\u7FA4\u5185\u6D88\u606F" : "\u300A" + p.book + "\u300B \xB7 \u5DF2\u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0";
       const details = (authenticated ? ic("sync", "data", "\u540C\u6B65\u8FD9\u6BB5\u804A\u5929") : "") + ic("find", "search", "\u67E5\u804A\u5929\u8BB0\u5F55") + ic("settings", "dots", "\u804A\u5929\u8BBE\u7F6E");
-      return '<section id="room"><div class="row top">' + ic("back", "back", "\u8FD4\u56DE\u804A\u5929\u5217\u8868", "phone") + btn("settings", picture2(selected), "avatar pc", "\u804A\u5929\u8D44\u6599") + '<div class="fill"><h2>' + safe(nickname(selected)) + "</h2><small>" + safe(caption) + "</small></div>" + (multi ? '<span class="online">' + icon("people") + "\u81EA\u7531\u804A\u5929</span>" : btn("settings", icon("book") + (p.rate ? "\u6BCF\u5929\u8BFB " + p.rate + " \u7AE0" : "\u6682\u505C\u9605\u8BFB"), "online")) + details + '</div><div class="thread scroll fill ' + safe(r.bg) + '" id="messages"><div class="date">' + (multi ? "\u79C1\u804A\u4E0D\u4F1A\u5E26\u8FDB\u7FA4\u91CC" : "\u53EA\u6709\u4F60\u548C\u8FD9\u4F4D\u670B\u53CB") + "</div>" + r.messages.map(([who, m, mid], i) => '<div id="m' + i + '" class="message ' + (who === "self" ? "mine" : "") + '">' + btn(who === "self" ? "me" : "person:" + who, avatar(who), "avatar", names[who]) + '<div class="say">' + (multi && who !== "self" ? '<div class="sender">' + safe(captionFor(who)) + "</div>" : "") + (sticker(m) || '<div class="bubble">' + safe(m) + "</div>") + (!multi && r.pins?.includes(mid) ? "<small>\u5DF2\u8BB0\u4F4F</small>" : "") + (who !== "self" && window.speechSynthesis ? btn("listen:" + i, "\u6717\u8BFB", "listen") : "") + "</div></div>").join("") + (!r.messages.length ? '<div class="empty">\u53EA\u6709\u8FD9\u91CC\u8BF4\u8FC7\u7684\u8BDD\u4F1A\u7559\u5728\u8FD9\u6BB5\u804A\u5929\u91CC\u3002</div>' : "") + '</div><div class="composer"><textarea id="draft" aria-label="\u8F93\u5165\u6D88\u606F" placeholder="' + safe(multi ? "\u53D1\u6D88\u606F\u7ED9\u7FA4\u91CC\u7684\u670B\u53CB\u2026" : "\u7ED9" + nickname(selected) + "\u53D1\u6D88\u606F\u2026") + '">' + safe(drafts[selected]) + '</textarea><div class="row">' + (ic("stickers", "smile", "\u53D1\u8868\u60C5\u5305") + ic("settings", "swatch", "\u804A\u5929\u80CC\u666F") + (multi ? ic("members", "people", "\u7FA4\u6210\u5458") : ic("memory", "leaf", "\u89D2\u8272\u77E5\u9053\u4EC0\u4E48"))) + '<div class="fill"></div>' + btn("reply", icon("spark") + "\u8BF7\u56DE\u590D", "tint") + btn("send", "\u53D1\u9001" + icon("send"), "primary") + "</div></div></section>";
+      return '<section id="room"><div class="row top">' + ic("back", "back", "\u8FD4\u56DE\u804A\u5929\u5217\u8868", "phone") + btn("settings", picture2(selected), "avatar pc", "\u804A\u5929\u8D44\u6599") + '<div class="fill"><h2>' + safe(nickname(selected)) + "</h2><small>" + safe(caption) + "</small></div>" + (multi ? '<span class="online">' + icon("people") + "\u81EA\u7531\u804A\u5929</span>" : btn("settings", icon("book") + (p.rate ? "\u6BCF\u5929\u8BFB " + p.rate + " \u7AE0" : "\u6682\u505C\u9605\u8BFB"), "online")) + details + '</div><div class="thread scroll fill ' + safe(r.bg) + '" id="messages"><div class="date">' + (multi ? "\u79C1\u804A\u4E0D\u4F1A\u5E26\u8FDB\u7FA4\u91CC" : "\u53EA\u6709\u4F60\u548C\u8FD9\u4F4D\u670B\u53CB") + "</div>" + r.messages.map(([who, m, mid], i) => '<div id="m' + i + '" class="message ' + (who === "self" ? "mine" : "") + '">' + btn(who === "self" ? "me" : "person:" + who, avatar(who), "avatar", names[who]) + '<div class="say">' + (multi && who !== "self" ? '<div class="sender">' + safe(captionFor(who)) + "</div>" : "") + (sticker(m) || '<div class="bubble">' + safe(m) + "</div>") + (!multi && r.pins?.includes(mid) ? "<small>\u5DF2\u8BB0\u4F4F</small>" : "") + (who !== "self" && (window.speechSynthesis || android) ? btn("listen:" + i, "\u6717\u8BFB", "listen") : "") + "</div></div>").join("") + (!r.messages.length ? '<div class="empty">\u53EA\u6709\u8FD9\u91CC\u8BF4\u8FC7\u7684\u8BDD\u4F1A\u7559\u5728\u8FD9\u6BB5\u804A\u5929\u91CC\u3002</div>' : "") + '</div><div class="composer"><textarea id="draft" aria-label="\u8F93\u5165\u6D88\u606F" placeholder="' + safe(multi ? "\u53D1\u6D88\u606F\u7ED9\u7FA4\u91CC\u7684\u670B\u53CB\u2026" : "\u7ED9" + nickname(selected) + "\u53D1\u6D88\u606F\u2026") + '">' + safe(drafts[selected]) + '</textarea><div class="row">' + (ic("stickers", "smile", "\u53D1\u8868\u60C5\u5305") + ic("settings", "swatch", "\u804A\u5929\u80CC\u666F") + (multi ? ic("members", "people", "\u7FA4\u6210\u5458") : ic("memory", "leaf", "\u89D2\u8272\u77E5\u9053\u4EC0\u4E48"))) + '<div class="fill"></div>' + btn("reply", icon("spark") + "\u8BF7\u56DE\u590D", "tint") + btn("send", "\u53D1\u9001" + icon("send"), "primary") + "</div></div></section>";
     }
     function render() {
       stop();
@@ -1953,7 +1975,7 @@
         case "memory":
           return memory(k || selected);
         case "listen":
-          return read(rooms[selected].messages[Number(k)][1], $('[data-act="listen:' + k + '"]'), notice);
+          return read(rooms[selected].messages[Number(k)][1], $('[data-act="listen:' + k + '"]'), notice, call);
         case "send":
           return send();
         case "reply":

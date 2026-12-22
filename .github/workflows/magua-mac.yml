@@ -1,17 +1,17 @@
-name: Magua 2 desktop Apple Silicon
+name: Magua 2 Apple Silicon four workspaces and durable chat
 on:
   push:
-    branches: [test/macos-2]
+    branches: [test/mac-2-acceptance]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: magua-mac-2-test
+  group: magua-2-panel-acceptance
   cancel-in-progress: true
 jobs:
   dmg:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/macos-2'
-    runs-on: macos-26
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/mac-2-acceptance'
+    runs-on: macos-15
     timeout-minutes: 55
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'

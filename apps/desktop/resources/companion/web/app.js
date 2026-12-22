@@ -782,7 +782,7 @@ function room(){
   } else {
     content=(mode==='fanfic'?'<details open><summary>原作 · 只读</summary>'+esc(project.source)+'</details>':'')+
       '<textarea aria-label="'+(mode==='creative'?'文件内容':'正文')+'" class="page" id="page">'+esc(u.text)+'</textarea>'+
-      '<div class="row"><small class="fill" id="count"></small>'+(window.MaguaSpeech&&window.speechSynthesis?button('listen','朗读','flat'):'')+
+      '<div class="row"><small class="fill" id="count"></small>'+(window.MaguaSpeech&&(window.MaguaSpeech.android||window.speechSynthesis)?button('listen','朗读','flat'):'')+
         (window.MaguaSpeech&&'processLocally' in ((window.SpeechRecognition||window.webkitSpeechRecognition)?.prototype||{})?button('dictate','听写','flat'):'')+
         button('rename','改名','flat')+
       (mode==='creative'?button('trial','试跑指令'):button('export','导出','flat'))+'</div>'+toolbar()
@@ -863,7 +863,7 @@ async function dispatch(action,i){
       return
     case 'listen':{
       const page=$('#page')
-      return window.MaguaSpeech.read(page.value.slice(page.selectionStart,page.selectionEnd)||page.value,$('[data-do="listen"]'),error)
+      return window.MaguaSpeech.read(page.value.slice(page.selectionStart,page.selectionEnd)||page.value,$('[data-do="listen"]'),error,call)
     }
     case 'dictate':return window.MaguaSpeech.dictation($('#page'),error)
     case 'new': return createForm()

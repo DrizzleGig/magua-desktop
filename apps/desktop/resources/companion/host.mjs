@@ -38,7 +38,7 @@ export async function open(){
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
   win.webContents.on('will-navigate',e=>e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false))
-  win.once('ready-to-show',()=>win.show())
+  win.once('ready-to-show',()=>{if(process.env.MAGUA_PANEL_HEADLESS!=='1')win.show()})
   ipcMain.handle('magua:preview',async(e,m)=>{
     if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==index)throw Error()
     switch(m.op){
@@ -101,14 +101,30 @@ export async function open(){
   })
   await win.loadURL(index)
   if(process.env.GITHUB_ACTIONS==='true'&&process.env.MAGUA_PANEL_SMOKE==='1'){
+    if(existsSync(join(data,'shelves')))throw Error('Use an empty smoke profile')
     const ok=await win.webContents.executeJavaScript(`(async()=>{
       const ready=async test=>{for(let i=0;i<100;i++){if(test())return true;await new Promise(r=>setTimeout(r,100))}throw Error('Missing pane')}
       const tile='[data-do="enter"][data-index="2"]'
       await ready(()=>document.querySelector(tile))
       document.querySelector(tile).click()
       await ready(()=>[...document.body.children].some(el=>el.shadowRoot?.querySelector('[data-act="add"]')))
+      const chat=[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]')).shadowRoot
+      const click=name=>chat.querySelector('[data-act="'+name+'"]').click()
+      click('add')
+      await ready(()=>chat.querySelector('#book'))
+      chat.querySelector('#book').value='0'
+      chat.querySelector('#book').dispatchEvent(new Event('change'))
+      chat.querySelector('#name').value='裴舟'
+      click('confirmAdd')
+      await ready(()=>chat.querySelector('#draft'))
       return true
     })()`)
+    for(let i=0;i<80;i++){
+      const raw=store({mode:'roleplay',op:'load'})
+      if(raw&&Object.values(JSON.parse(raw).friends.people).some(p=>p.name==='裴舟'))break
+      if(i===79)throw Error('Profile was not saved')
+      await new Promise(r=>setTimeout(r,100))
+    }
     if(ok)console.log('MAGUA_PANEL_OK')
   }
 }
