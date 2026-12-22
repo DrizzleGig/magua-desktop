@@ -3,15 +3,26 @@ import UniformTypeIdentifiers
 import WebKit
 
 @main
-final class Magua: UIResponder, UIApplicationDelegate {
+final class Magua: UIResponder, UIApplicationDelegate {}
+
+@objc(MaguaSceneDelegate)
+final class MaguaSceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    func application(_ application: UIApplication,
-                     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        let main = UIWindow(frame: UIScreen.main.bounds)
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession,
+               options connectionOptions: UIScene.ConnectionOptions) {
+        guard let windowScene = scene as? UIWindowScene else { return }
+        let main = UIWindow(windowScene: windowScene)
         main.rootViewController = LibraryScreen()
         window = main
         main.makeKeyAndVisible()
-        return true
+    }
+}
+
+// WebKit retains its handler. A disconnected scene must release its in-memory session.
+private final class MessageRelay: NSObject, WKScriptMessageHandler {
+    weak var owner: LibraryScreen?
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        owner?.userContentController(controller, didReceive: message)
     }
 }
 
@@ -23,7 +34,9 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        config.userContentController.add(self,name:"magua")
+        let relay = MessageRelay()
+        relay.owner = self
+        config.userContentController.add(relay,name:"magua")
         web = WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
@@ -35,6 +48,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             web.trailingAnchor.constraint(equalTo:safe.trailingAnchor),web.topAnchor.constraint(equalTo:safe.topAnchor),
             web.bottomAnchor.constraint(equalTo:safe.bottomAnchor)])
         web.loadFileURL(files.appendingPathComponent("index.html"),allowingReadAccessTo:files)
+    }
+
+    deinit {
+        api.invalidateAndCancel()
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

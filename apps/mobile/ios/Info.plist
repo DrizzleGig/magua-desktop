@@ -11,6 +11,19 @@
   <key>MinimumOSVersion</key><string>16.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer></array>
   <key>LSRequiresIPhoneOS</key><true/>
+  <key>UIApplicationSceneManifest</key>
+  <dict>
+    <key>UIApplicationSupportsMultipleScenes</key><false/>
+    <key>UISceneConfigurations</key>
+    <dict>
+      <key>UIWindowSceneSessionRoleApplication</key>
+      <array><dict>
+        <key>UISceneConfigurationName</key><string>Magua</string>
+        <key>UISceneDelegateClassName</key><string>MaguaSceneDelegate</string>
+      </dict></array>
+    </dict>
+  </dict>
+  <key>NSCameraUsageDescription</key><string>你选择拍照作为头像时，麻瓜需要使用相机。</string>
   <key>UILaunchScreen</key><dict/>
   <key>CFBundleIconFiles</key><array><string>Icon</string></array>
   <key>UISupportedInterfaceOrientations</key><array>

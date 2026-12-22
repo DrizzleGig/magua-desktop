@@ -1,0 +1,37 @@
+name: Magua iPhone build and local data checks
+on:
+  push:
+    branches: [test/iphone-device-20261222]
+    paths:
+      - apps/mobile/ios/**
+      - apps/mobile/apple-web/**
+      - .github/workflows/magua-iphone-device.yml
+permissions:
+  contents: read
+jobs:
+  iphone:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop/resources
+            apps/mobile/ios
+            apps/mobile/apple-web
+      - name: Prepare the Xcode project
+        run: |
+          xcodebuild -version
+          python3 apps/mobile/ios/prepare_device.py "$RUNNER_TEMP/phone"
+      - name: Compile for iPhone without a signing identity
+        run: |
+          cd "$RUNNER_TEMP/phone"
+          xcodebuild -quiet -project Magua.xcodeproj -target Magua -configuration Release -sdk iphoneos \
+            CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
+          test -f "$RUNNER_TEMP/device/Magua.app/web/index.html"
+          test ! -e "$RUNNER_TEMP/device/Magua.app/smoke.js"
+          lipo -verify_arch arm64 "$RUNNER_TEMP/device/Magua.app/Magua"
+      - name: Save a chapter and a chat, relaunch and verify
+        run: bash "$RUNNER_TEMP/phone/verify-simulator.sh"
