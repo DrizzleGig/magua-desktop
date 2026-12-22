@@ -73,7 +73,7 @@ def prepare(out, ui):
         copyfile(source/name, out/"web"/name)
     for name in ("index.html", "bridge.js"):
         copyfile(APPLE/name, out/"web"/name)
-    for name in ("Magua.swift", "README.md", "verify-simulator.sh", "smoke.js"):
+    for name in ("Magua.swift", "README.md", "README.zh.md", "verify-simulator.sh", "smoke.js"):
         copyfile(IOS/name, out/name)
     copyfile(IOS.parents[2]/"LICENSE", out/"LICENSE")
     info = plistlib.loads((IOS/"Info.plist").read_bytes())

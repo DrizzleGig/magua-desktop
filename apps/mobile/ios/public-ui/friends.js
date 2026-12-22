@@ -1428,7 +1428,7 @@
       }
     };
   }
-  function provenance(room) {
+  function recentMessageRanges(room) {
     return encodeSeqRanges(room.messages.slice(-24).map((_, i, items) => SessionSeq(room.messages.length - items.length + i + 1)));
   }
   function replay(room, range) {
@@ -1631,7 +1631,7 @@
     }
     function preview(queue) {
       const who = queue[0], room = rooms[selected];
-      const range = provenance(room);
+      const range = recentMessageRanges(room);
       const text = prompt(state, selected, who, replay(room, range));
       waiting = { who, queue, range, text, id: selected };
       sheet("\u8BF7" + captionFor(who) + "\u56DE\u590D", "<small>DeepSeek \xB7 " + runtime.model + ' \xB7 \u6309\u4F60\u7684\u8D26\u53F7\u8BA1\u8D39\u3002\u53EA\u53D1\u9001\u4E0B\u65B9\u5185\u5BB9\uFF0C\u5BC6\u94A5\u4EC5\u5728\u8FD9\u6B21\u8FDB\u5165\u89D2\u8272\u5BF9\u8BDD\u671F\u95F4\u4F7F\u7528\u3002</small><details><summary>\u67E5\u770B\u8FD9\u6B21\u53D1\u7ED9\u6A21\u578B\u7684\u5185\u5BB9</summary><pre id="context">' + safe(text) + "</pre></details>" + (!apiKey ? '<label>DeepSeek API Key<input type="password" autocomplete="off" id="apiKey" class="field" maxlength="256"></label>' : btn("forget", "\u6E05\u9664\u672C\u6B21\u5BC6\u94A5", "lite")) + btn("generate", "\u786E\u8BA4\u5E76\u8BF7\u4ED6\u56DE\u590D", "wide primary") + btn("close", "\u53EA\u4FDD\u7559\u6211\u7684\u6D88\u606F", "wide"));
@@ -1639,7 +1639,7 @@
     async function generate() {
       const { who, queue, text, id, range } = waiting;
       const room = rooms[id];
-      if (id !== selected || prompt(state, id, who, replay(room, provenance(room))) !== text) throw Error("\u521A\u624D\u7684\u5BF9\u8BDD\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u56DE\u590D");
+      if (id !== selected || prompt(state, id, who, replay(room, recentMessageRanges(room))) !== text) throw Error("\u521A\u624D\u7684\u5BF9\u8BDD\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u56DE\u590D");
       const key = apiKey || $("#apiKey").value.trim();
       if (!key || !/^[!-~]{1,256}$/.test(key)) throw Error("\u8BF7\u68C0\u67E5 API Key");
       await flush();

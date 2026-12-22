@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write apps/mobile/ios/README.md
+/magua-for-iphone:
+  en: c299574a90107b17
+  zh: 88247974671bdf15
+/magua-for-iphone/prepare-the-project-from-source:
+  en: a4e8aed0126be294
+  zh: 96f8aca9fc08c7da
+/magua-for-iphone/run-on-your-iphone:
+  en: 990f8e92dbfb8f14
+  zh: 73cc20bc1fb468e7
+/magua-for-iphone/import-a-sample-from-safari:
+  en: a522afb69892b8c1
+  zh: ec10fea80af7233f
+/magua-for-iphone/test-on-a-simulator:
+  en: 10fd997a9f3cfb90
+  zh: bcb7a9eda0d96b62
