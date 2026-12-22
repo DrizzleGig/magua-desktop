@@ -1,0 +1,39 @@
+name: Stage verified M-series disk image for alpha.3
+on:
+  push:
+    branches: [test/arm-release-51064997881]
+    paths: [.github/workflows/stage-magua-arm-51064997881.yml]
+permissions: {}
+jobs:
+  stage:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/arm-release-51064997881' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the run and image before adding files to the empty draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          api="repos/$GITHUB_REPOSITORY"
+          commit=d01112a12067a93865d3a00c341a2ff1711f2612
+          file=magua-2.0.0-alpha.3-mac-arm64-unsigned.dmg
+          tag=macos-2.0.0-alpha.3-arm64
+          digest=7c06159389b24b7e5728beb15d2a2b6a1e7574868e775fb19a26d47fd45c1a6f
+          gh api "$api/actions/runs/51064997881" | jq -e --arg head "$commit" '.head_sha==$head and .conclusion=="success" and .head_branch=="test/mac-2-acceptance"'
+          gh api "$api/actions/artifacts/17551173810/zip" > verified.zip
+          echo "037770d5bc8afbaa09c938ec580476453524f1c048c400deff05a2228e129272  verified.zip" | sha256sum -c -
+          unzip -p verified.zip "$file" > "$file"
+          unzip -p verified.zip SHA256SUMS.txt > SHA256SUMS.txt
+          unzip -p verified.zip BUILD.txt | grep -Fx "Source $commit"
+          echo "$digest  $file" | sha256sum -c -
+          echo "$digest  $file" | cmp - SHA256SUMS.txt
+          wc -c "$file" SHA256SUMS.txt
+          sha256sum SHA256SUMS.txt
+          gh api "$api/releases/492891013" | jq -e --arg head "$commit" --arg tag "$tag" '.target_commitish==$head and .tag_name==$tag and .draft and .prerelease and (.assets|length)==0'
+          gh release upload "$tag" "$file" SHA256SUMS.txt -R "$GITHUB_REPOSITORY"
+          gh api "$api/releases/492891013" | jq -e --arg digest "sha256:$digest" '.draft and .prerelease and (.assets|length)==2 and any(.assets[]; .digest==$digest)'
