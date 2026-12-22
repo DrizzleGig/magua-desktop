@@ -1,4 +1,6 @@
-# 从源码构建 Magua v1.0.1
+# 历史构建说明 · Magua v1.0.1
+
+当前测试版请看[下载和源码说明](README.zh.md)。以下步骤仅用于复现旧版。
 
 [Windows 版发行说明](apps/desktop/MAGUA-1.0.1.zh-CN.md) · [English overview](README.md) · [中文介绍](README.zh.md)
 

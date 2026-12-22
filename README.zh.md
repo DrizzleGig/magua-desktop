@@ -7,13 +7,13 @@
 <p align="center"><b>陪你推敲下一幕的开源小说创作 Agent</b><br>选中一段正文，翻回前文，试写两种走向。哪一句留在书里，由你决定。</p>
 
 <p align="center">
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1"><img alt="Windows x64 · v1.0.1" src="https://img.shields.io/badge/Windows_x64-v1.0.1-855181?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.1"><img alt="Windows + Android · 2.0.0-alpha.1" src="https://img.shields.io/badge/Windows_%2B_Android-2.0.0--alpha.1-99561B?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-1.0.1-test.1"><img alt="Mac · Apple Silicon test" src="https://img.shields.io/badge/Mac-Apple_Silicon_test-99561B?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows + Android · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows_%2B_Android-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Mac M + Intel · 2.0.0-alpha.5" src="https://img.shields.io/badge/Mac_M_%2B_Intel-2.0.0--alpha.5-99561B?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://maguanovel.com/try/"><img alt="iPhone · Web" src="https://img.shields.io/badge/iPhone-Web-855181?style=flat-square&amp;labelColor=412440"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-855181?style=flat-square&amp;labelColor=412440"></a>
 </p>
 
-<p align="center"><a href="https://maguanovel.com/"><b>在线体验</b></a> · <a href="https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe"><b>Windows 正式版下载</b></a> · <a href="https://github.com/DrizzleGig/magua-desktop/releases">各版本</a> · <a href="https://maguanovel.com/#feedback">反馈</a></p>
+<p align="center"><a href="https://maguanovel.com/"><b>在线体验</b></a> · <a href="https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe"><b>Windows 测试版下载</b></a> · <a href="https://maguanovel.com/#download">各平台下载</a> · <a href="https://maguanovel.com/#feedback">反馈</a></p>
 
 ## 十年后，师父又把剑换到了左手
 
@@ -29,7 +29,7 @@
 
 ## 四个工作区
 
-Windows 正式版把四种创作分开保存。同一场重逢，可以从四个角度来写。
+完整桌面测试版把四种创作分开保存。同一场重逢，可以从四个角度来写。
 
 | 工作区 | 可以试什么 |
 | --- | --- |
@@ -38,23 +38,26 @@ Windows 正式版把四种创作分开保存。同一场重逢，可以从四个
 | **角色对话** | 不用先建书。扮演师父或徒弟，从同一句台词分岔，试一试谁会先开口。 |
 | **创造模式** | 做一个检查伏笔的插件或 Skill。受支持的 JavaScript 工程可用样本隔离试跑，再决定是否试装或回滚。 |
 
-## 下载与安装
+## 下载与安装 · 公开测试
 
 | 平台 | 版本 | 安装前请留意 |
 | --- | --- | --- |
-| Windows x64 | [正式版 v1.0.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1) | 日常写作首选。安装包未签名，手动更新。 [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe.sha256) |
-| Windows 10/11 x64 | [2.0.0-alpha.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.1) | 公开测试，未签名。选择文件名以 `-Windows-x64-public.exe` 结尾的安装包。 |
-| Android 8.0+ | [2.0.0-alpha.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.1) | 选择 `-Android-public.apk` 结尾的安装包。使用测试签名，尚待真机验证。 |
-| Mac · Apple Silicon | [测试版 1.0.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-1.0.1-test.1) | 仅限 M 系列芯片。DMG 未经 Apple 开发者签名或公证。 |
+| Windows 10/11 x64 | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe) | 完整桌面版，未签名。 |
+| Mac · Apple Silicon | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | macOS 13+，未公证。 |
+| Mac · Intel | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | macOS 13+，未公证。 |
+| Android 8.0+ | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/download/android-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Android-public.apk) | APK，测试签名。 |
+| iPhone | [网页试写](https://maguanovel.com/try/) | 用 Safari 打开，可添加到主屏幕。 |
 
-**公开测试能试什么？** 在 Windows 或安卓写几句，退出再打开，看看文字还在不在。添加角色好友，试试单聊和群聊。数据只存在当前设备，账号登录、跨设备同步和配对暂未开放。iPhone 暂无安装包。
+在 Windows 或安卓写几句，退出再打开。也可以添加角色好友，试试私聊记忆、自制表情和群聊。**公开账号同步尚未开放**，请保留旧版和备份。
 
-安装前请对照发行页校验文件，公开测试版见 [SHA256SUMS.txt](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.1/SHA256SUMS.txt)。若系统拦截安装，请保留安全防护并反馈提示内容。
+安装前请按[官网说明](https://maguanovel.com/#download)核对 SHA-256。若系统拦截安装，请保留防护并反馈。
+
+也可以用 [npm 下载工具](https://www.npmjs.com/package/magua-desktop)。在 Node.js 20 或更新版本上运行 `npx magua-desktop@latest`，将对应的安装包下载到当前目录并校验 SHA-256。工具不会自动安装。
 
 ## 书稿、备份与模型
 
-- **先备份。** Windows 正式版可逐区导出快照。备份是明文，请妥善保管。从开发版迁入时，在对应工作区导入为副本。测试版请用虚构片段，保留原稿。
-- **不接模型也能写。** 使用 AI 功能要自行配置模型服务。选段和相关上下文可能发送给服务商并产生费用。正式版的需求社区和市场记录保存在本机。
+- **先备份。** 请先从原应用逐区导出快照。备份是明文，请妥善保管。从开发版迁入时，在对应工作区导入为副本。测试版请用虚构片段，保留原稿。
+- **不接模型也能写。** 使用 AI 功能要自行配置模型服务。选段和相关上下文可能发送给服务商并产生费用。
 
 ## 反馈与参与
 
@@ -62,9 +65,9 @@ Windows 正式版把四种创作分开保存。同一场重逢，可以从四个
 
 ## 源码、许可与致谢
 
-从[桌面端](apps/desktop)、[小说模块](packages/magua)或 [Windows 构建指南](MAGUA.md)开始。公开测试版发行页自动附带的 Source code 是仓库快照，不包含完整的 2.0 测试版构建工程。
+源码见 [Windows 桌面集成增量](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Windows-source.zip) 和 [Android 增量](https://github.com/DrizzleGig/magua-desktop/releases/download/android-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Android-source.zip)。Windows 基于 DeepSeek Harness 0.3.0-rc.4。构建基线见各附件说明。GitHub 自动生成的 Source code 是仓库快照，不含完整的测试版构建工程。[Windows 旧版构建指南](MAGUA.md) 仅供复现旧版本。
 
-Magua 由 [DrizzleGig](https://github.com/DrizzleGig) 发起、设计并维护，基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发。Windows v1.0.1 使用 0.2.3-alpha.3 版引擎，根目录的包版本跟随引擎。
+Magua 由 [DrizzleGig](https://github.com/DrizzleGig) 发起、设计并维护，基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 开发。根目录的包版本跟随引擎。
 
 感谢 [OpenAI Codex](https://openai.com/codex/) 在架构讨论、代码实现、界面迭代、测试和问题修复中的协助。也谢谢每一位试写、反馈和贡献代码的朋友。
 

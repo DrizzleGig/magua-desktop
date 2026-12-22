@@ -1,0 +1,20 @@
+{
+  "name": "magua-desktop",
+  "version": "2.0.0-alpha.6",
+  "description": "麻瓜 Magua 小说创作助手测试版 · Download and verify Magua Preview installers for Windows, macOS and Android",
+  "license": "MIT",
+  "author": "DrizzleGig",
+  "homepage": "https://maguanovel.com/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/DrizzleGig/magua-desktop.git",
+    "directory": "npm/magua-desktop"
+  },
+  "bugs": { "url": "https://github.com/DrizzleGig/magua-desktop/issues" },
+  "keywords": ["magua", "novel", "writing", "fiction", "character-chat"],
+  "bin": { "magua-desktop": "cli.mjs" },
+  "files": ["cli.mjs", "installer.mjs", "installers.json"],
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node --test installer.test.mjs" },
+  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
+}

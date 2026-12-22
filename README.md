@@ -7,13 +7,13 @@ English | [中文](README.zh.md)
 <p align="center"><b>An open-source writing agent for fiction</b><br>Select a passage, revisit an earlier chapter and try two ways forward. You decide what stays on the page.</p>
 
 <p align="center">
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1"><img alt="Windows x64 · v1.0.1" src="https://img.shields.io/badge/Windows_x64-v1.0.1-855181?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.1"><img alt="Windows + Android · 2.0.0-alpha.1" src="https://img.shields.io/badge/Windows_%2B_Android-2.0.0--alpha.1-99561B?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-1.0.1-test.1"><img alt="Mac · Apple Silicon test" src="https://img.shields.io/badge/Mac-Apple_Silicon_test-99561B?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows + Android · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows_%2B_Android-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Mac M + Intel · 2.0.0-alpha.5" src="https://img.shields.io/badge/Mac_M_%2B_Intel-2.0.0--alpha.5-99561B?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://maguanovel.com/try/"><img alt="iPhone · Web" src="https://img.shields.io/badge/iPhone-Web-855181?style=flat-square&amp;labelColor=412440"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-855181?style=flat-square&amp;labelColor=412440"></a>
 </p>
 
-<p align="center"><a href="https://maguanovel.com/"><b>Web demo</b></a> · <a href="https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe"><b>Windows download</b></a> · <a href="https://github.com/DrizzleGig/magua-desktop/releases">All releases</a> · <a href="https://maguanovel.com/#feedback">Feedback</a></p>
+<p align="center"><a href="https://maguanovel.com/"><b>Web demo</b></a> · <a href="https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe"><b>Windows preview</b></a> · <a href="https://maguanovel.com/#download">All platforms</a> · <a href="https://maguanovel.com/#feedback">Feedback</a></p>
 
 ## Ten years later, the master switches hands again
 
@@ -29,7 +29,7 @@ On the [Chinese demo site](https://maguanovel.com/), click **体验创作演示*
 
 ## Four workspaces
 
-The stable Windows app keeps each workspace separate. Here are four ways to explore the same reunion.
+The desktop preview keeps each workspace separate. Here are four ways to explore the same reunion.
 
 | Workspace | Try it with this scene |
 | --- | --- |
@@ -38,23 +38,26 @@ The stable Windows app keeps each workspace separate. Here are four ways to expl
 | **Character chat** | Start without a book. Write either part, branch from a line of dialogue and see who breaks the silence first. |
 | **Create** | Build a plugin or Skill to check foreshadowing. Test supported JavaScript projects on samples in isolation, then try an installation or roll it back. |
 
-## Downloads and installation
+## Download the public preview
 
 | Platform | Release | Before you install |
 | --- | --- | --- |
-| Windows x64 | [Stable v1.0.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1) | Recommended for daily writing. Unsigned installer, manual updates. [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe.sha256) |
-| Windows 10/11 x64 | [2.0.0-alpha.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.1) | Public test. Choose the unsigned installer ending in `-Windows-x64-public.exe`. |
-| Android 8.0+ | [2.0.0-alpha.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.1) | Choose the file ending in `-Android-public.apk`. Test signature, physical device verification pending. |
-| Mac · Apple Silicon | [Test 1.0.1](https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-1.0.1-test.1) | M-series chips only. The DMG lacks Apple Developer signing and notarization. |
+| Windows 10/11 x64 | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe) | Full desktop app, unsigned. |
+| Mac · Apple Silicon | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | macOS 13+, unnotarized. |
+| Mac · Intel | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | macOS 13+, unnotarized. |
+| Android 8.0+ | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/download/android-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Android-public.apk) | APK with a test signature. |
+| iPhone | [Web preview](https://maguanovel.com/try/) | Open in Safari and add to the Home Screen. |
 
-**What can I try in the public alpha?** On Windows or Android, write a few lines, quit and reopen the app to check your work. Add a character and try a direct or group chat. Data stays on each device. Sign-in, sync and pairing are unavailable. There is no iPhone build to install yet.
+On Windows or Android, write a few lines, quit and reopen your work. Try private chat memories, custom stickers and groups. **Public account sync is unavailable.** Keep your previous installation and backups.
 
-Verify downloads against the release checksums. For the public alpha, use [SHA256SUMS.txt](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.1/SHA256SUMS.txt). If your system blocks installation, keep its protections enabled and report the warning.
+Check SHA-256 using the [download instructions](https://maguanovel.com/#download). If your system blocks installation, keep its protections enabled and report the warning.
+
+With Node.js 20+, run `npx magua-desktop@latest` to [download and verify the installer via npm](https://www.npmjs.com/package/magua-desktop). The command saves it in your current directory without running it.
 
 ## Manuscripts, backups and models
 
-- **Back up before switching versions.** Export a snapshot from each stable Windows workspace and keep the plain-text backups private. Import development snapshots as copies in the matching workspace. Use fictional samples for testing and keep your original safe.
-- **Write without a model.** AI features require a provider you configure. Selected passages and context may go to that provider and incur charges. Community requests and marketplace entries stay local in the stable release.
+- **Back up before switching versions.** Export a snapshot from each desktop workspace and keep the plain-text backups private. Import development snapshots as copies in the matching workspace. Use fictional samples for testing and keep your original safe.
+- **Write without a model.** AI features require a provider you configure. Selected passages and context may go to that provider and incur charges.
 
 ## Feedback and contributions
 
@@ -62,9 +65,9 @@ Where did your writing session stall? [Send feedback](https://maguanovel.com/#fe
 
 ## Source, license and credits
 
-Explore the [desktop app](apps/desktop), [writing modules](packages/magua) or [Windows build guide in Chinese](MAGUA.md). GitHub’s automatic source archives on the alpha release contain a repository snapshot. They lack the full 2.0 alpha build project.
+Review the [Windows overlay](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Windows-source.zip) for DeepSeek Harness 0.3.0-rc.4 and the [Android changes](https://github.com/DrizzleGig/magua-desktop/releases/download/android-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Android-source.zip). See the archives for base versions. Automatic GitHub source archives are repository snapshots and lack the full preview build project. The [legacy Windows build guide](MAGUA.md) covers the older desktop version.
 
-[DrizzleGig](https://github.com/DrizzleGig) created, designed and maintains Magua. It builds on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Windows v1.0.1 uses engine 0.2.3-alpha.3. The root package version tracks the engine.
+[DrizzleGig](https://github.com/DrizzleGig) created, designed and maintains Magua. It builds on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). The root package version tracks the engine.
 
 Thanks to [OpenAI Codex](https://openai.com/codex/) for assistance with architecture, implementation, interface design, testing and bug fixes. Thank you to everyone who writes with Magua, reports problems or contributes code.
 

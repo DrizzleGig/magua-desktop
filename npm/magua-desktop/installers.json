@@ -1,0 +1,22 @@
+{
+  "windows-x64": {
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe",
+    "bytes": 343636216,
+    "sha256": "a34fbab788e5b2a401ca214d2054142f600682be417d7e5e62d6694684d09c33"
+  },
+  "mac-arm64": {
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg",
+    "bytes": 313981902,
+    "sha256": "829a55b6a92be144746cb768e192531dc5d223ddaeca234e6a234a840d423b41"
+  },
+  "mac-x64": {
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg",
+    "bytes": 337368734,
+    "sha256": "a15a4898072076cb210ce3492dc168462cf57c2c32cc332308dc780f61cffd41"
+  },
+  "android": {
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/android-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Android-public.apk",
+    "bytes": 9811247,
+    "sha256": "147fddea26792a4e06ef35e08d99f1dc6cac3a5226053e5ebd49681cf88f16db"
+  }
+}
