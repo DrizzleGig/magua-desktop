@@ -1,0 +1,32 @@
+name: Verify Intel Mac image and stage the alpha.3 draft
+on:
+  push:
+    branches: [test/magua-x64-draft-a9f08a]
+permissions:
+  actions: read
+  contents: write
+jobs:
+  verify:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/magua-x64-draft-a9f08a' && github.event.created == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: DrizzleGig/magua-desktop
+    steps:
+      - name: Verify build, archive, image and empty draft before uploading
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/DrizzleGig/magua-desktop/actions/runs/51046748722 | jq -e '.conclusion=="success" and .head_sha=="a9f08a09bb8f1d01865c3d27152b4982b31679c3"' >/dev/null
+          gh api repos/DrizzleGig/magua-desktop/actions/artifacts/17543518778/zip > image.zip
+          echo '4d86d57ea5beeaff61e4cb2c5084a8cb7decff63cab062cd5f7cfb27e26e2f08  image.zip' | sha256sum -c -
+          unzip -q image.zip magua-2.0.0-alpha.3-mac-x64-unsigned.dmg SHA256SUMS.txt BUILD.txt
+          echo '7c129c0b5fc1eeb5979b08972a7de567d26201d317898f06244d3a215b62686f  magua-2.0.0-alpha.3-mac-x64-unsigned.dmg' | sha256sum -c -
+          sha256sum -c SHA256SUMS.txt
+          grep -Fx 'Source a9f08a09bb8f1d01865c3d27152b4982b31679c3' BUILD.txt
+          sha256sum *.dmg SHA256SUMS.txt BUILD.txt
+          gh api repos/DrizzleGig/magua-desktop/releases/492776779 | jq -e '.draft==true and .prerelease==true and .tag_name=="macos-2.0.0-alpha.3-x64" and .target_commitish=="a9f08a09bb8f1d01865c3d27152b4982b31679c3" and (.assets|length)==0' >/dev/null
+          for file in magua-2.0.0-alpha.3-mac-x64-unsigned.dmg SHA256SUMS.txt BUILD.txt; do
+            gh api --method POST "https://uploads.github.com/repos/DrizzleGig/magua-desktop/releases/492776779/assets?name=$file" -H 'Content-Type: application/octet-stream' --input "$file" --jq '[.name,.state,.size,.digest]'
+          done
