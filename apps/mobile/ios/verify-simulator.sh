@@ -7,7 +7,7 @@ echo "Logs and test build: $work"
 plutil -lint Info.plist Magua.xcodeproj/project.pbxproj
 xcodebuild -project Magua.xcodeproj -target Magua -configuration Debug -sdk iphonesimulator \
   CONFIGURATION_BUILD_DIR="$work/build" OBJROOT="$work/obj" SYMROOT="$work/sym" \
-  SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAGUA_SMOKE CODE_SIGNING_ALLOWED=NO build
+  ARCHS="$(uname -m)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAGUA_SMOKE CODE_SIGNING_ALLOWED=NO build
 app="$work/build/Magua.app"
 test -f "$app/web/index.html"
 test ! -e "$app/smoke.js"
@@ -19,10 +19,10 @@ runtime=$(xcrun simctl list runtimes available -j | python3 -c '
 import json,sys
 r=[i for i in json.load(sys.stdin)["runtimes"] if ".iOS-" in i["identifier"] and i["isAvailable"] and int(i["version"].split(".")[0])>=16]
 print(max(r,key=lambda i:tuple(map(int,i["version"].split("."))))["identifier"])')
-phone=$(xcrun simctl list devicetypes -j | python3 -c '
+phone=$(xcrun simctl list devices available -j | python3 -c '
 import json,sys
-d=[i for i in json.load(sys.stdin)["devicetypes"] if i["name"].startswith("iPhone")]
-print(next((i["identifier"] for i in d if i["name"]=="iPhone 14"),d[-1]["identifier"]))')
+d=[i for i in json.load(sys.stdin)["devices"].get(sys.argv[1],[]) if i["name"].startswith("iPhone") and i.get("deviceTypeIdentifier")]
+print(d[0]["deviceTypeIdentifier"] if d else "com.apple.CoreSimulator.SimDeviceType.iPhone-14")' "$runtime")
 device=$(xcrun simctl create "Magua Test $$" "$phone" "$runtime")
 [[ "$device" =~ ^[A-Fa-f0-9-]{36}$ ]] || exit 1
 cleanup() {

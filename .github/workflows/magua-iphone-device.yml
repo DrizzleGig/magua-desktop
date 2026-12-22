@@ -11,8 +11,8 @@ permissions:
 jobs:
   iphone:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false
-    # Exercise the UIKit scene lifecycle on the iOS 27 SDK.
-    runs-on: xcode-27
+    # The simulator uses the host CPU. The device build must still contain arm64.
+    runs-on: macos-26-intel
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
