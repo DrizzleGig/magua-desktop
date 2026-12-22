@@ -28,20 +28,20 @@ def project():
     web = file("web", "folder")
     icons = file("Assets.xcassets", "folder.assetcatalog")
     product = add("PBXFileReference", explicitFileType="wrapper.application", path="Magua.app",
-                  includeInIndex=0, sourceTree="BUILT_PRODUCTS_DIR")
+                  includeInIndex="0", sourceTree="BUILT_PRODUCTS_DIR")
     products = add("PBXGroup", name="Products", children=[product], sourceTree="<group>")
     root = add("PBXGroup", children=[swift, plist, web, icons, products], sourceTree="<group>")
 
     def phase(name, *refs):
-        return add("PBX"+name+"BuildPhase", buildActionMask=2147483647,
+        return add("PBX"+name+"BuildPhase", buildActionMask="2147483647",
                    files=[add("PBXBuildFile", fileRef=r) for r in refs],
-                   runOnlyForDeploymentPostprocessing=0)
+                   runOnlyForDeploymentPostprocessing="0")
 
     def configs(settings):
         items = [add("XCBuildConfiguration", name=name, buildSettings=settings)
                  for name in ("Debug", "Release")]
         return add("XCConfigurationList", buildConfigurations=items,
-                   defaultConfigurationIsVisible=0, defaultConfigurationName="Debug")
+                   defaultConfigurationIsVisible="0", defaultConfigurationName="Debug")
 
     app = configs(dict(PRODUCT_NAME="Magua", PRODUCT_BUNDLE_IDENTIFIER="com.maguanovel.mobile.preview2",
                        CODE_SIGN_STYLE="Automatic", INFOPLIST_FILE="Info.plist",
@@ -59,7 +59,8 @@ def project():
               developmentRegion="zh-Hans", knownRegions=["zh-Hans", "Base"],
               projectDirPath="", projectRoot="", attributes={"TargetAttributes": {
                   target: {"ProvisioningStyle": "Automatic"}}})
-    return dict(archiveVersion=1, classes={}, objectVersion=56, objects=objects, rootObject=ref)
+    # Xcode's PBX decoder expects string scalars even in XML property lists.
+    return dict(archiveVersion="1", classes={}, objectVersion="56", objects=objects, rootObject=ref)
 
 
 def prepare(out, ui):
