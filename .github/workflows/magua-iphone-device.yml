@@ -38,5 +38,16 @@ jobs:
           archs=$(lipo -archs "$RUNNER_TEMP/device/Magua.app/Magua")
           echo "Device architectures: $archs"
           test "$archs" = arm64
-      - name: Verify separate storage for two accounts and a guest across relaunch
-        run: bash "$RUNNER_TEMP/phone/verify-simulator.sh"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 8a57f743d996e1a24c5c874e5a09c21e3c951bc9
+          path: service-fixture
+          persist-credentials: false
+          sparse-checkout: previews/alpha4/apps/companion/account
+      - name: Test registration, account separation and a second client on the iPhone simulator
+        run: |
+          node apps/mobile/ios/ci-roundtrip.mjs "$RUNNER_TEMP/phone" service-fixture/previews/alpha4/apps/companion/account/server.mjs

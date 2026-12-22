@@ -66,17 +66,22 @@ async function persist(){
   if(writing) return saving
   writing=true
   saving=(async()=>{
-    while(pending) {
-      const tick=pending
-      const generation=db.generation+1
-      const text=JSON.stringify({...db,generation})
-      await call('save',{text,base:db.generation})
-      db.generation=generation
-      if(tick===pending) pending=0
-      fault=''
-    }
-  })().catch(()=>{fault='保存失败，文字仍在本页。请复制保留或点此重试';error(fault)})
-    .finally(()=>{writing=false;status()})
+    // Finish the write loop and release its lock in the same turn.
+    try{
+      while(pending) {
+        const tick=pending
+        const generation=db.generation+1
+        const text=JSON.stringify({...db,generation})
+        await call('save',{text,base:db.generation})
+        db.generation=generation
+        if(tick===pending) pending=0
+        fault=''
+      }
+    }catch{
+      fault='保存失败，文字仍在本页。请复制保留或点此重试'
+      error(fault)
+    }finally{writing=false;status()}
+  })()
   return saving
 }
 function dirty(){
@@ -89,8 +94,10 @@ if(window.maguaBrowser)window.addEventListener('beforeunload',event=>{
   event.returnValue=true
 })
 async function flush(){
-  if(pending) await persist()
-  if(pending) throw Error(fault || '请等本次保存结束')
+  while(pending){
+    await persist()
+    if(fault)throw Error(fault)
+  }
 }
 function sheet(title,body){
   pageNo++;clearTimeout(pulse)
