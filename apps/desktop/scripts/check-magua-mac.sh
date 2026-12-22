@@ -20,17 +20,21 @@ ELECTRON_RUN_AS_NODE=1 "$exe" -e '
   assert.equal(pkg.dshBuildDirty, false)
   console.log(pkg.productName, pkg.version, process.arch)
 ' "$app/Resources/app.asar/package.json"
-test ! -e "$HOME/Library/Application Support/Magua Mac Preview/registry"
+test ! -e "$HOME/Library/Application Support/Magua Mac 2 Preview/registry"
 log="$RUNNER_TEMP/launch.log"
-"$exe" > "$log" 2>&1 &
+MAGUA_PANEL_SMOKE=1 "$exe" > "$log" 2>&1 &
 pid=$!
-registry="$HOME/Library/Application Support/Magua Mac Preview/registry"
+registry="$HOME/Library/Application Support/Magua Mac 2 Preview/registry"
 for attempt in {1..60}; do
   if ! kill -0 "$pid" 2>/dev/null; then break; fi
   if test -d "$registry/workspaces/ws-creative" && test -d "$registry/workspaces/ws-novel/library"; then break; fi
   sleep 1
 done
 sleep 6
+if ! grep -Fq 'MAGUA_PANEL_OK' "$log"; then
+  grep -Ei 'Error|failed|companion' "$log" | tail -15 || true
+  exit 1
+fi
 if ! kill -0 "$pid" || ! test -d "$registry/workspaces/ws-novel/library"; then
   grep -Ei "error|failed|workspace|fatal" "$log" | sed -E 's/(token|key)=[^ &]+/REDACTED/g' | tail -20 || true
   exit 1

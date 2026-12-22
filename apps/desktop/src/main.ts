@@ -11,7 +11,7 @@ import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, realpath, stat, writeFile } from 'node:fs/promises'
 import { mkdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -82,7 +82,7 @@ import { installDesktopFileDrag } from './file-drag.ts'
 // Electron reads productName from the packaged manifest before creating any session.
 const packagedWindows = app.isPackaged && process.platform === 'win32'
 const packagedMac = app.isPackaged && process.platform === 'darwin'
-const dataName = packagedMac ? 'Magua Mac Preview' : packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
+const dataName = packagedMac ? 'Magua Mac 2 Preview' : packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
 const maguaProtocol = packagedMac ? 'magua-mac-preview' : process.platform !== 'win32' ? 'magua' : dataName === 'Magua Desktop' ? 'magua-desktop' : 'magua-preview'
 const defaultUserData = join(app.getPath('appData'), dataName, 'desktop')
 const stableWindows = dataName === 'Magua Desktop'
@@ -1868,8 +1868,19 @@ async function main(): Promise<void> {
     ] },
     { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
   ] })
+  async function openCompanion(): Promise<void> {
+    if (!packagedMac) return
+    const file = pathToFileURL(join(process.resourcesPath, 'companion', 'host.mjs')).href
+    const panel = await import(file) as { open: () => Promise<void> }
+    await panel.open()
+  }
+  const companionMenu: MenuItemConstructorOptions = {
+    label: '观月',
+    submenu: [{ label: '好友聊天与随身书架', accelerator: 'Command+Shift+J',
+      click: () => { void openCompanion().catch((error: unknown) => { console.error(error) }) } }],
+  }
   const platformMenus = (): MenuItemConstructorOptions[] => darwin
-    ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), { role: 'windowMenu' }]
+    ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), ...(packagedMac ? [companionMenu] : []), { role: 'windowMenu' }]
     : [{ role: 'editMenu' }]
   const hideCommands: MenuItemConstructorOptions[] = darwin
     ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
@@ -1930,6 +1941,9 @@ async function main(): Promise<void> {
     tray?.relabel()
   }
   refreshApplicationMenu()
+  if (packagedMac && process.env.GITHUB_ACTIONS === 'true' && process.env.MAGUA_PANEL_SMOKE === '1') {
+    await openCompanion()
+  }
   const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
   const drainWorkspaceSwitch = async (): Promise<WorkspaceDrainResult | undefined> => {
     const window = mainWindow

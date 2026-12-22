@@ -1,16 +1,16 @@
-name: Magua Apple Silicon test
+name: Magua 2 desktop Apple Silicon
 on:
   push:
-    branches: [test/macos-arm64]
+    branches: [test/macos-2]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: magua-mac-arm64-test
+  group: magua-mac-2-test
   cancel-in-progress: true
 jobs:
   dmg:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/macos-arm64'
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/macos-2'
     runs-on: macos-15
     timeout-minutes: 55
     env:
