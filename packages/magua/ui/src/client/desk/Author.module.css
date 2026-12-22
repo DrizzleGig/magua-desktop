@@ -64,20 +64,20 @@
 :global(.m-emblem) i{width:clamp(68px,9vh,96px);height:clamp(68px,9vh,96px)}
 :global(.m-emblem):before,:global(.m-emblem):after{content:"";width:62px;height:1px;background:linear-gradient(90deg,transparent,#b6a4fa)}
 :global(.m-emblem):after{transform:rotate(180deg)}
-:global(.m-cards){display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(13px,1.35vw,24px);margin:clamp(32px,6vh,75px) auto 4vh}
+:global(.m-cards){display:grid;grid-template-columns:repeat(4,1fr);gap:clamp(13px,1.35vw,24px);margin:clamp(26px,4.6vh,56px) auto 4vh}
 .desk :global(.m-cards) button{padding:0;flex-direction:column;text-align:left;align-items:stretch;justify-content:flex-start;gap:0;overflow:hidden;background:var(--bg);border:1px solid var(--line);border-radius:18px;box-shadow:0 9px 26px #48328206}
 .desk :global(.m-cards) button:hover{box-shadow:0 14px 42px #48328221;border-color:var(--accent)}
 :global(.m-art){background:url('../assets/launcher-atlas.png') 0 0/200% 200% no-repeat;aspect-ratio:1.39}
 :global(.m-art)[data-art=fanfic]{background-position:100% 0}
 :global(.m-art)[data-art=roleplay]{background-position:0 100%}
 :global(.m-art)[data-art=creative]{background-position:100% 100%}
-:global(.m-cards) strong{display:flex;gap:9px;align-items:center;font:700 clamp(16px,1.45vw,22px)/1.4 var(--book);padding:16px 7% 7px}
+:global(.m-cards) strong{display:flex;gap:9px;align-items:center;font:700 clamp(16px,1.45vw,22px)/1.4 var(--book);padding:22px 8% 10px}
 :global(.m-cards) strong>svg{color:var(--accent)}
 .desk [data-mode=fanfic],:global(.m-room)[data-space=fanfic]{--accent:light-dark(#386eb3,#91b8ee);--solid:#366cbb}
 .desk [data-mode=roleplay],:global(.m-room)[data-space=roleplay]{--accent:light-dark(#be574f,#eda29e);--solid:#bb574d}
 .desk [data-mode=creative],:global(.m-room)[data-space=creative]{--accent:light-dark(#13766a,#89c7be);--solid:#10776a}
 :global(.m-cards) i{display:grid;place-items:center;background:var(--soft);color:var(--accent);width:28px;height:28px;border-radius:50%}
-:global(.m-cards) small{padding:0 7% 21px}
+:global(.m-cards) small{padding:0 8% 23px;line-height:1.65}
 .desk :global(.m-continue){max-width:92%;gap:17px;color:var(--muted);font-size:13px}
 :global(.m-continue) b{color:var(--accent)}
 .desk :global(.m-privacy){margin:6px auto 15px;font-size:12px;color:var(--muted)}
@@ -400,3 +400,8 @@
 
 :global(.m-duo) mark{background:color-mix(in srgb,var(--accent) 17%,transparent);color:inherit;border-bottom:1px solid var(--accent)}
 :global(.m-duo) mark:empty{border-left:2px solid var(--accent)}
+
+:global(.m-account){border:1px solid var(--line);border-radius:999px;padding:7px 14px;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:50%}
+:global(.m-account-form),:global(.m-account-form) label{display:grid;gap:10px}
+:global(.m-account-form) input{box-sizing:border-box;width:100%;min-height:40px;padding:8px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:inherit}
+:global(.m-sync-status){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:12em}

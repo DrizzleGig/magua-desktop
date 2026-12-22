@@ -9,9 +9,9 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, realpath, stat, writeFile } from 'node:fs/promises'
-import { mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import {
   app,
   BrowserWindow,
@@ -20,6 +20,7 @@ import {
   ipcMain,
   Menu,
   powerMonitor,
+  safeStorage,
   nativeImage,
   nativeTheme,
   protocol,
@@ -81,12 +82,32 @@ import { installDesktopFileDrag } from './file-drag.ts'
 // Electron opens its cache before app.whenReady; a late setPath cannot move it.
 // Electron reads productName from the packaged manifest before creating any session.
 const packagedWindows = app.isPackaged && process.platform === 'win32'
-const dataName = packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
-const maguaProtocol = process.platform !== 'win32' ? 'magua' : dataName === 'Magua Desktop' ? 'magua-desktop' : 'magua-preview'
+const packagedMac = app.isPackaged && process.platform === 'darwin'
+const dataName = packagedMac ? 'Magua Mac 2 Preview' : packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
+const maguaProtocol = packagedMac ? 'magua-mac-preview' : process.platform !== 'win32' ? 'magua' : dataName === 'Magua Desktop' ? 'magua-desktop' : 'magua-preview'
 const defaultUserData = join(app.getPath('appData'), dataName, 'desktop')
 const stableWindows = dataName === 'Magua Desktop'
-const launchWorkspaceEnv = stableWindows ? stableWindowsWorkspaceEnvironment(app.getPath('appData'))
-  : packagedWindows ? { ...process.env, MAGUA_WORKSPACE_ROOT: join(app.getPath('appData'), dataName) } : process.env
+const previewAccount = packagedMac || (packagedWindows && !stableWindows)
+const accountDirectory = join(app.getPath('appData'), dataName + ' Accounts')
+function selectedAccount(): string | undefined {
+  if (!previewAccount) return
+  const file = join(accountDirectory, 'active.json')
+  if (!existsSync(file)) return
+  const record: unknown = JSON.parse(readFileSync(file, 'utf8'))
+  if (typeof record !== 'object' || record === null || !('uid' in record)) return
+  if (typeof record.uid !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(record.uid)) throw new Error('Invalid desktop profile')
+  return record.uid
+}
+const accountId = selectedAccount()
+type AccountCall = (action: string, payload?: unknown) => Promise<unknown>
+type FriendView = (owner: BrowserWindow, directory: string, session: AccountCall, active: () => boolean) => Promise<string>
+const launchWorkspaceEnv: import('./workspace-electron-paths.ts').WorkspaceElectronEnvironment = accountId
+  ? { MAGUA_WORKSPACE_ROOT: join(accountDirectory,accountId,'registry') }
+  : stableWindows ? stableWindowsWorkspaceEnvironment(app.getPath('appData'))
+    : packagedMac ? { MAGUA_WORKSPACE_ROOT: join(app.getPath('appData'), dataName, 'registry') }
+      : packagedWindows ? { MAGUA_WORKSPACE_ROOT: existsSync(join(app.getPath('appData'), dataName, 'workspace-registry.json'))
+        ? join(app.getPath('appData'), dataName)
+        : join(app.getPath('appData'), dataName, 'registry') } : process.env
 const workspaceElectronPaths = resolveWorkspaceElectronPaths({
   appDataPath: app.getPath('appData'),
   env: launchWorkspaceEnv,
@@ -142,7 +163,7 @@ import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
-import { maguaIdentity, assertMaguaRuntime, MAGUA_STABLE_PRODUCT } from './release.ts'
+import { maguaIdentity, assertMaguaRuntime, MAGUA_STABLE_PRODUCT, MAGUA_MAC_PREVIEW } from './release.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
@@ -352,7 +373,10 @@ function platformLoginUrl(authorizeUrl: string): string {
   return url.href
 }
 
-function createWindow(preload: string, show = false, primary = false, partition?: string, updates = false, identity?: {version: string; runtime: string}): BrowserWindow {
+function createWindow(
+  preload: string, show = false, primary = false, partition?: string,
+  updates = false, identity?: { version: string; runtime: string },
+): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -475,6 +499,22 @@ function createWindow(preload: string, show = false, primary = false, partition?
 }
 
 async function main(): Promise<void> {
+  let account: AccountCall | undefined
+  let friendsView: FriendView | undefined
+  if (previewAccount) {
+    const base = join(process.resourcesPath, 'companion')
+    const sessionModule = await import(pathToFileURL(join(base,'account','session.mjs')).href) as {
+      desktopSession: (root:string, id:string|undefined, safe:typeof safeStorage) => Promise<AccountCall|null>
+    }
+    const opened = await sessionModule.desktopSession(accountDirectory,accountId,safeStorage)
+    if (!opened) {
+      app.relaunch()
+      app.quit()
+      return
+    }
+    account = opened
+    friendsView = (await import(pathToFileURL(join(base,'host.mjs')).href) as { open:FriendView }).open
+  }
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -492,7 +532,7 @@ async function main(): Promise<void> {
     syntax: process.platform === 'win32' ? 'win32' : 'posix',
     create: workspaceStartup.create,
     ...(launchWorkspaceEnv.MAGUA_WORKSPACE_ACTIVE === undefined ? {} : { activeId: launchWorkspaceEnv.MAGUA_WORKSPACE_ACTIVE }),
-    requireIsolation: stableWindows,
+    requireIsolation: packagedWindows || packagedMac,
   })
   assertWorkspaceDataRootCoverage(workspaceBoot.manifests, workspaceRoot)
   // A new copy may enter the menu only after its SID has been fenced on every root at boot.
@@ -515,7 +555,7 @@ async function main(): Promise<void> {
     : await loadWorkspaceFenceModule(resources.dsh)
   // Large novels may have tens of thousands of chapter and revision files.
   // Keep complete coverage mandatory and use the same budget for activation and startup.
-  const authorAudit = {maxObjects:100_000,deadlineMs:20_000}
+  const authorAudit = { maxObjects:100_000,deadlineMs:20_000 }
   const workspaceReadFences = activeWorkspace === undefined
     ? []
     : applyWorkspaceReadFences(workspaceBoot.manifests, workspaceRoot, {
@@ -698,6 +738,40 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  let inFriends = false
+  ipcMain.handle('magua:account', async (event, action:unknown, payload:unknown) => {
+    const window = assertProductSender(event)
+    const workspace = activeWorkspace
+    if (!account || typeof action !== 'string' || !workspace || workspace.workspaceId !== 'ws-'+workspace.modeId) {
+      return action === 'state' ? null : { error:'请回到主工作区' }
+    }
+    try {
+      if (action === 'friends') {
+        if (workspace.modeId !== 'roleplay' || !friendsView || inFriends) return { error:'请先进入角色对话' }
+        inFriends = true
+        try {
+          const directory = join(workspaceRoot,'workspaces',workspace.workspaceId,'friends')
+          const target = await friendsView(window,directory,account,()=>activeWorkspace === workspace && mainWindow === window)
+          return { target }
+        } finally { inFriends = false }
+      }
+      if (inFriends && action !== 'state') return { error:'请先返回首页' }
+      if (action === 'sync') {
+        if (workspace.modeId !== 'novel' || !payload || typeof payload !== 'object'
+          || !('mode' in payload) || payload.mode !== 'novel') throw new Error('Invalid workspace')
+      } else if (!['state','check','register','login','logout','revoke'].includes(action)) throw new Error('Invalid action')
+      const result = await account(action,payload)
+      if (result && typeof result === 'object' && 'restart' in result && result.restart) {
+        app.once('will-quit', () => { app.relaunch() })
+        setTimeout(()=>app.quit(),200)
+      }
+      if (activeWorkspace !== workspace || mainWindow !== window) return { error:'工作区已改变' }
+      return result
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : ''
+      return { error:/^(账号|注册|请|系统安全|书架|请求过多)/.test(reason) ? reason : '暂时无法连接，已保留本机资料' }
+    }
+  })
   const textures = createDesktopSharedTextures(app.getAppPath(), () => mainWindow)
   app.on('child-process-gone', (_event, details) => {
     // A new GPU process can composite on another adapter.
@@ -903,7 +977,7 @@ async function main(): Promise<void> {
       })
     }
     const targetPaths = resolveDesktopWorkspacePaths(workspaceRoot, manifest)
-    if (hostLauncherEntry !== undefined) await prepareWorkspaceHostTemp(targetPaths)
+    if (packagedMac || hostLauncherEntry !== undefined) await prepareWorkspaceHostTemp(targetPaths)
     const project = new DesktopProjectManager({ profile: targetPaths.profile, lock: join(targetPaths.profile, 'lock') }, resources)
     await project.applyRelease()
     assertCreativeWorkspacePluginsDisabled(manifest.modeId, targetPaths.profile)
@@ -1011,6 +1085,10 @@ async function main(): Promise<void> {
         const sharedTexture = textures.bindHost(manifest.workspaceId)
         const adapter = createWorkspaceHostAdapter(node, runtimeDir, projectDir, {
           ...hostOptions,
+          ...(packagedMac ? {
+            macRegistry: workspaceRoot,
+            environment: { ...hostOptions.environment, TMPDIR: join(workspaceRoot, 'workspaces', manifest.workspaceId, 'host-temp') },
+          } : {}),
           channels: [sharedTexture.channel],
           onPlatformSession(next) {
             platformSessions.set(manifest.workspaceId, next)
@@ -1187,6 +1265,9 @@ async function main(): Promise<void> {
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
   const product = maguaIdentity(manifest)
+  if (app.isPackaged && (product.product === MAGUA_MAC_PREVIEW) !== packagedMac) {
+    throw new Error('Magua: incorrect platform for the Mac test build')
+  }
   if (packagedWindows && (product.product === MAGUA_STABLE_PRODUCT) !== stableWindows) {
     throw new Error('Magua: packaged product and workspace identity do not match')
   }
@@ -1388,14 +1469,14 @@ async function main(): Promise<void> {
     return { injections, streamBaseUrl: new URL(hostUrl).origin }
   })
 
-  ipcMain.handle(DESKTOP_IPC.workshopClaim, event => {
+  ipcMain.handle(DESKTOP_IPC.workshopClaim, (event) => {
     assertDesktopSender(event, ['app'])
     if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return null
     const delivery = messagesForWindow.get(event.sender)
     messagesForWindow.delete(event.sender)
     return delivery && delivery.to === activeWorkspace?.modeId ? delivery : null
   })
-  ipcMain.handle(DESKTOP_IPC.trialClaim, event => {
+  ipcMain.handle(DESKTOP_IPC.trialClaim, (event) => {
     assertDesktopSender(event, ['app'])
     if (activeWorkspace?.modeId !== 'creative' || mainWindow?.webContents !== event.sender
       || event.senderFrame !== event.sender.mainFrame) return null
@@ -1921,6 +2002,12 @@ async function main(): Promise<void> {
     tray?.relabel()
   }
   refreshApplicationMenu()
+  if (previewAccount && process.env.GITHUB_ACTIONS === 'true' && process.env.MAGUA_PANEL_SMOKE === '1' && account && friendsView) {
+    const testWindow = new BrowserWindow({ show:false,width:1080,height:800 })
+    try {
+      await friendsView(testWindow,mkdtempSync(join(app.getPath('temp'),'magua-check-')),account,()=>true)
+    } finally { testWindow.destroy() }
+  }
   const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
   const drainWorkspaceSwitch = async (): Promise<WorkspaceDrainResult | undefined> => {
     const window = mainWindow
@@ -2022,10 +2109,10 @@ async function main(): Promise<void> {
         return targetWindow
       },
       navigateWindow: async () => { await navigateMain(applicationUrl) },
-      showWindow: window => { window.show() },
-      destroyWindow: window => { window.destroy() },
+      showWindow: (window) => { window.show() },
+      destroyWindow: (window) => { window.destroy() },
       isWindowDestroyed: window => window.isDestroyed(),
-      setMainWindow: window => { mainWindow = window },
+      setMainWindow: (window) => { mainWindow = window },
       unfreeze: async () => { await setWorkspaceFrozen(previousWindow, false) },
       logRestoreFailure: (message, error) => { console.error(message, error) },
       reportRollbackFailure: (error) => {
@@ -2064,23 +2151,23 @@ async function main(): Promise<void> {
     if (!window || event.sender !== window.webContents || event.senderFrame !== event.sender.mainFrame ||
       !current || !workspaceBackend || !workspaceFenceModule || !rendererStorageFence) return { error:'unavailable' }
     const src = { root:workspaceRoot,current,vault:rendererStorageFence.root }
-    if (snapshotBusy || quitting || shuttingDown || lifecycleGate.reason) return {error:'busy'}
+    if (snapshotBusy || quitting || shuttingDown || lifecycleGate.reason) return { error:'busy' }
     if (action === 'open') {
       const match = selectable().find(m=>m.modeId === current.modeId && m.workspaceId === id)
-      return match && await switchWorkspace(match.workspaceId,'room') ? {} : {error:'busy'}
+      return match && await switchWorkspace(match.workspaceId,'room') ? {} : { error:'busy' }
     }
-    if (action !== 'seed' && workspaceSwitchInFlight) return {error:'busy'}
+    if (action !== 'seed' && workspaceSwitchInFlight) return { error:'busy' }
     let frozen = false
     snapshotBusy = true
     try {
       if (action === 'seed') {
-        if (current.workspaceId !== id) return {error:'unavailable'}
+        if (current.workspaceId !== id) return { error:'unavailable' }
         return { seed: await copySeed(src) }
       }
       if (action === 'save') {
         const before = await drainWorkspaceSwitch()
         if (!before?.ok || mainWindow !== window || !(frozen = await setWorkspaceFrozen(window,true)) ||
-          !sameDrainRevision(before,await drainWorkspaceSwitch())) return {error:'busy'}
+          !sameDrainRevision(before,await drainWorkspaceSwitch())) return { error:'busy' }
         window.webContents.session.flushStorageData()
         await takeSnapshot(src,async () => {
           if (mainWindow !== window || window.isDestroyed() || activeWorkspace !== current) throw Error('Snapshot changed')
@@ -2088,43 +2175,43 @@ async function main(): Promise<void> {
             "Object.keys(localStorage).filter(k=>k.startsWith('magua.')).map(k=>[k,localStorage.getItem(k)])")
         })
       } else if (action === 'restore' && typeof id === 'string') {
-        await restoreSnapshot({...src,registry:workspaceBoot.registry,fence:workspaceFenceModule},id)
+        await restoreSnapshot({ ...src,registry:workspaceBoot.registry,fence:workspaceFenceModule },id)
       } else if (action === 'export' && typeof id === 'string') {
-        if (!(await snapshots(src)).some(row=>row.id === id)) return {error:'invalid'}
+        if (!(await snapshots(src)).some(row=>row.id === id)) return { error:'invalid' }
         const result = await dialog.showSaveDialog(window,{
           defaultPath:'Magua-'+current.modeId+'-'+id.slice(0,13)+'.mgs',
-          filters:[{name:'Magua',extensions:['mgs']}], properties:['dontAddToRecent'],
+          filters:[{ name:'Magua',extensions:['mgs'] }], properties:['dontAddToRecent'],
         })
-        if (result.canceled || !result.filePath) return {canceled:true}
-        if (quitting || mainWindow !== window || window.isDestroyed() || current !== activeWorkspace) return {error:'busy'}
+        if (result.canceled || !result.filePath) return { canceled:true }
+        if (quitting || mainWindow !== window || window.isDestroyed() || current !== activeWorkspace) return { error:'busy' }
         await exportSnapshot(src,id,result.filePath)
       } else if (action === 'import') {
         const result = await dialog.showOpenDialog(window,{
-          filters:[{name:'Magua',extensions:['mgs']}],properties:['openFile','dontAddToRecent'],
+          filters:[{ name:'Magua',extensions:['mgs'] }],properties:['openFile','dontAddToRecent'],
         })
         const file = result.filePaths[0]
-        if (result.canceled || !file) return {canceled:true}
-        if (quitting || mainWindow !== window || window.isDestroyed() || current !== activeWorkspace) return {error:'busy'}
-        await importSnapshot({...src,registry:workspaceBoot.registry,fence:workspaceFenceModule},file)
+        if (result.canceled || !file) return { canceled:true }
+        if (quitting || mainWindow !== window || window.isDestroyed() || current !== activeWorkspace) return { error:'busy' }
+        await importSnapshot({ ...src,registry:workspaceBoot.registry,fence:workspaceFenceModule },file)
       } else if ((action === 'archive' || action === 'unarchive' || action === 'rename') && typeof id === 'string') {
-        const saved = await manageCopy({...src,registry:workspaceBoot.registry},id,action,title)
+        const saved = await manageCopy({ ...src,registry:workspaceBoot.registry },id,action,title)
         if (bootMenus.has(id)) bootMenus.set(id,saved)
         refreshApplicationMenu()
       } else if (action === 'verify' && typeof id === 'string') {
         await verifySnapshot(src,id)
-      } else if (action !== 'list') return {error:'unavailable'}
+      } else if (action !== 'list') return { error:'unavailable' }
       const spaces = (await workspaceBoot.registry.load()).filter(m=>m.modeId === current.modeId).map(m=>({
         id:m.workspaceId,createdAt:m.createdAt,title:m.displayName,archived:m.status === 'disabled',
         ready:bootMenus.has(m.workspaceId) && m.status !== 'disabled',
       }))
-      return {active:current.workspaceId,spaces,rows:await snapshots(src)}
+      return { active:current.workspaceId,spaces,rows:await snapshots(src) }
     } catch (error) {
       const message = error instanceof Error ? error.message : ''
       const code = (error as NodeJS.ErrnoException)?.code
       console.warn('desktop: workspace snapshot failed',action,code ?? 'validation')
-      return {error:code === 'ENOSPC' ? 'space' : code === 'EEXIST' && action === 'export' ? 'exists' :
+      return { error:code === 'ENOSPC' ? 'space' : code === 'EEXIST' && action === 'export' ? 'exists' :
         message === 'Wrong snapshot mode' ? 'mode' : message === 'Snapshot limit' ? 'limit' :
-        message === 'Snapshot changed' ? 'changed' : 'invalid'}
+          message === 'Snapshot changed' ? 'changed' : 'invalid' }
     } finally {
       if (frozen) await setWorkspaceFrozen(window,false)
       snapshotBusy = false
@@ -2404,7 +2491,7 @@ async function main(): Promise<void> {
       })
     }
   }
-const showFixedReferences = async (): Promise<void> => {
+  const showFixedReferences = async (): Promise<void> => {
     const target = activeWorkspace
     if (target === undefined) return
     const messages = currentDesktopLocale().messages
@@ -2428,42 +2515,42 @@ const showFixedReferences = async (): Promise<void> => {
         buttons: [messages.updateAcknowledge],
       })
     }
-}
-const showReadAudit = async (): Promise<void> => {
-  const paths = workspacePaths
-  if (paths === undefined) return
-  const messages = currentDesktopLocale().messages
-  try {
-    const entries = await loadCrossModeReadAudit(join(paths.dshHome, 'magua', 'cross-mode-reads.jsonl'), 30)
-    if (entries.length === 0) {
+  }
+  const showReadAudit = async (): Promise<void> => {
+    const paths = workspacePaths
+    if (paths === undefined) return
+    const messages = currentDesktopLocale().messages
+    try {
+      const entries = await loadCrossModeReadAudit(join(paths.dshHome, 'magua', 'cross-mode-reads.jsonl'), 30)
+      if (entries.length === 0) {
+        await ordinaryMessageBox({
+          type: 'info',
+          title: messages.readAudit,
+          message: messages.readAuditEmpty,
+          buttons: [messages.updateAcknowledge],
+        })
+        return
+      }
+      const detail = entries.map(entry =>
+        `${entry.at}  ${entry.sourceWorkspaceId ?? '-'} → ${entry.targetWorkspaceId}  ${entry.file}  ${entry.result}`).join('\n')
       await ordinaryMessageBox({
         type: 'info',
         title: messages.readAudit,
-        message: messages.readAuditEmpty,
+        message: String(entries.length),
+        detail,
         buttons: [messages.updateAcknowledge],
       })
-      return
+    } catch (error) {
+      console.error('desktop read audit failed', error)
+      await ordinaryMessageBox({
+        type: 'error',
+        title: messages.readAudit,
+        message: error instanceof Error ? error.message : String(error),
+        buttons: [messages.updateAcknowledge],
+      })
     }
-    const detail = entries.map(entry =>
-      `${entry.at}  ${entry.sourceWorkspaceId ?? '-'} → ${entry.targetWorkspaceId}  ${entry.file}  ${entry.result}`).join('\n')
-    await ordinaryMessageBox({
-      type: 'info',
-      title: messages.readAudit,
-      message: String(entries.length),
-      detail,
-      buttons: [messages.updateAcknowledge],
-    })
-  } catch (error) {
-    console.error('desktop read audit failed', error)
-    await ordinaryMessageBox({
-      type: 'error',
-      title: messages.readAudit,
-      message: error instanceof Error ? error.message : String(error),
-      buttons: [messages.updateAcknowledge],
-    })
   }
-}
-if (process.platform === 'win32') {
+  if (process.platform === 'win32') {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
       tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
@@ -2523,11 +2610,11 @@ if (process.platform === 'win32') {
       const items: MenuItemConstructorOptions[] = name === 'application' ? (activeWorkspace === undefined
         ? applicationItems()
         : [
-            { label: currentDesktopLocale().messages.settingsMenu,
-              click: () => { window.webContents.send(DESKTOP_IPC.windowsMenu, 'author-settings') } },
-            { type: 'separator' },
-            { role: 'quit', label: currentDesktopLocale().messages.exitApplication },
-          ]) : name === 'workspace' ? (
+          { label: currentDesktopLocale().messages.settingsMenu,
+            click: () => { window.webContents.send(DESKTOP_IPC.windowsMenu, 'author-settings') } },
+          { type: 'separator' },
+          { role: 'quit', label: currentDesktopLocale().messages.exitApplication },
+        ]) : name === 'workspace' ? (
         (workspaceBackend?.list() ?? []).length === 0
           ? [{ label: currentDesktopLocale().messages.workspaceMenu, enabled: false }]
           : (workspaceBackend?.list() ?? []).filter(entry=>bootMenus.get(entry.id)?.status !== 'disabled').map(entry => ({
@@ -2821,7 +2908,7 @@ if (process.platform === 'win32') {
     try {
       await Promise.race([
         mainWindow.webContents.executeJavaScript("window.dispatchEvent(new Event('magua:closing'))"),
-        new Promise<void>(resolve => { timer = setTimeout(resolve, 600) }),
+        new Promise<void>((resolve) => { timer = setTimeout(resolve, 600) }),
       ])
     } catch (error) {
       console.warn('desktop: review shutdown unavailable', error)
@@ -2834,7 +2921,7 @@ if (process.platform === 'win32') {
     if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
     try {
       window.webContents.session.flushStorageData()
-      await new Promise<void>(resolve => {
+      await new Promise<void>((resolve) => {
         timer = setTimeout(resolve, 1500)
         window.once('closed', () => resolve())
         window.close()

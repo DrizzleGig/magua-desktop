@@ -117,14 +117,17 @@ export function createElectronBuilderConfig(
   const stable = desktopManifest.maguaProduct === 'magua.windows.desktop'
   if (!maguaRuntimeVersion || (!stable && desktopManifest.maguaProduct !== 'magua.windows.preview')
     || (packagesWindows && appId !== desktopManifest.maguaProduct)) throw new Error('Magua: desktop release identity required')
+  const macPreview = packagesMacOS && unsigned
+  if (macPreview && appId !== 'com.maguanovel.desktop.preview') throw new Error('Magua: invalid Mac test identity')
   const productName = packagesWindows ? (stable ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
   const packaged = resolveDesktopBuildCommit(env)
   return {
     appId,
-    protocols: [{ name: 'Magua', schemes: [packagesWindows ? (stable ? 'magua-desktop' : 'magua-preview') : 'magua'] }],
+    protocols: [{ name: 'Magua', schemes: [packagesWindows ? (stable ? 'magua-desktop' : 'magua-preview') : macPreview ? 'magua-mac-preview' : 'magua'] }],
     extraMetadata: {
       productName,
+      ...(macPreview ? { maguaProduct: appId } : {}),
       dshDesktopAppId: appId,
       dshDesktopUpdateChannel: update?.channel ?? resolveDesktopUpdateChannel(env),
       ...(policy === undefined ? {} : { dshMandatoryUpdatePolicy: policy }),
@@ -183,6 +186,7 @@ export function createElectronBuilderConfig(
     ],
     asarUnpack: unpack,
     extraResources: [
+      ...(macPreview || (packagesWindows && !stable) ? [{ from: fileURLToPath(new URL('../resources/companion/', import.meta.url)), to: 'companion' }] : []),
       ...['LICENSE', 'THIRD_PARTY_NOTICES.md'].map(file => ({
         from: fileURLToPath(new URL('../../../' + file, import.meta.url)), to: 'licenses/' + file,
       })),
@@ -199,7 +203,7 @@ export function createElectronBuilderConfig(
     ],
     mac: {
       icon: fileURLToPath(new URL('../resources/icon-macos.png', import.meta.url)),
-      category: 'public.app-category.developer-tools',
+      category: 'public.app-category.productivity',
       // macOS matches the application locale against this bundle, not Electron Framework resources.
       extendInfo: {
         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
@@ -239,6 +243,16 @@ export function createElectronBuilderConfig(
     afterPack: async context => {
       const { verifyDesktopRuntime } = await import('../lib/types/runtime-tree.js')
       const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
+      if (macPreview) {
+        // Require real, builder-managed files for the out-of-ASAR conversion worker.
+        const dirs = await officePackageDirectories(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })
+        for (const source of dirs) {
+          const dest = join(resourcesDir, 'app.asar.unpacked', 'dsh', relative(buildPaths.dsh, source))
+          if (!(await readFile(join(source, 'package.json'))).equals(await readFile(join(dest, 'package.json')))) {
+            throw new Error('Magua: incomplete packaged Office dependencies')
+          }
+        }
+      }
       if (resolvedPlatform === 'darwin' && update !== undefined) {
         await writeMacOSAppUpdateConfig(resourcesDir, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)

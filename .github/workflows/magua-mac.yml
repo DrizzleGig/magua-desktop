@@ -1,0 +1,78 @@
+name: Magua 2 Apple Silicon four workspaces and durable chat
+on:
+  push:
+    branches: [test/mac-2-acceptance]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: magua-2-panel-acceptance
+  cancel-in-progress: true
+jobs:
+  dmg:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/mac-2-acceptance'
+    runs-on: xcode-27
+    timeout-minutes: 55
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Check native build host and locked dependencies
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          test "$(node -p process.arch)" = arm64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          df -h .
+          node apps/desktop/scripts/probe-mac-workspace.mjs
+          # electron-builder matches unpack patterns against sources below appDir.
+          echo "DSH_DESKTOP_BUILD_ROOT=$GITHUB_WORKSPACE/apps/desktop/.desktop-build" >> "$GITHUB_ENV"
+          npm install --global pnpm@11.28.5 --no-audit --no-fund
+          test "$(pnpm --version)" = 11.28.5
+          pnpm install --frozen-lockfile
+      - name: Build the arm64 DMG and exercise the embedded runtime
+        run: |
+          set -euo pipefail
+          for name in types.d.ts types.d.ts.map types.js types.js.map; do
+            output="packages/magua/api-novel/src/$name"
+            test ! -e "$output"
+            echo "/$output" >> .git/info/exclude
+          done
+          test -z "$(git status --porcelain)"
+          pnpm run package:desktop:mac:arm64:unsigned
+          git status --short
+          test -z "$(git status --porcelain)"
+      - name: Verify disk image and record its checksum
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          out="$RUNNER_TEMP/mac-test"
+          mkdir "$out"
+          dir="$DSH_DESKTOP_BUILD_ROOT/targets/mac-arm64/unsigned-artifacts"
+          image=("$dir"/*-mac-arm64-unsigned.dmg)
+          test "${#image[@]}" = 1
+          test -s "${image[0]}"
+          hdiutil verify "${image[0]}"
+          cp "${image[0]}" "$out/"
+          cd "$out"
+          shasum -a 256 *.dmg | tee SHA256SUMS.txt
+          printf 'Magua Apple Silicon test build\nSource %s\nNo Developer ID or notarization. Ad-hoc app signature only. Use sample data.\n' "$GITHUB_SHA" > BUILD.txt
+          cat BUILD.txt SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: magua-mac-arm64-unsigned-test
+          path: ${{ runner.temp }}/mac-test/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Check mounted image, provenance and app launch
+        run: bash apps/desktop/scripts/check-magua-mac.sh

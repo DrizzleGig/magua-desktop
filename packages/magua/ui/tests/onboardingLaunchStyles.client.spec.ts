@@ -32,19 +32,14 @@ describe('OnboardingLaunch.module.css', () => {
     expect(launcher).toContain('max-width: 100%;')
   })
 
-  it('uses the S01 four-column cover cards and the compact two-column breakpoint', () => {
+  it('uses four text cards without cover images and the compact two-column breakpoint', () => {
     expect(rule('.grid')).toBe('display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 21px;')
     expect(rule('.title')).toContain('font-size: 38px;')
     expect(rule('.hero')).toContain('align-items: center;')
     expect(rule('.hero')).toContain('text-align: center;')
     expect(rule('.modeCard')).toContain('border-radius: 21px;')
-    expect(rule('.cover')).toContain('aspect-ratio: 1.49;')
-    expect(rule('.cover')).toContain("url('../assets/launcher-atlas.png')")
-    expect(rule('.cover')).toContain('background-size: 200% 200%;')
-    expect(rule(".modeCard[data-mode='novel'] .cover")).toContain('background-position: 0 0;')
-    expect(rule(".modeCard[data-mode='fanfic'] .cover")).toContain('background-position: 100% 0;')
-    expect(rule(".modeCard[data-mode='roleplay'] .cover")).toContain('background-position: 0 100%;')
-    expect(rule(".modeCard[data-mode='creative'] .cover")).toContain('background-position: 100% 100%;')
+    expect(rule('.cover')).toBeUndefined()
+    expect(css).not.toContain('launcher-atlas.png')
     expect(css).toMatch(/@media \(max-width: 980px\) \{[\s\S]*?\.grid\s*\{\s*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\);/u)
     expect(css).toMatch(/@media \(max-width: 620px\) \{[\s\S]*?\.grid\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/u)
   })

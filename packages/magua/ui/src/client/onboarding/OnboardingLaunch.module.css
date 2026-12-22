@@ -107,32 +107,6 @@
   pointer-events: none;
 }
 
-.cover {
-  display: block;
-  flex: none;
-  width: 100%;
-  aspect-ratio: 1.49;
-  background-image: url('../assets/launcher-atlas.png');
-  background-repeat: no-repeat;
-  background-size: 200% 200%;
-}
-
-.modeCard[data-mode='novel'] .cover {
-  background-position: 0 0;
-}
-
-.modeCard[data-mode='fanfic'] .cover {
-  background-position: 100% 0;
-}
-
-.modeCard[data-mode='roleplay'] .cover {
-  background-position: 0 100%;
-}
-
-.modeCard[data-mode='creative'] .cover {
-  background-position: 100% 100%;
-}
-
 .cardBody {
   display: flex;
   flex: 1 1 auto;

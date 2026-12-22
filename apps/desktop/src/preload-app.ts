@@ -133,6 +133,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   })
   const versionArg = (key: string) => process.argv.find(arg => arg.startsWith(key))?.slice(key.length)
   contextBridge.exposeInMainWorld('dshDesktopWorkspace', {
+    account: (action: string, payload?: unknown) => ipcRenderer.invoke('magua:account', action, payload),
     productVersion: versionArg('--magua-version='),
     runtimeVersion: versionArg('--magua-runtime='),
     snapshot: (action: string, id?: string, title?: string) => ipcRenderer.invoke(DESKTOP_IPC.workspaceSnapshot, action, id, title),
@@ -142,7 +143,13 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     deliverTrial: (copy: unknown) => ipcRenderer.invoke(DESKTOP_IPC.workspaceSwitchMode, 'creative', 'deliver-copy', copy),
     claimTrial: () => ipcRenderer.invoke(DESKTOP_IPC.trialClaim),
     switchMode: (mode: string, action?: string) => ipcRenderer.invoke(DESKTOP_IPC.workspaceSwitchMode, mode, ...(action === 'tool' ? ['tool'] : [])) as Promise<boolean>,
-    isolationStatus: () => ipcRenderer.invoke(DESKTOP_IPC.workspaceIsolationStatus) as Promise<{ isolated: boolean; mode?: string; switched?: boolean; tool?: boolean; selectCopy?: boolean }>,
+    isolationStatus: () => ipcRenderer.invoke(DESKTOP_IPC.workspaceIsolationStatus) as Promise<{
+      isolated: boolean
+      mode?: string
+      switched?: boolean
+      tool?: boolean
+      selectCopy?: boolean
+    }>,
     enableIsolation: () => ipcRenderer.invoke(DESKTOP_IPC.workspaceEnableIsolation) as Promise<boolean>,
   })
   contextBridge.exposeInMainWorld('dshPlatform', {
