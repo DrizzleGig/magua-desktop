@@ -1,0 +1,40 @@
+name: Stage verified desktop archives for alpha.5
+on:
+  push:
+    branches: [test/stage-unified-51079874488]
+    paths: [.github/workflows/stage-unified-51079874488.yml]
+permissions: {}
+jobs:
+  stage:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/stage-unified-51079874488' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Verify the individual successful jobs, source, digests and draft before staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          api="repos/$GITHUB_REPOSITORY"
+          tag=v2.0.0-alpha.5
+          source=0fe84a14310daa52a6799d1ed7ad94e5b08b9063
+          draft="$api/releases/492995455"
+          gh api "$draft" | jq -e --arg head "$source" --arg tag "$tag" \
+            '.target_commitish==$head and .tag_name==$tag and .draft and .prerelease and (.assets|length)==2 and any(.assets[]; .digest=="sha256:77e2f0ea8a84cf2cf17ac851c08aa1801122b30b3cebe6fb0727b1e904126fc3")'
+          file=magua-2.0.0-alpha.5-win-x64-unsigned.exe
+          gh api "$api/actions/jobs/157721909469" | jq -e ' .run_id==51079874488 and .conclusion=="success" and .head_sha=="0fe84a14310daa52a6799d1ed7ad94e5b08b9063"'
+          gh api "$api/actions/artifacts/17557596575/zip" > verified.zip
+          echo "7b85498f08946e994dc7f3e245a9802cacf0ae22d0c324fda08b6720d57f34ea  verified.zip" | sha256sum -c -
+          unzip -p verified.zip "$file" > "$file"
+          echo "51c044c6a6d8de33d277e286d17730bc90a29242346d942c67472fa32db901ff  $file" | sha256sum -c -
+          wc -c "$file"
+          gh api "$draft" | jq -e --arg head "$source" --arg tag "$tag" \
+            '.target_commitish==$head and .tag_name==$tag and .draft and .prerelease and (.assets|length)==2 and any(.assets[]; .digest=="sha256:77e2f0ea8a84cf2cf17ac851c08aa1801122b30b3cebe6fb0727b1e904126fc3")'
+          gh release upload "$tag" magua-2.0.0-alpha.5-win-x64-unsigned.exe -R "$GITHUB_REPOSITORY"
+          gh api "$draft" | jq -e --arg head "$source" --arg tag "$tag" \
+            '.target_commitish==$head and .tag_name==$tag and .draft and .prerelease and (.assets|length)==3 and any(.assets[]; .digest=="sha256:77e2f0ea8a84cf2cf17ac851c08aa1801122b30b3cebe6fb0727b1e904126fc3")'
+          gh api "$draft" | jq -e 'any(.assets[]; .name=="magua-2.0.0-alpha.5-win-x64-unsigned.exe" and .digest=="sha256:51c044c6a6d8de33d277e286d17730bc90a29242346d942c67472fa32db901ff")'
