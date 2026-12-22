@@ -3,17 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /magua:
-  en: 52b1730da1ed9c4a
-  zh: 54c2915d9ca3670c
-/magua/one-gesture-two-endings:
-  en: 6d0906658991d98e
-  zh: 2d74d40b312bbafd
+  en: 873c0224b7eaf7b0
+  zh: 50727e32ba9a53b1
+/magua/ten-years-later-the-master-switches-hands-again:
+  en: 263db21a9be2ef54
+  zh: d2c4dd5150a93e06
 /magua/four-workspaces:
-  en: a4a5dd72a4450f71
-  zh: 5e8b48ec26fdc965
-/magua/install-on-windows:
-  en: 6e0a74ac5610d049
-  zh: 7a16ea6afbadff9c
-/magua/source:
-  en: 2fa23a0e8fd261e2
-  zh: 993042322daa2491
+  en: 67e04d7d5272272c
+  zh: c14f83ead6e90632
+/magua/downloads-and-installation:
+  en: 8946456e2ad460fc
+  zh: 08b0ffa9fe0844e4
+/magua/manuscripts-backups-and-models:
+  en: 66a06ff06f74c514
+  zh: 4b3da885107c1106
+/magua/feedback-and-contributions:
+  en: 4ca3ce5c746a9e3e
+  zh: 735850c55990509a
+/magua/source-license-and-credits:
+  en: b1024cfe15250724
+  zh: 98310c6e58e77ae8

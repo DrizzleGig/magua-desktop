@@ -2,6 +2,15 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write CONTRIBUTING.md
-/contributing:
-  en: 08d2f421ff3617f4
-  zh: 9d060d70ad186dc5
+/contributing-to-magua:
+  en: dd62dfb171f3e692
+  zh: 62c430ff26c577e5
+/contributing-to-magua/report-a-problem-or-suggest-a-change:
+  en: 4e4ad407a566725e
+  zh: 24388944b1211585
+/contributing-to-magua/work-on-a-change:
+  en: 2a00581b15a06b51
+  zh: b38722f5f2cd6398
+/contributing-to-magua/submit-a-pull-request:
+  en: af0b74a164b5776e
+  zh: dcc6575668d6ea7d
