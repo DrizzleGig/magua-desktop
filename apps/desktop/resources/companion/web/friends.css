@@ -114,3 +114,5 @@ button:disabled{opacity:.6}
 @media(max-width:360px){#app .composer .primary{padding:8px} #app .composer .row{gap:4px}}
 
 .stickers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tileSticker{height:auto;padding:6px 0;border-radius:14px;background:#f2f6f3}.sticker{display:flex;align-items:center;flex-direction:column;max-width:100%;font-size:14px;font-weight:650;line-height:1.5}.sticker svg{width:88px;max-width:100%;height:auto}.thread .sticker{padding:4px 6px;color:#293f37;text-shadow:1px 1px 2px white,-1px -1px 2px white}#memo{min-height:100px;resize:vertical}
+
+.listen{padding:5px 8px;color:#484568;font-size:13px;background:#ffffffe6;border-radius:12px;margin-top:3px}@media(max-width:430px){.composer .row{flex-wrap:wrap;gap:2px}.composer .ic{width:36px;height:40px}.composer .primary,.composer .tint{padding:9px}.composer .row .fill{min-width:0}}

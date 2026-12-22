@@ -1,6 +1,103 @@
 "use strict";
 (() => {
-  // mg2/apps/companion/friends/stickers.mjs
+  var __defProp = Object.defineProperty;
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+
+  // apps/companion/friends/speech.mjs
+  var speech_exports = {};
+  __export(speech_exports, {
+    dictation: () => dictation,
+    read: () => read,
+    stop: () => stop
+  });
+  var running;
+  var control;
+  var recognizer;
+  window.speechSynthesis?.getVoices();
+  window.addEventListener("pagehide", stop);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+  });
+  function stop() {
+    if (recognizer) {
+      const old = recognizer;
+      recognizer = null;
+      old.abort();
+    }
+    if (running) {
+      running = null;
+      window.speechSynthesis.cancel();
+    }
+    if (control) {
+      control.textContent = "\u6717\u8BFB";
+      control = null;
+    }
+  }
+  function read(text, button, notify) {
+    const cancel = !!running;
+    stop();
+    if (cancel) return;
+    if (!text?.trim()) throw Error("\u5148\u5199\u4E00\u6BB5\u6B63\u6587\uFF0C\u6216\u9009\u62E9\u8981\u542C\u7684\u6587\u5B57");
+    const engine = window.speechSynthesis;
+    const voice = engine?.getVoices().find((v) => v.localService && /^zh[-_](cn|hans)/i.test(v.lang));
+    if (!voice) throw Error("\u8FD9\u53F0\u8BBE\u5907\u6CA1\u6709\u53EF\u7528\u7684\u672C\u5730\u4E2D\u6587\u6717\u8BFB\u58F0\u97F3\u3002\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u8BED\u97F3\u8BBE\u7F6E\u3002");
+    const queue = text.trim().match(/[\s\S]{1,150}(?:[，。！？；\n]|$)|[\s\S]{1,150}/gu);
+    control = button;
+    control.textContent = "\u505C\u6B62";
+    const speak = () => {
+      if (!queue.length) {
+        stop();
+        return;
+      }
+      const utterance = new SpeechSynthesisUtterance(queue.shift());
+      running = utterance;
+      utterance.lang = voice.lang;
+      utterance.voice = voice;
+      utterance.onend = () => {
+        if (running === utterance) speak();
+      };
+      utterance.onerror = () => {
+        if (running === utterance) {
+          stop();
+          notify("\u7CFB\u7EDF\u65E0\u6CD5\u6717\u8BFB\uFF0C\u8BF7\u68C0\u67E5\u672C\u673A\u8BED\u97F3\u8BBE\u7F6E");
+        }
+      };
+      engine.speak(utterance);
+    };
+    speak();
+  }
+  function dictation(field, notify) {
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Speech || !("processLocally" in Speech.prototype)) throw Error("\u5F53\u524D\u73AF\u5883\u4E0D\u652F\u6301\u672C\u5730\u8BC6\u522B\u3002\u53EF\u5728\u7CFB\u7EDF\u952E\u76D8\u4E0A\u70B9\u9EA6\u514B\u98CE\u8F93\u5165\uFF0CWindows \u4E5F\u53EF\u7528 Win + H\u3002");
+    stop();
+    const listener = new Speech();
+    recognizer = listener;
+    listener.onend = () => {
+      if (recognizer === listener) recognizer = null;
+    };
+    listener.processLocally = true;
+    listener.lang = "zh-CN";
+    listener.interimResults = false;
+    const from = field.selectionStart, to = field.selectionEnd, before = field.value;
+    listener.onresult = (e) => {
+      if (recognizer !== listener) return;
+      if (!field.isConnected || field.value !== before) {
+        notify("\u8F93\u5165\u5185\u5BB9\u5DF2\u6539\u53D8\uFF0C\u672C\u6B21\u542C\u5199\u672A\u5199\u5165");
+        return;
+      }
+      const value = e.results[0][0].transcript;
+      field.setRangeText(value, from, to, "end");
+      field.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+      field.focus();
+    };
+    listener.onerror = () => recognizer === listener && notify("\u672C\u5730\u542C\u5199\u4E0D\u53EF\u7528\uFF0C\u8BF7\u68C0\u67E5\u4E2D\u6587\u8BED\u97F3\u5305\u548C\u9EA6\u514B\u98CE\u6743\u9650\uFF0C\u6216\u4F7F\u7528\u7CFB\u7EDF\u952E\u76D8\u542C\u5199");
+    listener.start();
+  }
+
+  // apps/companion/friends/stickers.mjs
   var labels = ["\u6536\u5230\u5566", "\u62B1\u62B1", "\u7B49\u4F60\u5440", "\u7B11\u51FA\u58F0", "\u60F3\u4E00\u60F3", "\u665A\u5B89"];
   var stickers = labels.map((x) => "[\u8868\u60C5\xB7" + x + "]");
   var features = [
@@ -18,7 +115,7 @@
     return '<span class="sticker"><svg aria-hidden="true" viewBox="0 0 96 68"><path fill="' + color + '" stroke="#41514a" stroke-width="2" d="M15 43Q10 22 30 17Q34 6 42 5L43 15Q80 13 81 43Q81 61 48 61T15 43"/><path fill="none" stroke="#34453f" stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="' + features[n] + '"/><path stroke="#f29884" stroke-width="5" stroke-linecap="round" d="M26 41h5M65 41h5"/></svg>' + labels[n] + "</span>";
   }
 
-  // mg2/apps/companion/friend-record.mjs
+  // apps/companion/friend-record.mjs
   function conversation(raw) {
     function expect(ok) {
       if (!ok) throw Object.assign(Error("\u804A\u5929\u526F\u672C\u4E0D\u5B8C\u6574\u6216\u8FC7\u957F"), { status: 400 });
@@ -54,7 +151,7 @@
     return { mode: "friend", title: group ? "\u7FA4\u804A" : people[0].book, name: str(raw.name, 40), people, messages };
   }
 
-  // mg2/apps/companion/friends/library.mjs
+  // apps/companion/friends/library.mjs
   var today = (now = Date.now()) => Math.floor((now + 8 * 36e5) / 864e5);
   function advance(person, day = today()) {
     if (day <= person.day) return false;
@@ -187,7 +284,7 @@
     return key;
   }
 
-  // mg2/apps/companion/friends/backup.mjs
+  // apps/companion/friends/backup.mjs
   var format = "magua-friends-1";
   var backgrounds = /* @__PURE__ */ new Set(["mist", "plain", "night", "rose"]);
   var photo = /^data:image\/jpeg;base64,[A-Za-z0-9+/]+=*$/;
@@ -207,7 +304,7 @@
     const owner = profile(state.nickname || "", state.pics.self);
     const rooms = Object.entries(state.rooms).map(([id, r]) => {
       const value = snapshot(state, id);
-      const result = { value, bg: r.bg, changed: r.changed };
+      const result = { rid: id, value, bg: r.bg, changed: r.changed, time: r.time || "" };
       if (r.members.length === 1) {
         result.photo = picture(state.pics[id]);
         result.limit = state.people[id].limit;
@@ -221,7 +318,7 @@
     if (new TextEncoder().encode(data).length > 8388608) throw Error("\u5907\u4EFD\u8D85\u8FC7 8 MB\uFF0C\u8BF7\u5148\u51CF\u5C0F\u5934\u50CF");
     return data;
   }
-  function openBackup(text, makeId) {
+  function openBackup(text, makeId, stable = false) {
     const raw = JSON.parse(text);
     check(raw?.format === format && Array.isArray(raw.rooms) && raw.rooms.length <= 1e4);
     const state = empty(), mapping = /* @__PURE__ */ new Map();
@@ -240,7 +337,7 @@
           const local = state.people[key2];
           check(group && local.book === person.book && local.name === person.name);
         } else {
-          key2 = makeId();
+          key2 = stable ? person.id : makeId();
           mapping.set(person.id, key2);
           if (group) {
             state.people[key2] = { name: person.name, book: person.book, guest: true, chapter: 0, max: 0, rate: 0, day: today(), art: "lan" };
@@ -256,8 +353,10 @@
         }
         members.push(key2);
       }
-      const key = group ? makeId() : members[0];
+      const key = group ? stable ? entry.rid : makeId() : members[0];
+      if (stable) check(typeof key === "string" && /^[a-f0-9]{32}$/.test(key) && !state.rooms[key] && key === entry.rid && (!group || !state.people[key]));
       const r = newRoom(doc.name, members);
+      if (typeof entry.time === "string" && /^\d\d:\d\d$/.test(entry.time)) r.time = entry.time;
       if (backgrounds.has(entry.bg)) r.bg = entry.bg;
       if (Number.isSafeInteger(entry.changed) && entry.changed > 0) r.changed = Math.min(entry.changed, Date.now());
       r.messages = doc.messages.map(([who, line, id]) => [who === "self" ? "self" : mapping.get(who), line, id]);
@@ -272,12 +371,12 @@
     return state;
   }
 
-  // mg2/apps/companion/friends/icons.mjs
+  // apps/companion/friends/icons.mjs
   var icons = { "arrow": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>', "back": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>', "book": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5Q7 3 12 6Q17 3 21 5v14Q17 17 12 20Q7 17 3 19Z M12 6v14"/></svg>', "chat": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M5 15C.2 8 5 3.5 12 3.5S23 9 20 15c-1.7 3-5 4.5-10 4l-6 2Z"/><circle stroke="none" fill="currentColor" cx="8" cy="11" r="1.15"/><circle stroke="none" fill="currentColor" cx="12" cy="11" r="1.15"/><circle stroke="none" fill="currentColor" cx="16" cy="11" r="1.15"/></svg>', "branch": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 8v8m0-2q1-3 6-3t6-3M9 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>', "create": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7l9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5"/></svg>', "data": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0"/></svg>', "dots": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d=""/><circle stroke="none" fill="currentColor" cx="5" cy="16" r="1.9"/><circle stroke="none" fill="currentColor" cx="12" cy="12" r="2.6"/><circle stroke="none" fill="currentColor" cx="20" cy="7" r="3.1"/></svg>', "down": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>', "edit": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M13 4H6q-3 0-3 3v11q0 3 3 3h11q3 0 3-3v-5M10 11l8-8q1-1 2 0l1 1q1 1 0 2l-8 8-4 1zM16.5 5l3 3"/></svg>', "eye": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>', "globe": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg>', "inbox": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 14l3-9h12l3 9v5q0 2-2 2H5q-2 0-2-2ZM3 14h5l2 3h4l2-3h5"/></svg>', "layers": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3 2 8l10 5 10-5z M3 13l9 4 9-4M3 17l9 4 9-4"/></svg>', "leaf": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4 19C-1 8 12 6 21 3q0 21-17 16zM3 22l12-12"/></svg>', "lock": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M8 10V7a4 4 0 1 1 8 0v3M7 10h10q2 0 2 2v7q0 2-2 2H7q-2 0-2-2v-7q0-2 2-2ZM12 15v2"/></svg>', "mode": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d=""/><circle stroke="none" fill="currentColor" cx="6" cy="6" r="3.55"/><circle stroke="none" fill="currentColor" cx="18" cy="6" r="3.55"/><circle stroke="none" fill="currentColor" cx="6" cy="18" r="3.55"/><circle stroke="none" fill="currentColor" cx="18" cy="18" r="3.55"/></svg>', "moon": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M20 14a8.8 8.8 0 0 1-10-11A9.3 9.3 0 1 0 20 14Z M18 3v5M15.5 5.5h5"/></svg>', "more": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d=""/><circle stroke="none" fill="currentColor" cx="5" cy="12" r="1.5"/><circle stroke="none" fill="currentColor" cx="12" cy="12" r="1.5"/><circle stroke="none" fill="currentColor" cx="19" cy="12" r="1.5"/></svg>', "next": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>', "ok": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4.5 12l5 5 10-11"/></svg>', "pen": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21q1-5 3-8l9-9q3-2 5 0t0 5l-9 9q-3 2-8 3M14 6l4 4M6 13l5 5"/></svg>', "people": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 8a4 4 0 1 0-8 0 4 4 0 1 0 8 0M2 20c0-8 13-8 13 0M16 4a4 4 0 0 1 0 8M18 15q4 .9 4 5"/></svg>', "person": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M15 8a4 4 0 1 0-8 0 4 4 0 1 0 8 0 M3 20c.4-8 15-8 16 0"/></svg>', "pin": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3.5 20.5 9 15M13 3l8 8M14.5 4.5 9 10q-3-.6-5 1l9 9q1.6-2 .9-5l5.6-5.5"/></svg>', "play": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4v16l13-8z"/></svg>', "plus": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>', "quote": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6q-6 2-6 10h6v-6H5M20 6q-6 2-6 10h6v-6h-4"/></svg>', "role": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M13.7 13.7Q12 15 9 15L4 18l1-4A6 6 0 0 1 3 9C3 1 18 1 17 9M13 11c-4 3-2 9 4 9l4 1-1-3q2-2 1-5-2-5-8-2Z"/></svg>', "search": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5"/></svg>', "send": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 20V4M5 11l7-7 7 7"/></svg>', "settings": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4l1-2h4l1 2 2 1 3 .4 1.6 3.5-1.6 2v2l1.6 2-1.6 3.5-3 .6-2 1-1 2h-4l-1-2-2-1-3-.6L2.4 15 4 13v-2L2.4 9 4 5.4 7 5Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0"/></svg>', "sheet": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM13 3v4q0 2 2 2h4M8 13h7M8 17h5"/></svg>', "shield": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 11.5l2.4 2.5 4.6-5"/></svg>', "spark": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M13 3Q13.8 11 22 12Q13.8 13 13 21Q12 13 4 12Q12 11 13 3ZM5 3v4M3 5h4"/></svg>', "star": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 15 8.4l7 1-5 4.8 1 7L12 18 6 21l1-6.8L2 9.4l7-1Z"/></svg>', "sun": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg>', "swatch": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M5 18C-1 12 4 2 12 2c8 0 13 9 8 12-2 2-4 0-5 2s2 4-1 5q-5 1-9-3M7 11h.1M10 7h.1M15 7h.1M18 10h.1"/></svg>', "time": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3.5 2"/></svg>', "tune": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12h6M15 12h6M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>', "x": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M6 18 18 6"/></svg>' };
   icons.tile = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><path d="M4 5h5v5H4z M15 4l5 1-1 5-5-1Z M4 15h5v5H4zM15 15h5v5h-5z"/></svg>';
   icons.smile = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v1m6-1v1M8.5 14q3.5 4 7 0"/></svg>';
 
-  // mg2/packages/util/crypto/src/index.ts
+  // packages/util/crypto/src/index.ts
   function randomUUID() {
     const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const hex = Array.from(bytes, (byte, index) => {
@@ -287,7 +386,7 @@
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
-  // mg2/packages/util/brand/src/index.ts
+  // packages/util/brand/src/index.ts
   function brandString(value) {
     return value;
   }
@@ -295,7 +394,7 @@
     return value;
   }
 
-  // mg2/packages/util/values/src/partial-json.ts
+  // packages/util/values/src/partial-json.ts
   var SIMPLE_ESCAPES = {
     '"': '"',
     "\\": "\\",
@@ -409,23 +508,23 @@
       this.scan();
       let changed = false;
       let completions = false;
-      for (const read of this.#reads.values()) {
-        if (read.completion) {
+      for (const read2 of this.#reads.values()) {
+        if (read2.completion) {
           completions = true;
           continue;
         }
-        changed = this.refreshRead(read) || changed;
+        changed = this.refreshRead(read2) || changed;
       }
       if (completions) {
-        for (const read of this.#reads.values()) if (read.completion) changed = this.refreshRead(read) || changed;
+        for (const read2 of this.#reads.values()) if (read2.completion) changed = this.refreshRead(read2) || changed;
       }
       if (this.sealed) this.#reads.clear();
       return changed;
     }
-    refreshRead(read) {
-      const now = read.answer();
-      if (Object.is(now, read.last)) return false;
-      read.last = now;
+    refreshRead(read2) {
+      const now = read2.answer();
+      if (Object.is(now, read2.last)) return false;
+      read2.last = now;
       return true;
     }
     /**
@@ -519,15 +618,15 @@
       return this.remember("value", key, () => this.valueNow(key));
     }
     /** Answer a question and, on a streaming view, remember it for change detection. */
-    remember(kind, key, read, comparison) {
+    remember(kind, key, read2, comparison) {
       this.scan();
-      const result = read();
+      const result = read2();
       if (!this.sealed) {
         const id = `${kind}/${key}`;
         if (!this.#reads.has(id)) {
           this.#reads.set(id, {
             completion: kind === "complete",
-            answer: comparison === void 0 ? read : () => comparison(read()),
+            answer: comparison === void 0 ? read2 : () => comparison(read2()),
             last: comparison === void 0 ? result : comparison(result)
           });
         }
@@ -556,9 +655,9 @@
       const entry = this.#entries.get(key);
       if (entry?.kind !== "string") return void 0;
       if (entry.text !== void 0 && entry.text.at === entry.end) return entry.text.length;
-      const read = entry.length ??= { at: entry.start, length: 0, text: "" };
-      this.readString(entry, read, limit, false);
-      return read.length;
+      const read2 = entry.length ??= { at: entry.start, length: 0, text: "" };
+      this.readString(entry, read2, limit, false);
+      return read2.length;
     }
     textNow(key) {
       if (this.object !== void 0) {
@@ -575,9 +674,9 @@
         }
         if (text !== void 0) entry.text = { at: entry.end, length: text.length, text };
       }
-      const read = entry.text ??= { at: entry.start, length: 0, text: "" };
-      this.readString(entry, read, Number.POSITIVE_INFINITY, true);
-      return read.text;
+      const read2 = entry.text ??= { at: entry.start, length: 0, text: "" };
+      this.readString(entry, read2, Number.POSITIVE_INFINITY, true);
+      return read2.text;
     }
     textPrefixNow(key, maxLength) {
       if (this.object !== void 0) {
@@ -587,13 +686,13 @@
       const entry = this.#entries.get(key);
       if (entry?.kind !== "string") return void 0;
       const prefixes = entry.prefixes ??= /* @__PURE__ */ new Map();
-      let read = prefixes.get(maxLength);
-      if (read === void 0) {
-        read = { at: entry.start, length: 0, text: "" };
-        prefixes.set(maxLength, read);
+      let read2 = prefixes.get(maxLength);
+      if (read2 === void 0) {
+        read2 = { at: entry.start, length: 0, text: "" };
+        prefixes.set(maxLength, read2);
       }
-      this.readString(entry, read, maxLength, true);
-      return read.text;
+      this.readString(entry, read2, maxLength, true);
+      return read2.text;
     }
     valueNow(key) {
       if (this.object !== void 0) {
@@ -635,40 +734,40 @@
       parts.push(this.chunks[last].slice(0, end - this.#ends[last - 1]));
       return parts.join("");
     }
-    readString(entry, read, limit, materialize) {
+    readString(entry, read2, limit, materialize) {
       const end = Math.min(
         entry.end < 0 ? this.#consumed : entry.end,
         entry.invalidAt ?? Number.POSITIVE_INFINITY,
         this.#invalidAt ?? Number.POSITIVE_INFINITY
       );
       if (!entry.needsDecoding) {
-        const length = Math.min(end - read.at, limit - read.length);
+        const length = Math.min(end - read2.at, limit - read2.length);
         if (length <= 0) return;
-        if (materialize) read.text += this.slice(read.at, read.at + length);
-        read.at += length;
-        read.length += length;
+        if (materialize) read2.text += this.slice(read2.at, read2.at + length);
+        read2.at += length;
+        read2.length += length;
         return;
       }
-      let chunkIndex = this.chunkAt(read.at);
-      while (read.at < end && read.length < limit) {
+      let chunkIndex = this.chunkAt(read2.at);
+      while (read2.at < end && read2.length < limit) {
         const base = chunkIndex === 0 ? 0 : this.#ends[chunkIndex - 1];
         const chunk = this.chunks[chunkIndex];
-        const remaining = chunk.slice(read.at - base, Math.min(chunk.length, end - base));
+        const remaining = chunk.slice(read2.at - base, Math.min(chunk.length, end - base));
         const boundary = remaining.search(CONTENT_ESCAPE);
-        const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read.length);
+        const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read2.length);
         if (length > 0) {
-          if (materialize) read.text += remaining.slice(0, length);
-          read.at += length;
-          read.length += length;
-          if (read.at === base + chunk.length) chunkIndex++;
+          if (materialize) read2.text += remaining.slice(0, length);
+          read2.at += length;
+          read2.length += length;
+          if (read2.at === base + chunk.length) chunkIndex++;
           continue;
         }
-        const type = remaining.length > 1 ? remaining[1] : read.at + 1 < end ? this.chunks[chunkIndex + 1][0] : void 0;
+        const type = remaining.length > 1 ? remaining[1] : read2.at + 1 < end ? this.chunks[chunkIndex + 1][0] : void 0;
         let decoded;
         let width = 2;
         if (remaining[0] === "\\" && type === void 0 && entry.end < 0) return;
         if (remaining[0] === "\\" && type === "u") {
-          const hex = this.slice(read.at + 2, Math.min(end, read.at + 6));
+          const hex = this.slice(read2.at + 2, Math.min(end, read2.at + 6));
           let valid = true;
           for (let i = 0; i < hex.length; i++) if (!isHex(hex[i])) valid = false;
           if (valid) {
@@ -680,14 +779,14 @@
           decoded = SIMPLE_ESCAPES[type];
         }
         if (decoded === void 0) {
-          entry.invalidAt = read.at;
+          entry.invalidAt = read2.at;
           this.#invalidValue = true;
           return;
         }
-        if (materialize) read.text += decoded;
-        read.length++;
-        read.at += width;
-        while (chunkIndex < this.chunks.length && read.at >= this.#ends[chunkIndex]) chunkIndex++;
+        if (materialize) read2.text += decoded;
+        read2.length++;
+        read2.at += width;
+        while (chunkIndex < this.chunks.length && read2.at >= this.#ends[chunkIndex]) chunkIndex++;
       }
     }
     /** Locate new field ranges without decoding or parsing their contents. */
@@ -918,7 +1017,7 @@
     }
   };
 
-  // mg2/packages/util/values/src/index.ts
+  // packages/util/values/src/index.ts
   function assertNever(value, context) {
     const rendered = JSON.stringify(value) ?? String(value);
     throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
@@ -949,7 +1048,7 @@
     return value;
   }
 
-  // mg2/packages/llm/llm/src/error.ts
+  // packages/llm/llm/src/error.ts
   var LLM_FAILURE_CODES = {
     ABORTED: {},
     ACCOUNT_QUOTA: {},
@@ -1024,7 +1123,7 @@
     "i"
   );
 
-  // mg2/packages/llm/llm/src/message.ts
+  // packages/llm/llm/src/message.ts
   function createMessage(input) {
     return deepFreeze(structuredClone({
       ...input,
@@ -1053,7 +1152,7 @@
     return texts.join(options?.separator ?? "");
   }
 
-  // mg2/packages/llm/llm/src/assembler.ts
+  // packages/llm/llm/src/assembler.ts
   var BlockAssembler = class {
     partials = /* @__PURE__ */ new Map();
     order = [];
@@ -1211,7 +1310,7 @@
     }
   };
 
-  // mg2/packages/core/session/src/types.ts
+  // packages/core/session/src/types.ts
   function SessionSeq(value) {
     if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
       throw new TypeError(`SessionSeq must be a non-negative safe integer, got ${String(value)}`);
@@ -1220,7 +1319,7 @@
   }
   var SESSION_FORMAT_VERSION = 4;
 
-  // mg2/packages/core/session/src/seq-ranges.ts
+  // packages/core/session/src/seq-ranges.ts
   function isStrictlyIncreasing(values) {
     return values.every((value, index) => index === 0 || value > values[index - 1]);
   }
@@ -1273,7 +1372,7 @@
     }
   }
 
-  // mg2/apps/companion/friends/runtime.mjs
+  // apps/companion/friends/runtime.mjs
   var runtime = { version: "0.3.0-rc.4", format: SESSION_FORMAT_VERSION, model: "deepseek-flash" };
   function append(room, author, value, stream) {
     if (typeof value !== "string" || !value.trim() || value.length > 12e3) throw Error("\u6D88\u606F\u4E3A\u7A7A\u6216\u8D85\u8FC7 12000 \u5B57\uFF0C\u5DF2\u4FDD\u7559\u539F\u5BF9\u8BDD");
@@ -1317,8 +1416,9 @@
     });
   }
 
-  // mg2/apps/companion/friends/index.mjs
-  window.MaguaFriends = ({ db, call, authenticated, service, save, flush, leave, makeId }) => {
+  // apps/companion/friends/index.mjs
+  window.MaguaSpeech = speech_exports;
+  window.MaguaFriends = ({ db, call, authenticated, automatic, service, save, flush, leave, makeId }) => {
     const host = document.createElement("div");
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = '<link rel="stylesheet" href="friends.css"><main id="app"></main><dialog id="overlay"></dialog><div id="toast" role="status"></div>';
@@ -1368,6 +1468,7 @@
       p.scrollIntoView({ block: "nearest" });
     }
     function go(id) {
+      stop();
       selected = id;
       expanded = true;
       onlyHere = false;
@@ -1381,7 +1482,7 @@
       return "<aside>" + btn("home", "", "logo pc", "\u8FD4\u56DE\u56DB\u4E2A\u7A7A\u95F4") + nav("chat", "chat", "\u804A\u5929") + nav("friends", "people", "\u901A\u8BAF\u5F55") + nav("discover", "layers", "\u53D1\u73B0") + '<div class="fill"></div>' + (window.maguaPublicTest ? nav("archive", "data", "\u5907\u4EFD") : nav("sync", "data", "\u540C\u6B65")) + nav("home", "tile", "\u9996\u9875") + "</aside>";
     }
     function inbox() {
-      return '<section id="inbox"><div class="ibhead"><div class="row"><h1 class="fill">' + { chat: "\u89D2\u8272\u5BF9\u8BDD", friends: "\u901A\u8BAF\u5F55", discover: "\u53D1\u73B0" }[tab] + "</h1>" + (ic("group", "people", "\u53D1\u8D77\u7FA4\u804A") + ic("add", "plus", "\u6DFB\u52A0\u670B\u53CB", "tint")) + "</div>" + (tab !== "discover" ? '<label class="search">' + icon("search") + '<input id="search" type="search" autocomplete="off" placeholder="\u641C\u7D22\u597D\u53CB\u3001\u7FA4\u804A\u548C\u804A\u5929\u8BB0\u5F55"></label>' : "") + "</div>" + (tab === "chat" ? '<div class="row filters">' + [["all", "\u5168\u90E8"], ["one", "\u597D\u53CB"], ["many", "\u7FA4\u804A"]].map(([id, t]) => btn("filter:" + id, t, filter === id ? "active" : "")).join("") + "</div>" : "") + '<div id="rows" class="scroll fill"></div><small class="footnote">' + (authenticated ? "\u5DF2\u767B\u5F55 \xB7 \u6309\u804A\u5929\u540C\u6B65" : window.maguaPublicTest ? "\u4EC5\u5728\u672C\u673A" : "\u4EC5\u5728\u672C\u673A \xB7 \u672A\u767B\u5F55") + "</small></section>";
+      return '<section id="inbox"><div class="ibhead"><div class="row"><h1 class="fill">' + { chat: "\u89D2\u8272\u5BF9\u8BDD", friends: "\u901A\u8BAF\u5F55", discover: "\u53D1\u73B0" }[tab] + "</h1>" + (ic("group", "people", "\u53D1\u8D77\u7FA4\u804A") + ic("add", "plus", "\u6DFB\u52A0\u670B\u53CB", "tint")) + "</div>" + (tab !== "discover" ? '<label class="search">' + icon("search") + '<input id="search" type="search" autocomplete="off" placeholder="\u641C\u7D22\u597D\u53CB\u3001\u7FA4\u804A\u548C\u804A\u5929\u8BB0\u5F55"></label>' : "") + "</div>" + (tab === "chat" ? '<div class="row filters">' + [["all", "\u5168\u90E8"], ["one", "\u597D\u53CB"], ["many", "\u7FA4\u804A"]].map(([id, t]) => btn("filter:" + id, t, filter === id ? "active" : "")).join("") + "</div>" : "") + '<div id="rows" class="scroll fill"></div><small class="footnote">' + (automatic ? safe(automatic) : authenticated ? "\u5DF2\u767B\u5F55 \xB7 \u6309\u804A\u5929\u540C\u6B65" : window.maguaPublicTest ? "\u4EC5\u5728\u672C\u673A" : "\u4EC5\u5728\u672C\u673A \xB7 \u672A\u767B\u5F55") + "</small></section>";
     }
     function list(q = "") {
       const target = $("#rows");
@@ -1411,9 +1512,10 @@
       const r = rooms[selected], multi = group(selected), p = people[selected];
       const caption = multi ? r.members.length + 1 + " \u4EBA \xB7 \u53EA\u5171\u4EAB\u7FA4\u5185\u6D88\u606F" : "\u300A" + p.book + "\u300B \xB7 \u5DF2\u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0";
       const details = (authenticated ? ic("sync", "data", "\u540C\u6B65\u8FD9\u6BB5\u804A\u5929") : "") + ic("find", "search", "\u67E5\u804A\u5929\u8BB0\u5F55") + ic("settings", "dots", "\u804A\u5929\u8BBE\u7F6E");
-      return '<section id="room"><div class="row top">' + ic("back", "back", "\u8FD4\u56DE\u804A\u5929\u5217\u8868", "phone") + btn("settings", picture2(selected), "avatar pc", "\u804A\u5929\u8D44\u6599") + '<div class="fill"><h2>' + safe(nickname(selected)) + "</h2><small>" + safe(caption) + "</small></div>" + (multi ? '<span class="online">' + icon("people") + "\u81EA\u7531\u804A\u5929</span>" : btn("settings", icon("book") + (p.rate ? "\u6BCF\u5929\u8BFB " + p.rate + " \u7AE0" : "\u6682\u505C\u9605\u8BFB"), "online")) + details + '</div><div class="thread scroll fill ' + safe(r.bg) + '" id="messages"><div class="date">' + (multi ? "\u79C1\u804A\u4E0D\u4F1A\u5E26\u8FDB\u7FA4\u91CC" : "\u53EA\u6709\u4F60\u548C\u8FD9\u4F4D\u670B\u53CB") + "</div>" + r.messages.map(([who, m, mid], i) => '<div id="m' + i + '" class="message ' + (who === "self" ? "mine" : "") + '">' + btn(who === "self" ? "me" : "person:" + who, avatar(who), "avatar", names[who]) + '<div class="say">' + (multi && who !== "self" ? '<div class="sender">' + safe(captionFor(who)) + "</div>" : "") + (sticker(m) || '<div class="bubble">' + safe(m) + "</div>") + (!multi && r.pins?.includes(mid) ? "<small>\u5DF2\u8BB0\u4F4F</small>" : "") + "</div></div>").join("") + (!r.messages.length ? '<div class="empty">\u53EA\u6709\u8FD9\u91CC\u8BF4\u8FC7\u7684\u8BDD\u4F1A\u7559\u5728\u8FD9\u6BB5\u804A\u5929\u91CC\u3002</div>' : "") + '</div><div class="composer"><textarea id="draft" aria-label="\u8F93\u5165\u6D88\u606F" placeholder="' + safe(multi ? "\u53D1\u6D88\u606F\u7ED9\u7FA4\u91CC\u7684\u670B\u53CB\u2026" : "\u7ED9" + nickname(selected) + "\u53D1\u6D88\u606F\u2026") + '">' + safe(drafts[selected]) + '</textarea><div class="row">' + (ic("stickers", "smile", "\u53D1\u8868\u60C5\u5305") + ic("settings", "swatch", "\u804A\u5929\u80CC\u666F") + (multi ? ic("members", "people", "\u7FA4\u6210\u5458") : ic("memory", "leaf", "\u89D2\u8272\u77E5\u9053\u4EC0\u4E48"))) + '<div class="fill"></div>' + (window.maguaBrowser ? "" : btn("reply", icon("spark") + "\u8BF7\u597D\u53CB\u56DE\u590D", "tint")) + btn("send", "\u53D1\u9001" + icon("send"), "primary") + "</div></div></section>";
+      return '<section id="room"><div class="row top">' + ic("back", "back", "\u8FD4\u56DE\u804A\u5929\u5217\u8868", "phone") + btn("settings", picture2(selected), "avatar pc", "\u804A\u5929\u8D44\u6599") + '<div class="fill"><h2>' + safe(nickname(selected)) + "</h2><small>" + safe(caption) + "</small></div>" + (multi ? '<span class="online">' + icon("people") + "\u81EA\u7531\u804A\u5929</span>" : btn("settings", icon("book") + (p.rate ? "\u6BCF\u5929\u8BFB " + p.rate + " \u7AE0" : "\u6682\u505C\u9605\u8BFB"), "online")) + details + '</div><div class="thread scroll fill ' + safe(r.bg) + '" id="messages"><div class="date">' + (multi ? "\u79C1\u804A\u4E0D\u4F1A\u5E26\u8FDB\u7FA4\u91CC" : "\u53EA\u6709\u4F60\u548C\u8FD9\u4F4D\u670B\u53CB") + "</div>" + r.messages.map(([who, m, mid], i) => '<div id="m' + i + '" class="message ' + (who === "self" ? "mine" : "") + '">' + btn(who === "self" ? "me" : "person:" + who, avatar(who), "avatar", names[who]) + '<div class="say">' + (multi && who !== "self" ? '<div class="sender">' + safe(captionFor(who)) + "</div>" : "") + (sticker(m) || '<div class="bubble">' + safe(m) + "</div>") + (!multi && r.pins?.includes(mid) ? "<small>\u5DF2\u8BB0\u4F4F</small>" : "") + (who !== "self" && window.speechSynthesis ? btn("listen:" + i, "\u6717\u8BFB", "listen") : "") + "</div></div>").join("") + (!r.messages.length ? '<div class="empty">\u53EA\u6709\u8FD9\u91CC\u8BF4\u8FC7\u7684\u8BDD\u4F1A\u7559\u5728\u8FD9\u6BB5\u804A\u5929\u91CC\u3002</div>' : "") + '</div><div class="composer"><textarea id="draft" aria-label="\u8F93\u5165\u6D88\u606F" placeholder="' + safe(multi ? "\u53D1\u6D88\u606F\u7ED9\u7FA4\u91CC\u7684\u670B\u53CB\u2026" : "\u7ED9" + nickname(selected) + "\u53D1\u6D88\u606F\u2026") + '">' + safe(drafts[selected]) + '</textarea><div class="row">' + (ic("stickers", "smile", "\u53D1\u8868\u60C5\u5305") + ic("settings", "swatch", "\u804A\u5929\u80CC\u666F") + (multi ? ic("members", "people", "\u7FA4\u6210\u5458") : ic("memory", "leaf", "\u89D2\u8272\u77E5\u9053\u4EC0\u4E48"))) + '<div class="fill"></div>' + btn("reply", icon("spark") + "\u8BF7\u56DE\u590D", "tint") + btn("send", "\u53D1\u9001" + icon("send"), "primary") + "</div></div></section>";
     }
     function render() {
+      stop();
       app.className = expanded ? "read" : "";
       app.innerHTML = rail() + inbox() + body();
       list();
@@ -1500,7 +1602,6 @@
       sheet("\u89D2\u8272\u77E5\u9053\u4EC0\u4E48", "<b>" + safe(captionFor(key)) + " \xB7 \u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0</b>" + (sources[p.sourceId] ? "<small>\u53EA\u53D6\u5DF2\u8BFB\u7AE0\u8282\u5185\u63D0\u5230\u8FD9\u4F4D\u597D\u53CB\u7684\u7247\u6BB5\uFF0C\u6700\u591A 8 \u6761\u3002\u70B9\u53D1\u9001\u65F6\u8FD8\u80FD\u9010\u6B21\u68C0\u67E5\u3002</small>" + (lines.map((s) => '<div class="pane">' + safe(s) + "</div>").join("") || "\u6682\u672A\u627E\u5230\u542B\u6B64\u59D3\u540D\u7684\u53E5\u5B50\u3002") : "<p>\u8FD9\u53F0\u8BBE\u5907\u6CA1\u6709\u539F\u8457\u3002\u91CD\u65B0\u9009\u62E9\u540C\u4E00\u4EFD TXT \u624D\u80FD\u8BFB\u53D6\u6458\u5F55\u3002</p>" + btn("attach:" + key, "\u9009\u62E9\u539F\u8457 TXT", "wide tint")) + '<label>\u53EA\u8BA9\u8FD9\u4F4D\u597D\u53CB\u8BB0\u4F4F<textarea id="memo" class="field" rows="4" maxlength="1200" placeholder="\u4F8B\u5982\uFF0C\u6BCF\u5468\u4E94\u89C1\u9762\u3002\u53EF\u4EE5\u968F\u65F6\u6539\u6B63\uFF0C\u6E05\u7A7A\u540E\u4FDD\u5B58\u5373\u53EF\u5FD8\u8BB0\u3002">' + safe(rooms[key].memo) + "</textarea></label>" + btn("rememberNote:" + key, "\u4FDD\u5B58\u957F\u671F\u8BB0\u5FC6", "wide primary") + "<small>\u4EC5\u9650\u8FD9\u6BB5\u79C1\u804A\u3002\u8BF7\u6C42\u56DE\u590D\u524D\u53EF\u68C0\u67E5\uFF0C\u7FA4\u804A\u4E0D\u4F7F\u7528\u3002</small>" + btn("promises:" + key, "\u8BB0\u4F4F\u6211\u4EEC\u8BF4\u8FC7\u7684\u8BDD", "wide tint") + btn("person:" + key, "\u597D\u53CB\u8BBE\u7F6E", "wide"));
     }
     function requestReply() {
-      if (window.maguaBrowser) return sheet("\u672C\u673A\u4F53\u9A8C", "<p>\u5DF2\u53D1\u9001\u7684\u6D88\u606F\u4FDD\u5B58\u5728\u5F53\u524D\u6D4F\u89C8\u5668\u3002\u7F51\u9875\u4F53\u9A8C\u7248\u4E0D\u8C03\u7528 AI\u3002</p><p>\u53EF\u67E5\u770B\u89D2\u8272\u8BFB\u5230\u54EA\u91CC\u3001\u6807\u8BB0\u91CD\u8981\u7EA6\u5B9A\uFF0C\u6216\u5728\u804A\u5929\u5217\u8868\u70B9\u300C\u5907\u4EFD\u300D\u5E26\u8D70\u6D88\u606F\u3002</p>" + btn("close", "\u56DE\u5230\u804A\u5929", "wide primary"));
       if (!rooms[selected].messages.length) throw Error("\u5148\u548C\u597D\u53CB\u8BF4\u53E5\u8BDD\u5427");
       const members = rooms[selected].members;
       if (members.length === 1) return preview(members);
@@ -1521,8 +1622,8 @@
       if (!key || !/^[!-~]{1,256}$/.test(key)) throw Error("\u8BF7\u68C0\u67E5 API Key");
       await flush();
       apiKey = key;
-      const control = new AbortController();
-      replyControl = control;
+      const control2 = new AbortController();
+      replyControl = control2;
       sheet(captionFor(who) + "\u6B63\u5728\u56DE\u590D", '<div id="partial" class="pane" role="status">\u6B63\u5728\u60F3\u600E\u4E48\u56DE\u7B54\u2026</div>' + btn("stopReply", "\u505C\u6B62\u56DE\u590D", "wide"));
       const stream = liveReply((text2) => {
         const node = $("#partial");
@@ -1532,7 +1633,7 @@
       });
       let reply;
       try {
-        reply = await call("modelStream", { key, text }, stream.push, control.signal);
+        reply = await call("modelStream", { key, text }, stream.push, control2.signal);
       } finally {
         replyControl = void 0;
       }
@@ -1657,7 +1758,7 @@
           render();
           return;
         case "about":
-          return sheet("\u5173\u4E8E\u4E0E\u8BCA\u65AD", '<b>\u6A21\u578B\u4E0E\u4F1A\u8BDD\u57FA\u7840</b><div class="pane">DSH ' + runtime.version + "<small>\u89D2\u8272\u804A\u5929 \xB7 \u6D88\u606F\u7EC4\u88C5\u4E0E\u4F1A\u8BDD\u5E8F\u53F7 \xB7 \u683C\u5F0F " + runtime.format + "</small></div><small>\u5F53\u524D\u6A21\u578B \xB7 " + (window.maguaBrowser ? "\u672A\u8FDE\u63A5" : runtime.model) + "<br>\u7535\u8111\u8BD5\u586B\u53EA\u5728 Windows \u8054\u52A8\u6D4B\u8BD5\u7A97\u53E3\u4F7F\u7528\u3002</small>");
+          return sheet("\u5173\u4E8E\u4E0E\u8BCA\u65AD", '<b>\u6A21\u578B\u4E0E\u4F1A\u8BDD\u57FA\u7840</b><div class="pane">DSH ' + runtime.version + "<small>\u89D2\u8272\u804A\u5929 \xB7 \u6D88\u606F\u7EC4\u88C5\u4E0E\u4F1A\u8BDD\u5E8F\u53F7 \xB7 \u683C\u5F0F " + runtime.format + "</small></div><small>\u5F53\u524D\u6A21\u578B \xB7 " + runtime.model + "<br>\u7535\u8111\u8BD5\u586B\u53EA\u5728 Windows \u8054\u52A8\u6D4B\u8BD5\u7A97\u53E3\u4F7F\u7528\u3002</small>");
         case "find":
           onlyHere = true;
           tab = "chat";
@@ -1851,6 +1952,8 @@
           return;
         case "memory":
           return memory(k || selected);
+        case "listen":
+          return read(rooms[selected].messages[Number(k)][1], $('[data-act="listen:' + k + '"]'), notice);
         case "send":
           return send();
         case "reply":
@@ -1915,8 +2018,8 @@
       }
     });
     root.addEventListener("click", (e) => {
-      const control = e.target.closest("[data-act]");
-      if (control) void run(...control.dataset.act.split(":"));
+      const control2 = e.target.closest("[data-act]");
+      if (control2) void run(...control2.dataset.act.split(":"));
     });
     modal.addEventListener("cancel", (e) => {
       e.preventDefault();
@@ -1928,6 +2031,21 @@
       if (!busy && !modal.open && refreshDay()) render();
     }, 3e4);
     return {
+      progress(label) {
+        automatic = label;
+        if ($(".footnote")) $(".footnote").textContent = label;
+      },
+      notify: notice,
+      editing: () => busy || modal.open || root.activeElement?.matches("input,textarea"),
+      refresh(next) {
+        for (const prop of ["people", "rooms", "pics"]) Object.assign(state[prop], next[prop]);
+        if (!next.pics.self) delete pics.self;
+        state.nickname = next.nickname;
+        names.self = state.nickname || "\u6211";
+        updateNames();
+        selected ??= recents()[0]?.[0];
+        render();
+      },
       inboxSync() {
         return run("sync");
       },
@@ -1935,6 +2053,7 @@
         void run(modal.open ? "close" : expanded ? "back" : tab === "chat" ? "home" : "chat");
       },
       destroy() {
+        stop();
         closed = true;
         replyControl?.abort();
         apiKey = "";

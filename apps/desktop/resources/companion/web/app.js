@@ -57,7 +57,7 @@ function error(text) {
 }
 function status(){
   const el=$('#status')
-  if(el) el.textContent=fault?'保存失败':pending?'保存中':current?.sync?.automatic?
+  if(el) el.textContent=fault?'保存失败':pending?'保存中':accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
     current.sync.blocked?'请检查同步':current.sync.queued?'本机已存 · 待同步':'已同步':'已存本机'
   if($('#count')) $('#count').textContent=Array.from(current.text).length+' 字'
 }
@@ -79,7 +79,10 @@ async function persist(){
     .finally(()=>{writing=false;status()})
   return saving
 }
-function dirty(){pending++;status();void persist()}
+function dirty(){
+  if(accountAPI&&identity&&scopes.includes(mode)){lastEdit=Date.now();report(mode,'待同步');soon()}
+  pending++;status();void persist()
+}
 if(window.maguaBrowser)window.addEventListener('beforeunload',event=>{
   if(!pending)return
   event.preventDefault()
@@ -112,7 +115,110 @@ function top(title,back='首页'){
 const companion=window.MaguaNative?.isCompanion?.()===true
 const windows=companion&&window.MaguaNative.windows===true
 let identity=null, view=[], chosen=null, dashboard=null, pulse, pageNo=0, remembered=false
+// Public account shelves run separately from the historical pairing service.
+const accountAPI=window.MaguaAccount
+const scopes=['novel','roleplay']
+const notices={novel:'',roleplay:''}
+let scheduled,activeSync,lastEdit=0
+function report(scope,text){
+  notices[scope]=text
+  if(mode===scope){status();friends?.progress(text)}
+  const badge=$('#accountStatus')
+  if(badge&&identity)badge.textContent=scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / ')
+}
+function soon(ms=800){
+  if(!accountAPI||!identity)return
+  clearTimeout(scheduled)
+  scheduled=setTimeout(()=>void cycle(),ms)
+}
+async function exchange(owner,scope){
+  if(identity!==owner)return
+  const active=mode===scope
+  if(active&&(pending||writing)){soon();return}
+  const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
+  if(owner!==identity)return
+  const opened=active?JSON.parse(raw):Book.open(scope,raw)
+  const generation=opened.generation
+  const result=await owner.sync(opened,Book.id)
+  if(identity!==owner)return
+  if(active!==(mode===scope)||(active&&(pending||writing||db?.generation!==generation))){soon();return}
+  if(!result){report(scope,'已同步');return}
+  const {next,updated,conflict}=result
+  if(active&&updated&&(modal.open||friends?.editing()||Date.now()-lastEdit<1400||
+    document.activeElement?.matches('textarea,input'))){
+    report(scope,'有新内容，结束编辑后更新')
+    soon(2400);return
+  }
+  if(active){
+    if(updated){
+      if(scope==='novel'){
+        const id=project?.id
+        db.records=next.records
+        project=id?db.records.find(b=>b.id===id):undefined
+        if(project)room();else catalogue()
+      }else if(friends)friends.refresh(next.friends)
+      else db.friends=next.friends
+    }
+    db.online=next.online
+    pending++
+    await flush()
+  }else{
+    const text=JSON.stringify({...next,generation:generation+1})
+    await call('save',{text,mode:scope,vault:owner.uid,base:generation})
+  }
+  if(conflict){
+    const message='两台设备都有改动。分歧的章节或聊天已另存，个人资料以本机为准。'
+    if(mode===scope&&friends)friends.notify(message);else error(message)
+  }
+  report(scope,result.retry?'待同步':'已同步')
+  if(result.retry)soon(120)
+}
+async function cycle(){
+  if(!accountAPI||!identity)return
+  if(activeSync){soon(1500);return activeSync}
+  const owner=identity
+  activeSync=Promise.all(scopes.map(scope=>exchange(owner,scope).catch(e=>{
+    if(owner===identity)report(scope,e.message?.includes('过期')?'请重新登录':'本机保留 · 待重试')
+  }))).finally(()=>{activeSync=null})
+  return activeSync
+}
+if(accountAPI){
+  setInterval(()=>{if(document.visibilityState==='visible')void cycle()},15000)
+  window.addEventListener('online',()=>soon(40))
+  window.addEventListener('focus',()=>soon(40))
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)soon(40)})
+}
+async function account(action){
+  if(mode)return
+  if(action==='devices'){
+    if(identity)return sheet('我的账号 · '+identity.id,'<p>长篇整书、已发聊天、备注、私聊记忆、个人昵称与头像自动同步。原著、未发草稿、模型密钥都留在本机。</p>'+
+      '<small>退出后只显示本机游客书架，登录同一账号后可继续。</small>'+button('cloud:logout','退出账号','wide'))
+    return sheet('登录后接着写，接着聊','<label>账号<input id="loginName" autocomplete="username" autocapitalize="none" maxlength="32" placeholder="4 至 32 位英文、数字或下划线"></label>'+
+      '<label>密码<input id="loginPassword" type="password" autocomplete="current-password" maxlength="128" placeholder="至少 12 位"></label>'+
+      '<small>测试账号仅用虚构内容和独立密码。登录后使用单独书架，整书正文、章节笔记、聊天记录、个人资料及好友记忆会自动同步。不会上传游客书架、原著、未发草稿、模型密钥。退出后本机仍有缓存。请记好密码，暂不能找回。</small>'+
+      button('cloud:login','登录','primary')+button('cloud:register','注册并开启同步','flat'))
+  }
+  if(action==='logout'&&identity){
+    clearTimeout(scheduled)
+    await cycle()
+    if(scopes.some(k=>notices[k]==='待同步'))await cycle()
+    const owner=identity
+    identity=null
+    closeSheet();home()
+    void owner.logout().catch(()=>{})
+    return
+  }
+  if(identity||!['login','register'].includes(action))return
+  const view=pageNo
+  const owner=await accountAPI($('#loginName').value,$('#loginPassword').value,action==='register')
+  if(view!==pageNo){void owner.logout().catch(()=>{});return}
+  identity=owner
+  for(const k of scopes)notices[k]='正在同步'
+  closeSheet();home()
+  await cycle()
+}
 function accountLabel(){
+  if(accountAPI)return identity?'我的账号 · '+identity.id:'登录或注册'
   if(window.maguaPublicTest)return '公开测试说明'
   return identity?'我的设备 · '+identity.id.slice(0,6):'我的内容与设备'
 }
@@ -311,7 +417,8 @@ async function library(){
     (view.map((s,i)=>listing('cloud:preview',s.title,s.name+' · 第 '+s.rev+' 版',i)).join('')||'<p>还没有已同步内容。</p>'))
 }
 async function cloud(action,i){
-  if(window.maguaBrowser)return sheet('网页体验版','<p>仅在当前浏览器中保存。无痕模式、清除数据或浏览器回收空间可能让记录消失，请及时导出备份。建议只用虚构内容。</p><p>长篇在书架点「导入和备份」，好友在聊天列表点「备份」。支持在 Safari 的分享菜单中选择「添加到主屏幕」。进入后请先用虚构内容试写，主屏幕版的资料可能与原浏览器分开。本版没有云同步和真实 AI 回复。</p>')
+  if(accountAPI)return account(action)
+  if(window.maguaBrowser)return sheet('网页体验版','<p>仅在当前浏览器中保存。无痕模式、清除数据或浏览器回收空间可能让记录消失，请及时导出备份。建议只用虚构内容。</p><p>长篇在书架点「导入和备份」，好友在聊天列表点「备份」。支持在 Safari 的分享菜单中选择「添加到主屏幕」。进入后请先用虚构内容试写，主屏幕版的资料可能与原浏览器分开。本版没有云同步。自备密钥后，每次点确认才会把预览的内容直接发送给 DeepSeek，可能产生费用。</p>')
   if(window.maguaPublicTest)return sheet('2.0 公开测试版','<p>这里的作品和角色聊天都保存在这台设备上。无需注册，可以直接开始写作或添加好友。使用 AI 回复时，请先填写自己的模型密钥。</p><p>账号、跨设备同步和配对暂未开放。请在卸载前备份重要内容。长篇在书架点「导入和备份」，好友在聊天列表点「备份」。</p>')
   if(!companion)throw Error('此版本不支持设备连接')
   const from=pageNo
@@ -590,6 +697,7 @@ async function wishes(verb,i){
 }
 const modes=Book.modes
 function home(){
+  window.MaguaSpeech?.stop()
   friends?.destroy()
   friends=undefined
   screenRoot.inert=false
@@ -597,21 +705,21 @@ function home(){
   clearTimeout(uploadTimer)
   mode=db=project=current=undefined
   key=''
-  screenRoot.innerHTML='<div class="brand"><img alt="" src="magua.png">Magua<small>'+(window.maguaPlatform||'2.0 · 联动测试')+'</small></div><section class="home"><h1>今天，想从哪里开始？</h1><p class="muted">'+(window.maguaBrowser?'只在当前浏览器保存，请及时备份。网页不提供 AI 回复。':'选一个创作空间，接着上次写。')+'</p><div class="tiles">'+modes.map((m,i)=>
-    button('enter','<i class="art '+m+'"></i><span>'+icon(m)+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')+'</div>'+(companion?'<div class="row account">'+button('cloud:devices',accountLabel())+(identity&&windows&&window.MaguaNative.embedded?button('cloud:receive','查看桌面副本','flat'):'')+'<small>'+(identity?'账号 '+short(identity.uid)+' · 手动同步':'本机书架')+'</small></div>':'<small>四个空间独立保存 · 资料仅在本机</small>')+'</section>'
+  screenRoot.innerHTML='<div class="brand"><img alt="" src="magua.png">Magua<small>'+(window.maguaPlatform||'2.0 · 联动测试')+'</small></div><section class="home"><h1>今天，想从哪里开始？</h1><p class="muted">'+(window.maguaBrowser&&!accountAPI?'作品留在本机。可手写，也可自备密钥请角色回复。':'选一个创作空间，接着上次写。')+'</p><div class="tiles">'+modes.map((m,i)=>
+    button('enter','<i class="art '+m+'"></i><span>'+icon(m)+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')+'</div>'+(companion?'<div class="row account">'+button('cloud:devices',accountLabel())+(identity&&windows&&window.MaguaNative.embedded?button('cloud:receive','查看桌面副本','flat'):'')+'<small id="accountStatus" role="status">'+(identity?(accountAPI?scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / '):'账号 '+short(identity.uid)+' · 手动同步'):'本机书架')+'</small></div>':'<small>四个空间独立保存 · 资料仅在本机</small>')+'</section>'
   if(window.maguaBrowser){
     const links=document.createElement('p')
     links.className='web-links'
     links.innerHTML='<a href="../">返回官网</a><a href="../?device=iphone#feedback">反馈体验</a>'
     screenRoot.querySelector('.home').append(links)
   }
-  if(identity){
+  if(identity&&!accountAPI){
     const panel=document.createElement('div')
     panel.className='row account'
     panel.innerHTML=button('recentNovel','取回已同步章节','flat')+button('recentChat','取回已同步聊天','flat')
     screenRoot.querySelector('.home').append(panel)
   }
-  if(identity&&windows){
+  if(identity&&!accountAPI&&windows){
     const hint=document.createElement('small')
     hint.id='waiting'
     hint.setAttribute('role','status')
@@ -621,11 +729,12 @@ function home(){
   window.scrollTo(0,0)
 }
 async function enter(i){
+  if(accountAPI&&identity&&activeSync)await activeSync
   mode=modes[i]
   try{db=Book.open(mode,await call('load'))}
   catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,call,service,save:dirty,flush,authenticated:!!identity,makeId:Book.id,
+    friends=window.MaguaFriends({db,call,service,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined
@@ -639,6 +748,7 @@ async function enter(i){
   catalogue()
 }
 function catalogue(){
+  window.MaguaSpeech?.stop()
   ++session
   project=current=undefined
   const [name,,object,,caption]=space[mode]
@@ -656,6 +766,7 @@ function createForm(){
 }
 const toolbar=()=>'<div class="row foot">'+button('partner','和麻瓜讨论')+button('proposal',current.proposal?'查看候选':'写候选稿')+button('history','历史','flat')+'</div>'
 function room(){
+  window.MaguaSpeech?.stop()
   ++session
   firstChange=true
   current=project.units.find(u=>u.id===project.current)
@@ -671,7 +782,9 @@ function room(){
   } else {
     content=(mode==='fanfic'?'<details open><summary>原作 · 只读</summary>'+esc(project.source)+'</details>':'')+
       '<textarea aria-label="'+(mode==='creative'?'文件内容':'正文')+'" class="page" id="page">'+esc(u.text)+'</textarea>'+
-      '<div class="row"><small class="fill" id="count"></small>'+button('rename','改名','flat')+
+      '<div class="row"><small class="fill" id="count"></small>'+(window.MaguaSpeech&&window.speechSynthesis?button('listen','朗读','flat'):'')+
+        (window.MaguaSpeech&&'processLocally' in ((window.SpeechRecognition||window.webkitSpeechRecognition)?.prototype||{})?button('dictate','听写','flat'):'')+
+        button('rename','改名','flat')+
       (mode==='creative'?button('trial','试跑指令'):button('export','导出','flat'))+'</div>'+toolbar()
   }
   screenRoot.innerHTML=top(project.title,'返回')+'<div class="stack">'+tabs+content+cloudRow()+'</div>'
@@ -689,8 +802,7 @@ function proposal(){
     (p?button('discard','放弃候选','flat'):'')+'</div>')
 }
 function connection(){
-  if(window.maguaBrowser)return sheet('本机体验','可以手写、保存和导出，网页版不连接模型，不需要密钥。')
-  sheet('模型与连接','<small>DeepSeek · deepseek-flash</small><p>密钥仅在当前空间本次停留期间使用，回到首页即清除。手写和试跑指令无需联网。</p>'+
+  sheet('模型与连接','<small>DeepSeek · deepseek-flash</small><p>密钥仅在当前空间本次停留期间使用，回到首页即清除。确认后由本机直连服务商，可能产生费用。手写和试跑指令无需联网。</p>'+
     '<label>API Key<input id="key" type="password" autocomplete="off" placeholder="粘贴 DeepSeek 密钥"></label>'+
     button('setKey','本次使用','primary')+(key?button('forget','清除密钥'):''))
 }
@@ -749,6 +861,11 @@ async function dispatch(action,i){
       if(project)catalogue()
       else home()
       return
+    case 'listen':{
+      const page=$('#page')
+      return window.MaguaSpeech.read(page.value.slice(page.selectionStart,page.selectionEnd)||page.value,$('[data-do="listen"]'),error)
+    }
+    case 'dictate':return window.MaguaSpeech.dictation($('#page'),error)
     case 'new': return createForm()
     case 'create':{
       const title=$('#title').value.trim(),source=$('#source')?.value||''
