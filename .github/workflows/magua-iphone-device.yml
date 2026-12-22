@@ -11,7 +11,8 @@ permissions:
 jobs:
   iphone:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false
-    runs-on: macos-26
+    # Exercise the UIKit scene lifecycle on the iOS 27 SDK.
+    runs-on: xcode-27
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -24,6 +25,8 @@ jobs:
       - name: Prepare the Xcode project
         run: |
           xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun simctl list runtimes available
           python3 apps/mobile/ios/prepare_device.py "$RUNNER_TEMP/phone"
       - name: Compile for iPhone without a signing identity
         run: |
