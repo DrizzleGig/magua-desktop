@@ -10,7 +10,7 @@ trap 'hdiutil detach "$mount" || true' EXIT
 app="$mount/Magua.app/Contents"
 exe="$app/MacOS/Magua"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.maguanovel.desktop.preview
-test "$(lipo -archs "$exe")" = arm64
+test "$(lipo -archs "$exe")" = x86_64
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 ELECTRON_RUN_AS_NODE=1 "$exe" -e '
   const assert = require("node:assert/strict")
