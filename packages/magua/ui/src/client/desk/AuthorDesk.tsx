@@ -11,13 +11,14 @@ import {
   DeskContext, Dialog, Icon, Prefs, Side, Tool, icons, modes, useDesk,
   type DeskProps, type Intent, type Mode, type Page,
 } from './Foundation.tsx'
+import { useDesktopAccount } from './DesktopAccount.tsx'
 import { Manuscript } from './Manuscript.tsx'
 import { Scene } from './Scene.tsx'
 import { Workshop } from './Workshop.tsx'
 import { Preferences } from './Preferences.tsx'
 import { resolveSettingsDestination, type SettingsDestinationId as Dest } from '../settings/destinations.ts'
 import { settingsDeepLinkDestination, settingsDeepLinkHash } from '../settings/settings-link.ts'
-import {WorkshopInbox,RoomTools} from './ToolMarket.tsx'
+import { WorkshopInbox,RoomTools } from './ToolMarket.tsx'
 import { Exchange } from './Exchange.tsx'
 import css from './Author.module.css'
 
@@ -51,22 +52,22 @@ function AuthorWorkspace(props: DeskProps) {
     }
     showSettings(value)
   }
-  const [api] = useState<DeskProps>(()=>({...props,
+  const [api] = useState<DeskProps>(()=>({ ...props,
     preferences:section=>select(section??'appearance'),
-    studio:{...props.studio,openTiers:()=>select('tiers')},
+    studio:{ ...props.studio,openTiers:()=>select('tiers') },
   }))
   const mode = api.mode
   const w = useMemo(() => authorWords(api.books.currentLocale()),[api,props.t])
   const [page,setPage] = useState<Page>(api.startInside?'room':'home')
   const [entered,enter] = useState(api.startInside)
-  const [intent,send] = useState<Intent>({id:0,action:api.selectCopy?'selectCopy':api.startTool?'tool':'resume'})
+  const [intent,send] = useState<Intent>({ id:0,action:api.selectCopy?'selectCopy':api.startTool?'tool':'resume' })
   // The renderer partition owns this preference. Never copy a connection URL or secret.
   const modelKey = 'magua.desk.model.v1.' + mode
   const [model,chooseModel] = useState<ModelSelection|undefined>(() => {
     try {
       const value = JSON.parse(localStorage.getItem(modelKey) ?? 'null') as ModelSelection|null
       if (value && typeof value.provider === 'string' && value.provider && typeof value.model === 'string' && value.model) {
-        return {provider:value.provider,model:value.model,...(typeof value.reasoningEffort==='string'&&{reasoningEffort:value.reasoningEffort})}
+        return { provider:value.provider,model:value.model,...(typeof value.reasoningEffort==='string'&&{ reasoningEffort:value.reasoningEffort }) }
       }
     } catch { /* An absent or unreadable preference uses the inherited route. */ }
     return undefined
@@ -78,8 +79,8 @@ function AuthorWorkspace(props: DeskProps) {
     try {
       if (!selection) localStorage.removeItem(modelKey)
       else {
-        const {provider,model,reasoningEffort}=selection
-        localStorage.setItem(modelKey,JSON.stringify({provider,model,reasoningEffort}))
+        const { provider,model,reasoningEffort }=selection
+        localStorage.setItem(modelKey,JSON.stringify({ provider,model,reasoningEffort }))
       }
     } catch { notice(w.globalFail) }
   }
@@ -91,14 +92,30 @@ function AuthorWorkspace(props: DeskProps) {
   const [items,update] = useState<Item[]>(() => recent(mode))
   const pending = useRef(false)
   const fail = (e: unknown) => notice(e instanceof Error ? e.message : String(e))
+  const account = useDesktopAccount(api,page,w,fail)
+  const [scenes,useScenes] = useState(false)
+  const openingChat = useRef(false)
+  useEffect(()=>{
+    if(page!=='room'||mode!=='roleplay'||scenes||account.waiting||!account.bridge||openingChat.current)return
+    openingChat.current=true
+    void account.bridge('friends').then((result)=>{
+      if(result?.error)throw Error(result.error)
+      if(result?.target==='old')useScenes(true)
+      else setPage('home')
+    }).catch((e)=>{fail(e);useScenes(true)}).finally(()=>{openingChat.current=false})
+  },[page,mode,scenes,account.waiting,account.bridge])
   const remember = (id: string, name: string, detail: string) => {
-    const list = [{id,name,detail},...recent(mode).filter(i => i.id !== id)].slice(0,8)
+    const list = [{ id,name,detail },...recent(mode).filter(i => i.id !== id)].slice(0,8)
     try { localStorage.setItem(lastKey+mode,JSON.stringify(list)) } catch { /* Last position is optional. */ }
     update(list)
   }
   const go = (p: Page) => {
     if (pending.current || page === p) return
     notice('')
+    if(page==='room'&&p!=='room'){
+      void runLeaveGuard().then((ok)=>{if(ok)setPage(p);else notice(w.stop)},fail)
+      return
+    }
     setPage(p)
   }
   const open = async (target: Mode,action = 'resume',key?: string,chapter?:string) => {
@@ -114,8 +131,9 @@ function AuthorWorkspace(props: DeskProps) {
       finally { pending.current=false;switchingTo(false) }
       return
     }
+    if(mode==='roleplay')useScenes(action==='recent'||action==='talk'||action==='task')
     if(!entered) api.activateRoom()
-    if(action !== 'resume') send(old => ({id:old.id+1,action,...(key && {target:key}),...(chapter && {chapter})}))
+    if(action !== 'resume') send(old => ({ id:old.id+1,action,...(key && { target:key }),...(chapter && { chapter }) }))
     enter(true)
     setPage('room')
   }
@@ -184,20 +202,31 @@ function AuthorWorkspace(props: DeskProps) {
       if(mode === 'creative') return (await api.project.listCreativeProjects?.() ?? []).map(p => ({ id:p.name, name:p.name, detail:p.version }))
       if(mode === 'roleplay') return loadCharacters(localStorage).map(c => ({ id:c.id,name:c.name,detail:c.remark }))
       const books = (await api.books.listBooks()).filter(b => !b.archived)
-      return Promise.all(books.slice(0,8).map(async b => {
-        const ch = (await api.books.listChapters(b.id)).at(-1)
-        return {id:b.id,name:b.title,detail:ch?.title ?? ''}
+      if(mode==='novel'){
+        const current=localStorage.getItem('magua.selectedBook')
+        books.sort((a,b)=>Number(b.id===current)-Number(a.id===current))
+      }
+      return Promise.all(books.slice(0,8).map(async (b) => {
+        const chapters=await api.books.listChapters(b.id)
+        const selected=localStorage.getItem('magua.author.chapter.'+b.id)
+        const ch = chapters.find(c=>c.id===selected)??chapters.at(-1)
+        return { id:b.id,name:b.title,detail:ch?.title ?? '' }
       }))
     }
-    void refresh().then(list => {
+    void refresh().then((list) => {
       if(!live) return
       const order = recent(mode).filter(i => list.some(b => i.id === b.id))
-      update([...order,...list.filter(b => !order.some(i => i.id===b.id))])
-    },e => {if(live) fail(e)})
+      const selected=mode==='novel'?localStorage.getItem('magua.selectedBook'):null
+      const sorted=[...list].sort((a,b)=>{
+        const rank=(id:string)=>id===selected?-1:order.findIndex(i=>i.id===id)<0?order.length:order.findIndex(i=>i.id===id)
+        return rank(a.id)-rank(b.id)
+      })
+      update(sorted)
+    },(e) => {if(live) fail(e)})
     return () => { live=false }
-  },[page,mode,api,finding])
+  },[page,mode,api,finding,account.epoch])
   const last = items[0]
-  return <DeskContext.Provider value={{api,w,page,intent,inherited,model,setModel,go,open,fail,remember,guide:()=>guide(true)}}>
+  return <DeskContext.Provider value={{ api,w,page,intent,inherited,model,setModel,go,open,fail,remember,guide:()=>guide(true) }}>
     <div className={css.desk} data-author={mode} data-page={page}>
       {page !== 'room' && <div className="m-layout" data-rail={!small}>
         {!small && <Side main collapse={() => collapse(true)}>
@@ -214,6 +243,7 @@ function AuthorWorkspace(props: DeskProps) {
             {small && <Tool icon="side" name={w.toggle} run={() => collapse(false)}/>}
             {page !== 'home' && <Tool icon="back" name={w.home} label run={() => go('home')}/>}
             <span className="m-fill"/>
+            {account.button}
             {entered && <Tool icon={icons[mode]} name={w.returnRoom} label run={() => go('room')}/>}
             <Prefs/>
           </div>
@@ -223,7 +253,6 @@ function AuthorWorkspace(props: DeskProps) {
               <h1>{w.begin}</h1><p>{w.tag}</p>
               <section className="m-cards">
                 {modes.map(m => <button key={m} data-mode={m} onClick={() => void open(m)}>
-                  <div className="m-art" data-art={m}/>
                   <strong><Icon name={icons[m]} size={21}/>{w[m]}<span className="m-fill"/><i><Icon name="arrow" size={15}/></i></strong>
                   <small>{w[(m+'Hint') as 'novelHint'|'roleplayHint'|'creativeHint'|'fanficHint']}</small>
                 </button>)}
@@ -237,8 +266,11 @@ function AuthorWorkspace(props: DeskProps) {
         </main>
       </div>}
       {entered && <div className="m-room" hidden={page !== 'room'} data-space={mode}>
-        {mode === 'creative' ? <Workshop/> : <RoomTools>{mode === 'roleplay' ? <Scene/> : <Manuscript/>}</RoomTools>}
+        {!account.waiting && (mode === 'creative' ? <Workshop/> : <RoomTools>{mode === 'roleplay'
+          ? (!account.bridge||scenes?<Scene/>:<button onClick={()=>go('home')}>{w.home}</button>)
+          : <Manuscript key={account.epoch} syncStatus={account.status}/>}</RoomTools>)}
       </div>}
+      {account.popup}
       <WorkshopInbox/>
       {dest && <Preferences dest={dest} close={()=>select(undefined)} select={select}/>}
       {finding && <Dialog title={w.recent} close={()=>find(false)}>
@@ -253,7 +285,7 @@ function AuthorWorkspace(props: DeskProps) {
         <p>{w.guide}</p><p>{w.guide2}</p><p>{w.guide3}</p>
         <button className="m-solid" onClick={() => {guide(false);api.preferences('connections')}}>{w.offline}</button>
       </Dialog>}
-      {switching && <div className="m-busy"><i className="m-mark"/>{w.loading}</div>}
+      {(switching||account.waiting) && <div className="m-busy"><i className="m-mark"/>{w.loading}</div>}
       {document.documentElement.dataset.recoveryCopy && <button className="m-copyMark" onClick={()=>select('data')}>
         {w.recoveredWorkspace} · {document.documentElement.dataset.recoveryCopy}
       </button>}
@@ -263,13 +295,13 @@ function AuthorWorkspace(props: DeskProps) {
 }
 
 function Activity() {
-  const {w,api,open,fail} = useDesk()
-  const [items,set] = useState<(Item & {book?:string;chapter?:string})[]>()
+  const { w,api,open,fail } = useDesk()
+  const [items,set] = useState<(Item & { book?:string;chapter?:string })[]>()
   useEffect(() => {
     let live=true
     const list = async () => {
-      if(api.mode === 'roleplay') return loadCharacters(localStorage).map(c => ({id:c.id,name:c.name,detail:c.remark}))
-      if(api.mode === 'creative') return (await api.project.listCreativeProjects?.() ?? []).map(p => ({id:p.name,name:p.name,detail:p.updatedAt}))
+      if(api.mode === 'roleplay') return loadCharacters(localStorage).map(c => ({ id:c.id,name:c.name,detail:c.remark }))
+      if(api.mode === 'creative') return (await api.project.listCreativeProjects?.() ?? []).map(p => ({ id:p.name,name:p.name,detail:p.updatedAt }))
       const books = await api.books.listBooks()
       const rows = []
       for(const b of books.filter(b => !b.archived).slice(0,8)) {
@@ -278,18 +310,18 @@ function Activity() {
           if(api.mode==='novel'){
             const decisions=await api.books.listDecisions(b.id,c.id)
             for(const x of decisions.slice(0,10)){
-              rows.push({id:x.id,name:[b.title,c.title,w.plot].join(' · '),detail:x.note.slice(0,90),book:b.id,chapter:c.id,at:x.createdAt})
+              rows.push({ id:x.id,name:[b.title,c.title,w.plot].join(' · '),detail:x.note.slice(0,90),book:b.id,chapter:c.id,at:x.createdAt })
             }
           }
           for(const x of await api.books.listWritingTasks(b.id,c.id,10)) {
-            rows.push({id:x.id,name:[b.title,c.title,x.instruction || x.stage].join(' · '),detail:x.status+' · '+x.createdAt,book:b.id,chapter:c.id,at:x.createdAt})
+            rows.push({ id:x.id,name:[b.title,c.title,x.instruction || x.stage].join(' · '),detail:x.status+' · '+x.createdAt,book:b.id,chapter:c.id,at:x.createdAt })
           }
           if(!live) return []
         }
       }
       return rows.sort((a,b)=>b.at.localeCompare(a.at))
     }
-    void list().then(rows => {if(live)set(rows)},e=>{if(live){fail(e);set([])}})
+    void list().then((rows) => {if(live)set(rows)},(e)=>{if(live){fail(e);set([])}})
     return () => {live=false}
   },[api])
   return <section className="m-scroll"><div className="m-bound">

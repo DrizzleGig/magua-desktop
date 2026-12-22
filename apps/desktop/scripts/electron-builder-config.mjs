@@ -186,7 +186,7 @@ export function createElectronBuilderConfig(
     ],
     asarUnpack: unpack,
     extraResources: [
-      ...(macPreview ? [{ from: fileURLToPath(new URL('../resources/companion/', import.meta.url)), to: 'companion' }] : []),
+      ...(macPreview || (packagesWindows && !stable) ? [{ from: fileURLToPath(new URL('../resources/companion/', import.meta.url)), to: 'companion' }] : []),
       ...['LICENSE', 'THIRD_PARTY_NOTICES.md'].map(file => ({
         from: fileURLToPath(new URL('../../../' + file, import.meta.url)), to: 'licenses/' + file,
       })),

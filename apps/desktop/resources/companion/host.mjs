@@ -1,48 +1,72 @@
-// Public macOS preview. Its renderer has no access to the desktop registry or the private relay.
-import {app,BrowserWindow,ipcMain,dialog,nativeImage} from 'electron'
+// This view belongs to the active roleplay workspace and has no novel or profile selector.
+import {WebContentsView,ipcMain,dialog,nativeImage} from 'electron'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {mkdirSync,readFileSync,writeFileSync,existsSync,renameSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
 import {readCompletion} from './stream.mjs'
 const base=fileURLToPath(new URL('.',import.meta.url))
-const data=join(app.getPath('userData'),'portable')
 const index=pathToFileURL(join(base,'web','index.html')).href
-let panel
-function store({mode,vault,op,text,base:expected}){
-  if(!['novel','fanfic','roleplay','creative'].includes(mode)||vault!==undefined&&!/^[a-f0-9-]{36}$/.test(vault))throw Error()
-  const dir=join(data,'shelves',vault||'guest',mode), file=join(dir,'shelf.json')
+
+function store(dir,{op,text,base:expected}){
+  const file=join(dir,'friends.json')
   const raw=existsSync(file)?readFileSync(file,'utf8'):null
   if(op==='load')return raw
   const next=JSON.parse(text)
-  if((raw===null?0:JSON.parse(raw).generation)!==expected||next.generation!==expected+1||next.mode!==mode||Buffer.byteLength(text)>8388608)throw Error()
+  if(!Number.isSafeInteger(expected)||(raw===null?0:JSON.parse(raw).generation)!==expected||next.generation!==expected+1||next.mode!=='roleplay'||Buffer.byteLength(text)>8388608)throw Error()
   mkdirSync(dir,{recursive:true})
   const temp=file+'.'+randomUUID()
   writeFileSync(temp,text,{flag:'wx',flush:true})
   renameSync(temp,file)
   return 'ok'
 }
-export async function open(){
-  if(panel&&!panel.isDestroyed()){panel.show();panel.focus();return}
-  const win=new BrowserWindow({width:980,height:800,minWidth:355,minHeight:520,show:false,
-    title:'观月 · 好友聊天与随身书架',
-    webPreferences:{partition:'portable-isolated',preload:join(base,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false}})
-  panel=win
-  let generating
-  win.on('page-title-updated',event=>event.preventDefault())
-  win.once('closed',()=>{
+
+export async function open(parent,dir,access,active){
+  if(!active())throw Error('请先进入角色对话')
+  const view=new WebContentsView({webPreferences:{partition:'friends-'+randomUUID(),preload:join(base,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false}})
+  const wc=view.webContents
+  let generating,done,finished=false
+  const end=new Promise(resolve=>{done=resolve})
+  const layout=()=>{
+    if(parent.isDestroyed())return
+    const {width,height}=parent.getContentBounds()
+    const top=process.platform==='win32'?36:0
+    view.setBounds({x:0,y:top,width,height:Math.max(1,height-top)})
+  }
+  const finish=(target='home')=>{
+    if(finished)return
+    finished=true
     generating?.controller.abort()
     ipcMain.removeHandler('magua:preview')
-    panel=undefined
-  })
-  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-  win.webContents.on('will-navigate',e=>e.preventDefault())
-  win.webContents.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false))
-  win.once('ready-to-show',()=>{if(process.env.MAGUA_PANEL_HEADLESS!=='1')win.show()})
+    parent.off('resize',layout)
+    parent.off('closed',close)
+    if(!parent.isDestroyed()){
+      parent.webContents.off('did-start-navigation',navigate)
+      parent.contentView.removeChildView(view)
+    }
+    if(!wc.isDestroyed())wc.close()
+    done(target)
+  }
+  const close=()=>finish()
+  const navigate=(_e,_url,inPlace,main)=>{if(main&&!inPlace)close()}
+  parent.once('closed',close)
+  parent.webContents.on('did-start-navigation',navigate)
+  parent.on('resize',layout)
+  wc.once('destroyed',close)
+  wc.on('render-process-gone',close)
+  wc.setWindowOpenHandler(()=>({action:'deny'}))
+  wc.on('will-navigate',e=>e.preventDefault())
+  wc.session.setPermissionRequestHandler((_w,_p,cb)=>cb(false))
   ipcMain.handle('magua:preview',async(e,m)=>{
-    if(e.sender!==win.webContents||e.senderFrame!==win.webContents.mainFrame||e.senderFrame.url!==index)throw Error()
+    if(finished||!active()||e.sender!==wc||e.senderFrame!==wc.mainFrame||e.senderFrame.url!==index)throw Error()
     switch(m.op){
-      case 'load':case 'save':return store(m)
+      case 'load':case 'save':return store(dir,m)
+      case 'state':return access('state')
+      case 'sync':{
+        if(m.payload?.mode!=='roleplay')throw Error()
+        return access('sync',m.payload)
+      }
+      case 'exit':setImmediate(()=>finish(m.to==='old'?'old':'home'));return 'ok'
       case 'cancelReply':
         if(generating?.id===m.target)generating.controller.abort()
         return 'ok'
@@ -59,10 +83,10 @@ export async function open(){
           body:JSON.stringify({model:'deepseek-flash',stream,messages:[{role:'user',content:m.text}],max_tokens:2048})})
         if(!reply.ok)throw Error()
         if(stream){
-          const text=await readCompletion(reply.body,part=>win.webContents.send('magua:chunk',m.id,part,false))
+          const text=await readCompletion(reply.body,part=>wc.send('magua:chunk',m.id,part,false))
           controller.signal.throwIfAborted()
           // Keep the final acknowledgement in the same ordered queue as its deltas.
-          win.webContents.send('magua:chunk',m.id,text,true)
+          wc.send('magua:chunk',m.id,text,true)
           return
         }
         const choice=(await reply.json()).choices?.[0]
@@ -73,7 +97,7 @@ export async function open(){
         }finally{generating=undefined}
       }
       case 'portrait':{
-        const choice=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'头像',extensions:['png','jpg','jpeg','webp']}]})
+        const choice=await dialog.showOpenDialog(parent,{properties:['openFile'],filters:[{name:'头像',extensions:['png','jpg','jpeg','webp']}]})
         if(choice.canceled)return null
         const file=readFileSync(choice.filePaths[0])
         if(file.length>8388608)throw Error()
@@ -84,14 +108,14 @@ export async function open(){
         return 'data:image/jpeg;base64,'+crop.resize({width:160}).toJPEG(85).toString('base64')
       }
       case 'pick':{
-        const pick=await dialog.showOpenDialog(win,{properties:['openFile'],filters:[{name:'稿件',extensions:['json','md','txt']}]})
+        const pick=await dialog.showOpenDialog(parent,{properties:['openFile'],filters:[{name:'稿件',extensions:['json','md','txt']}]})
         if(pick.canceled)return null
         const file=pick.filePaths[0],raw=readFileSync(file)
         if(raw.length>8388608)throw Error()
         return JSON.stringify({name:file.split(/[\\/]/).pop(),text:new TextDecoder('utf-8',{fatal:true}).decode(raw)})
       }
       case 'export':{
-        const target=await dialog.showSaveDialog(win,{defaultPath:typeof m.name==='string'&&/^Magua-[a-z]+-\d+\.json$/.test(m.name)?m.name:'Magua-test.'+(m.name.endsWith('.json')?'json':'md')})
+        const target=await dialog.showSaveDialog(parent,{defaultPath:typeof m.name==='string'&&/^Magua-[a-z]+-\d+\.json$/.test(m.name)?m.name:'Magua-test.'+(m.name.endsWith('.json')?'json':'md')})
         if(target.canceled)return null
         writeFileSync(target.filePath,m.text,{flag:'wx'})
         return 'ok'
@@ -99,32 +123,33 @@ export async function open(){
       default:throw Error()
     }
   })
-  await win.loadURL(index)
-  if(process.env.GITHUB_ACTIONS==='true'&&process.env.MAGUA_PANEL_SMOKE==='1'){
-    if(existsSync(join(data,'shelves')))throw Error('Use an empty smoke profile')
-    const ok=await win.webContents.executeJavaScript(`(async()=>{
-      const ready=async test=>{for(let i=0;i<100;i++){if(test())return true;await new Promise(r=>setTimeout(r,100))}throw Error('Missing pane')}
-      const tile='[data-do="enter"][data-index="2"]'
-      await ready(()=>document.querySelector(tile))
-      document.querySelector(tile).click()
-      await ready(()=>[...document.body.children].some(el=>el.shadowRoot?.querySelector('[data-act="add"]')))
-      const chat=[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]')).shadowRoot
-      const click=name=>chat.querySelector('[data-act="'+name+'"]').click()
-      click('add')
-      await ready(()=>chat.querySelector('#book'))
-      chat.querySelector('#book').value='0'
-      chat.querySelector('#book').dispatchEvent(new Event('change'))
-      chat.querySelector('#name').value='裴舟'
-      click('confirmAdd')
-      await ready(()=>chat.querySelector('#draft'))
-      return true
-    })()`)
-    for(let i=0;i<80;i++){
-      const raw=store({mode:'roleplay',op:'load'})
-      if(raw&&Object.values(JSON.parse(raw).friends.people).some(p=>p.name==='裴舟'))break
-      if(i===79)throw Error('Profile was not saved')
-      await new Promise(r=>setTimeout(r,100))
+  try{
+    parent.contentView.addChildView(view)
+    layout()
+    await wc.loadURL(index)
+    wc.focus()
+    if(process.env.GITHUB_ACTIONS==='true'&&process.env.MAGUA_PANEL_SMOKE==='1'){
+      await wc.executeJavaScript(`(async()=>{
+        const ready=async fn=>{for(let i=0;i<120;i++){const v=fn();if(v)return v;await new Promise(resolve=>setTimeout(resolve,100))}throw Error('Missing controls')}
+        const chat=await ready(()=>[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="add"]'))?.shadowRoot)
+        const click=name=>chat.querySelector('[data-act="'+name+'"]').click()
+        click('add')
+        await ready(()=>chat.querySelector('#book'))
+        chat.querySelector('#book').value='0'
+        chat.querySelector('#book').dispatchEvent(new Event('change'))
+        chat.querySelector('#name').value='裴舟'
+        click('confirmAdd')
+        await ready(()=>chat.querySelector('#draft'))
+      })()`)
+      for(let i=0;i<80;i++){
+        const raw=store(dir,{op:'load'})
+        if(raw&&Object.values(JSON.parse(raw).friends.people).some(p=>p.name==='裴舟'))break
+        if(i===79)throw Error('Contact not saved')
+        await new Promise(r=>setTimeout(r,100))
+      }
+      console.log('MAGUA_PANEL_OK')
+      finish()
     }
-    if(ok)console.log('MAGUA_PANEL_OK')
-  }
+    return await end
+  }finally{finish()}
 }

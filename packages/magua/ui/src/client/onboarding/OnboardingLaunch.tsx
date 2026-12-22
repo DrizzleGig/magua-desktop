@@ -120,7 +120,6 @@ export function OnboardingLaunch(props: OnboardingLaunchProps): ReactElement {
               disabled={pending}
               onClick={() => { onSelect(item.mode) }}
             >
-              <span className={css.cover} aria-hidden="true" />
               {item.mode === lastUsed && <span className={css.lastUsed}>{t('onboarding.launch.lastUsed')}</span>}
               <span className={css.cardBody}>
                 <span className={css.cardHeading}>

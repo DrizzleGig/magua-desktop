@@ -2,17 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-src 'none'">
-  <title>Magua</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+  <title>麻瓜 · 角色对话</title>
   <link rel="stylesheet" href="app.css">
   <script defer src="book.js"></script>
   <script defer src="friends.js"></script>
   <script defer src="app.js"></script>
 </head>
-<body>
-  <main id="screen"></main>
-  <aside id="error" role="alert" hidden></aside>
-  <dialog id="sheet"></dialog>
-</body>
+<body><main id="status"><span>正在打开聊天…</span><button id="return">回到首页</button></main></body>
 </html>
