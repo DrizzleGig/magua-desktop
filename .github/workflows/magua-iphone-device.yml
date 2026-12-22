@@ -35,6 +35,8 @@ jobs:
             CONFIGURATION_BUILD_DIR="$RUNNER_TEMP/device" CODE_SIGNING_ALLOWED=NO build
           test -f "$RUNNER_TEMP/device/Magua.app/web/index.html"
           test ! -e "$RUNNER_TEMP/device/Magua.app/smoke.js"
-          lipo -verify_arch arm64 "$RUNNER_TEMP/device/Magua.app/Magua"
+          archs=$(lipo -archs "$RUNNER_TEMP/device/Magua.app/Magua")
+          echo "Device architectures: $archs"
+          test "$archs" = arm64
       - name: Save a chapter and a chat, relaunch and verify
         run: bash "$RUNNER_TEMP/phone/verify-simulator.sh"
