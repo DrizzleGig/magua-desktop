@@ -11,7 +11,7 @@ concurrency:
 jobs:
   dmg:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.ref == 'refs/heads/test/mac-2-acceptance'
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 55
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
