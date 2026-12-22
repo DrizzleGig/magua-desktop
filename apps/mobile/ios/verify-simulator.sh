@@ -41,7 +41,10 @@ for expected in saved reopened; do
     sleep 1
   done
   xcrun simctl io "$device" screenshot "$work/$expected.png"
-  test "$(cat "$home/tmp/result.txt")" = "$expected"
+  if ! grep -qx "$expected" "$home/tmp/result.txt"; then
+    grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true
+    exit 1
+  fi
   xcrun simctl terminate "$device" "$bundle"
   echo "Magua: $expected"
 done

@@ -1,7 +1,7 @@
-name: Magua iPhone build and local data checks
+name: Magua iPhone alpha.4 guest and account isolation
 on:
   push:
-    branches: [test/iphone-device-20261222]
+    branches: [test/iphone-account-alpha4]
     paths:
       - apps/mobile/ios/**
       - apps/mobile/apple-web/**
@@ -10,10 +10,10 @@ permissions:
   contents: read
 jobs:
   iphone:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/iphone-account-alpha4'
     # The simulator uses the host CPU. The device build must still contain arm64.
     runs-on: macos-26-intel
-    timeout-minutes: 18
+    timeout-minutes: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -38,5 +38,5 @@ jobs:
           archs=$(lipo -archs "$RUNNER_TEMP/device/Magua.app/Magua")
           echo "Device architectures: $archs"
           test "$archs" = arm64
-      - name: Save a chapter and a chat, relaunch and verify
+      - name: Verify separate storage for two accounts and a guest across relaunch
         run: bash "$RUNNER_TEMP/phone/verify-simulator.sh"

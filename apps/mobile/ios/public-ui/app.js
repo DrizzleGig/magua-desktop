@@ -1,3 +1,4 @@
+window.maguaPlatform='2.0 · 公开测试';
 window.maguaPublicTest=true;
 ;(function () {
 'use strict'
@@ -191,14 +192,38 @@ if(accountAPI){
 }
 async function account(action){
   if(mode)return
-  if(action==='devices'){
+  if(action==='revoke'&&identity){
+    return sheet('让其他设备重新登录','<p>其他设备登录后才能继续同步。这不会清除其本机书稿或离线解锁记录。当前设备继续使用。</p>'+button('cloud:confirmRevoke','退出其他设备的在线会话','primary wide'))
+  }
+  if(action==='confirmRevoke'&&identity){
+    const from=pageNo
+    await identity.revokeOthers()
+    if(pageNo===from)sheet('其他在线会话已退出','<p>这台设备可以继续写作和聊天。</p>')
+    return
+  }
+  if(action==='devices'||action==='localUnlock'){
     if(identity)return sheet('我的账号 · '+identity.id,'<p>长篇整书、已发聊天、备注、私聊记忆、个人昵称与头像自动同步。原著、未发草稿、模型密钥都留在本机。</p>'+
-      '<small>退出后只显示本机游客书架，登录同一账号后可继续。</small>'+button('cloud:logout','退出账号','wide'))
-    return sheet('登录后接着写，接着聊','<label>账号<input id="loginName" autocomplete="username" autocapitalize="none" maxlength="32" placeholder="4 至 32 位英文、数字或下划线"></label>'+
+      '<small>退出后只显示本机游客书架，登录同一账号后可继续。其他设备的离线缓存不受退出操作影响。</small>'+button('cloud:revoke','管理其他设备','flat')+button('cloud:logout','退出账号','wide'))
+    let signup=false
+    if(action==='devices'){
+      sheet('登录与同步','<p role="status">正在检查麻瓜账号服务…</p>')
+      const from=pageNo
+      try{
+        if(navigator.onLine===false)throw Error()
+        signup=(await window.MaguaAvailability()).signup
+      }catch{
+        if(from!==pageNo)return
+        return sheet('账号服务暂不可用','<p>服务尚未开放或网络不可用。无需登录，仍可在本机写作和聊天。已开启离线解锁的账号可以使用本机缓存。</p>'+
+          button('cloud:devices','重新检查','primary')+button('cloud:localUnlock','离线解锁','flat')+button('close','继续用本机书架','flat'))
+      }
+      if(from!==pageNo)return
+    }
+    const offlineOnly=action==='localUnlock'
+    return sheet(offlineOnly?'离线解锁':'登录麻瓜','<label>账号<input id="loginName" autocomplete="username" autocapitalize="none" maxlength="32" placeholder="4 至 32 位英文、数字或下划线"></label>'+
       '<label>密码<input id="loginPassword" type="password" autocomplete="current-password" maxlength="128" placeholder="至少 12 位"></label>'+
-      '<small>测试账号仅用虚构内容和独立密码。登录后使用单独书架，整书正文、章节笔记、聊天记录、个人资料及好友记忆会自动同步。不会上传游客书架、原著、未发草稿、模型密钥。退出后本机仍有缓存。请记好密码，暂不能找回。</small>'+
-      '<label class="row"><input type="checkbox" id="rememberOffline">在本人设备开启离线解锁（七天内需重新输入密码）</label>'+
-      button('cloud:login','登录','primary')+button('cloud:register','注册并开启同步','flat')+button('cloud:offline','断网时解锁本机资料','flat'))
+      (offlineOnly?'<small>只有曾在此设备开启离线解锁的账号才可使用。解锁时密码留在本机。联网后会尝试同步，在线会话过期需重新登录。</small>':'<small>请用虚构内容和独立密码。账号书架会自动同步长篇正文、章节笔记、聊天、个人资料与好友记忆。游客书架、原著、未发草稿和密钥留在本机。退出后仍有缓存。密码暂不能找回。</small>')+
+      (offlineOnly?'':('<label class="row"><input type="checkbox" id="rememberOffline"><span class="fill">允许在此设备离线解锁，七天内有效。每次解锁需输入密码。</span></label>'+
+      button('cloud:login','登录','primary')+(signup?button('cloud:register','注册并开启同步','flat'):'<small>注册暂未开放，已有账号可以登录。</small>')))+button('cloud:offline',offlineOnly?'解锁本机资料':'断网时解锁本机资料',offlineOnly?'primary':'flat'))
   }
   if(action==='logout'&&identity){
     clearTimeout(scheduled)
@@ -212,7 +237,7 @@ async function account(action){
   }
   if(identity||!['login','register','offline'].includes(action))return
   const view=pageNo
-  const owner=await accountAPI($('#loginName').value,$('#loginPassword').value,action==='register',{offline:action==='offline',remember:$('#rememberOffline').checked})
+  const owner=await accountAPI($('#loginName').value,$('#loginPassword').value,action==='register',{offline:action==='offline',remember:!!$('#rememberOffline')?.checked})
   if(view!==pageNo){void owner.logout().catch(()=>{});return}
   identity=owner
   for(const k of scopes)notices[k]='正在同步'
@@ -222,7 +247,7 @@ async function account(action){
   await cycle()
 }
 function accountLabel(){
-  if(accountAPI)return identity?'我的账号 · '+identity.id:'登录或注册'
+  if(accountAPI)return identity?'我的账号 · '+identity.id:'登录与同步'
   if(window.maguaPublicTest)return '公开测试说明'
   return identity?'我的设备 · '+identity.id.slice(0,6):'我的内容与设备'
 }
@@ -289,7 +314,7 @@ async function heartbeat(auth){
   }catch{/* The next foreground action reports connectivity. */}
   if(auth===identity)beat=setTimeout(()=>heartbeat(auth),15000)
 }
-window.addEventListener('online',()=>{if(identity)void heartbeat(identity)})
+window.addEventListener('online',()=>{if(identity&&!accountAPI)void heartbeat(identity)})
 const phaseName={waiting:'等电脑同意',running:'电脑试填中',stopped:'已停止',failed:'未完成，请检查电脑',verified:'已试填并逐字核对',expired:'任务已过期'}
 const short=id=>esc(id.slice(0,6))
 async function devices(){
@@ -709,7 +734,7 @@ function home(){
   clearTimeout(uploadTimer)
   mode=db=project=current=undefined
   key=''
-  screenRoot.innerHTML='<div class="brand"><img alt="" src="magua.png">Magua<small>'+(window.maguaPlatform||'2.0 · 联动测试')+'</small></div><section class="home"><h1>今天，想从哪里开始？</h1><p class="muted">'+(window.maguaBrowser&&!accountAPI?'作品留在本机。可手写，也可自备密钥请角色回复。':'选一个创作空间，接着上次写。')+'</p><div class="tiles">'+modes.map((m,i)=>
+  screenRoot.innerHTML='<div class="brand"><img alt="" src="magua.png">麻瓜<small>'+(window.maguaPlatform||'2.0 · 联动测试')+'</small></div><section class="home"><h1>今天，想从哪里开始？</h1><p class="muted">'+(window.maguaBrowser&&!accountAPI?'作品留在本机。可手写，也可自备密钥请角色回复。':'选一个创作空间，接着上次写。')+'</p><div class="tiles">'+modes.map((m,i)=>
     button('enter','<i class="art '+m+'"></i><span>'+icon(m)+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')+'</div>'+(companion?'<div class="row account">'+button('cloud:devices',accountLabel())+(identity&&windows&&window.MaguaNative.embedded?button('cloud:receive','查看桌面副本','flat'):'')+'<small id="accountStatus" role="status">'+(identity?(accountAPI?scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / '):'账号 '+short(identity.uid)+' · 手动同步'):'本机书架')+'</small></div>':'<small>四个空间独立保存 · 资料仅在本机</small>')+'</section>'
   if(window.maguaBrowser){
     const links=document.createElement('p')

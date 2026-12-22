@@ -76,5 +76,3 @@ summary{cursor:pointer}
 }
 
 #rememberOffline{appearance:auto;width:20px;height:20px;flex:none;accent-color:var(--accent)}
-
-.web-links{display:flex;gap:24px;justify-content:center;margin:12px 0}.web-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:14px;text-underline-offset:4px}.web-links a:focus-visible{outline:2px solid currentColor}

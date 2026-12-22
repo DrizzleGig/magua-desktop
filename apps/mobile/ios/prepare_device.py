@@ -67,6 +67,8 @@ def prepare(out, ui):
     """Use only public UI resources and the iOS bridge, even with a newer public frontend."""
     if 'window.maguaPublicTest=true' not in (ui/"app.js").read_text(encoding="utf-8")[:80]:
         raise ValueError("Expected the public client")
+    if "window.MaguaAvailability" not in (ui/"friends.js").read_text(encoding="utf-8"):
+        raise ValueError("This build requires the alpha.4 account-capable UI")
     out.mkdir(parents=True, exist_ok=False)
     (out/"web").mkdir()
     for name in COMMON:
@@ -81,7 +83,7 @@ def prepare(out, ui):
     for key in ("CFBundleIconFiles", "UIDeviceFamily", "MinimumOSVersion"):
         info.pop(key, None)
     info.update(CFBundleIdentifier="$(PRODUCT_BUNDLE_IDENTIFIER)", CFBundleExecutable="$(EXECUTABLE_NAME)",
-                CFBundleVersion="20003", CFBundleInfoDictionaryVersion="6.0")
+                CFBundleVersion="20004", CFBundleInfoDictionaryVersion="6.0")
     (out/"Info.plist").write_bytes(plistlib.dumps(info))
     catalog = out/"Assets.xcassets"
     icons = catalog/"AppIcon.appiconset"

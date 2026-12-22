@@ -1,12 +1,14 @@
-# Magua iPhone 本机开发版
+# 麻瓜 Magua iPhone 2.0.0-alpha.4 开发版
 
 [English](README.md) | 中文
 
 这是给作者自测的 Swift 与 WKWebView 工程。程序从安装包读取页面，四个工作区分别保存到 App 沙盒。需要 Mac、Xcode、iOS 16 及以上的 iPhone 或相应模拟器。工程不含证书、账号、真实书稿或服务密钥。测试版仅用虚构内容。
 
+构建号 20004。游客沿用原书架，登录后的账号按账号标识和工作区分开存放。首页的「登录与同步」会检查服务可用性，公网尚未开放。未开通时可使用本机书架。请勿使用真实账号、密钥或稿件。
+
 ## 从源码准备工程
 
-已经拿到 Magua.xcodeproj 的人可以直接看下一节。源码仓库在 apps/mobile/ios 目录下用 Python 3 运行 `python3 prepare_device.py /path/to/new/Magua-iPhone`。目录须为新路径。在 Novel-gate 根目录可使用 `python mgapple2/apps/mobile/ios/prepare_device.py 新目录 --public-ui product/apps/official/try` 同步公开版界面。只复制清单列出的静态资源，沿用苹果本地页面入口、存储桥和网络限制。
+已有 Magua.xcodeproj 时直接使用。需导出时，在 apps/mobile/ios 目录运行 `python3 prepare_device.py /path/to/new/Magua-iPhone`。使用空的新路径和本分支随附的界面资源。
 
 ## 在自己的手机上运行
 

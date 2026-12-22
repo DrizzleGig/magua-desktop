@@ -33,7 +33,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
     override func viewDidLoad() {
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
-        config.websiteDataStore = .nonPersistent()
+        config.websiteDataStore = .default()
         let relay = MessageRelay()
         relay.owner = self
         config.userContentController.add(relay,name:"magua")
@@ -83,10 +83,12 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         case "model","modelStream":
             ask(id,text,stream:op=="modelStream",key:obj["key"] as? String ?? "")
         default:
+            let vault = obj["vault"] as? String
+            guard obj["vault"] == nil || vault != nil else { result(id,false,"账号格式无效"); return }
             let base = obj["base"] as? Int ?? -1
             Storage.queue.async {
                 do {
-                    let response = try Storage.execute(op,mode:mode,text:text,base:base)
+                    let response = try Storage.execute(op,mode:mode,vault:vault,text:text,base:base)
                     DispatchQueue.main.async { self.result(id,true,response) }
                 } catch {
                     DispatchQueue.main.async { self.result(id,false,"本机读写失败") }
@@ -195,16 +197,22 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
 private enum Storage {
     static let queue = DispatchQueue(label: "com.maguanovel.preview.files")
     enum Problem: Error { case invalid }
-    static func location(_ mode: String) throws -> URL {
+    static func location(_ mode: String, vault: String?) throws -> URL {
         guard ["novel","fanfic","roleplay","creative"].contains(mode) else { throw Problem.invalid }
         let fm = FileManager.default
-        let directory = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
-                                   appropriateFor: nil, create: true).appendingPathComponent(Bundle.main.bundleIdentifier!,isDirectory:true).appendingPathComponent(mode,isDirectory: true)
+        var root = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                              appropriateFor: nil, create: true).appendingPathComponent(Bundle.main.bundleIdentifier!,isDirectory:true)
+        // Preserve the original guest path. An invalid account must never fall back to it.
+        if let key = vault {
+            guard let id = UUID(uuidString:key), id.uuidString.lowercased() == key else { throw Problem.invalid }
+            root = root.appendingPathComponent("accounts",isDirectory:true).appendingPathComponent(key,isDirectory:true)
+        }
+        let directory = root.appendingPathComponent(mode,isDirectory:true)
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("shelf.json")
     }
-    static func execute(_ op: String, mode: String, text: String, base: Int) throws -> String? {
-        let file = try location(mode)
+    static func execute(_ op: String, mode: String, vault: String?, text: String, base: Int) throws -> String? {
+        let file = try location(mode,vault:vault)
         let old = FileManager.default.fileExists(atPath:file.path) ? try Data(contentsOf:file) : nil
         if op == "load" {
             guard let old = old else { return nil }

@@ -1,4 +1,30 @@
 // Friend and manuscript cold-start test, only bundled in the verification app.
+// Use the real Swift disk bridge with synthetic namespaces. No live account or provider.
+if(typeof window.MaguaAvailability!=='function'||typeof crypto.subtle?.deriveKey!=='function')return 'client-missing'
+const previous=window.maguaResult
+let n=900000
+async function store(op,vault,text){
+ const id=++n
+ return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{window.maguaResult=previous;reject(Error('storage timeout'))},5000)
+   window.maguaResult=(key,ok,value)=>{
+     if(key!==id)return previous(key,ok,value)
+     clearTimeout(timer)
+     window.maguaResult=previous
+     resolve({ok,value})
+   }
+   window.webkit.messageHandlers.magua.postMessage(JSON.stringify({id,op,vault,mode:'novel',text,base:0}))
+ })
+}
+const A='875b0ab9-b07b-4653-b102-1143844690b1',B='a37ad01c-d640-409c-b2bd-522f59d6a313'
+const record=JSON.stringify({format:1,generation:1,mode:'novel',records:[]})
+if((await store('load','../guest')).ok||(await store('load',null)).ok)return 'invalid-account-accepted'
+const other=await store('load',B)
+if(!other.ok||other.value!==null)return 'second-account-not-empty'
+const first=await store('load',A)
+if(!first.ok)return 'account-inaccessible'
+if(first.value===null&&!(await store('save',A,record)).ok)return 'account-write-failed'
+if((await store('load',A)).value!==record||(await store('load',B)).value!==null)return 'account-isolation-failed'
 const sleep=()=>new Promise(resolve=>setTimeout(resolve,60))
 async function until(fn){
  for(let i=0;i<120;i++){
@@ -34,6 +60,7 @@ if(!existing){
 await tap('home')
 await click(d('enter'))
 await until(()=>q(d('new')))
+if(existing!==(first.value!==null))return 'incomplete-relaunch'
 if(existing){
  await click(d('open'))
  return (await until(()=>q('#page'))).value===text?'reopened':'mismatch'

@@ -4,9 +4,11 @@ English | [中文](README.zh.md)
 
 This Swift and WKWebView app is for personal testing. It loads bundled pages and keeps four separate workspaces in the app sandbox. Use a Mac with Xcode and either an iPhone running iOS 16 or later or a compatible simulator. The project contains no credentials, certificates or personal writing. Use fictional content.
 
+Build 20004 retains the guest shelf and separates account content by account and workspace. The account button checks service availability. Public sign-in is pending. Use the local shelf with sample data.
+
 ## Prepare the project from source
 
-If you have Magua.xcodeproj, skip to the next section. From apps/mobile/ios, run `python3 prepare_device.py /path/to/new/Magua-iPhone` with Python 3. Choose a new directory. From the Novel-gate root, `python mgapple2/apps/mobile/ios/prepare_device.py 新目录 --public-ui product/apps/official/try` selects the public interface. The script copies only the listed resources and retains the Apple entry point, storage bridge and network restrictions.
+When Magua.xcodeproj is already present, use it directly. To export, run `python3 prepare_device.py /path/to/new/Magua-iPhone` from apps/mobile/ios with a fresh output path and the bundled interface.
 
 ## Run on your iPhone
 

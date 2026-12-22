@@ -3,11 +3,11 @@
 <plist version="1.0"><dict>
   <key>CFBundleIdentifier</key><string>com.maguanovel.mobile.preview2</string>
   <key>CFBundleName</key><string>Magua</string>
-  <key>CFBundleDisplayName</key><string>Magua 2 测试版</string>
+  <key>CFBundleDisplayName</key><string>麻瓜</string>
   <key>CFBundleExecutable</key><string>Magua</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>2.0.0</string>
-  <key>CFBundleVersion</key><string>20002</string>
+  <key>CFBundleVersion</key><string>20004</string>
   <key>MinimumOSVersion</key><string>16.0</string>
   <key>UIDeviceFamily</key><array><integer>1</integer></array>
   <key>LSRequiresIPhoneOS</key><true/>
