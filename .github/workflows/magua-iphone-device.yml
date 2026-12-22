@@ -1,7 +1,7 @@
-name: Magua iPhone alpha.4 guest and account isolation
+name: Magua iPhone alpha.5 guest and account isolation
 on:
   push:
-    branches: [test/iphone-account-alpha4]
+    branches: [test/iphone-account-alpha5]
     paths:
       - apps/mobile/ios/**
       - apps/mobile/apple-web/**
@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   iphone:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/iphone-account-alpha4'
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/iphone-account-alpha5'
     # The simulator uses the host CPU. The device build must still contain arm64.
     runs-on: macos-26-intel
     timeout-minutes: 24

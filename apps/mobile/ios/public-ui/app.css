@@ -28,9 +28,8 @@ small{display:block}
 .home{text-align:center}
 .tiles{margin:30px auto 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;text-align:left}
 .tile,.listing{background:var(--paper);border:1px solid var(--line);box-shadow:0 8px 20px #47307c09;color:var(--ink);text-align:left;overflow:hidden;border-radius:18px}
-.tile{padding:0 0 16px;display:block}
-.art{display:block;background:url(launcher-atlas.png) 0 0/200% 200% no-repeat;aspect-ratio:1.39;margin-bottom:13px}
-.fanfic{background-position:100% 0}.roleplay{background-position:0 100%}.creative{background-position:100% 100%}
+.tile{padding:21px 0;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:5px}
+.tile span svg:last-child{margin-left:auto;flex:none;width:15px;height:15px}
 .tile span{display:flex;align-items:center;gap:7px;margin:0 12px 4px;font-size:17px}
 .tile small{margin-inline:12px;font-size:13px}
 .listing{width:100%;margin-top:12px;padding:15px 16px;justify-content:space-between;font-size:17px}
@@ -68,8 +67,8 @@ summary{cursor:pointer}
 @media(max-width:300px),(max-height:560px) and (orientation:portrait){
   .brand{padding:7px 0;font-size:18px}.brand img{width:30px;height:30px}
   .home h1{font-size:19px;margin-bottom:3px}.home>p,.home>small{font-size:12px;margin-bottom:4px}
-  .tiles{max-width:236px;gap:8px;margin:8px auto}.tile{padding-bottom:6px;border-radius:12px}
-  .tile .art{margin-bottom:5px}.tile span{font-size:14px;margin:0 8px 1px;gap:4px}
+  .tiles{max-width:236px;gap:8px;margin:8px auto}.tile{padding:10px 0;border-radius:12px}
+  .tile span{font-size:14px;margin:0 8px 1px;gap:4px}
   .tile span svg{width:16px;height:16px}.tile small{font-size:11px;margin-inline:8px}
   nav{padding-block:4px;margin-bottom:10px}.stack{gap:9px}
   textarea.page{min-height:144px;height:40vh}.hero{width:86px}
