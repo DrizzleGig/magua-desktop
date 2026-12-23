@@ -200,3 +200,15 @@ button:disabled{opacity:.6}
 #overlay .paceIntro small{line-height:1.55}
 #overlay .paceIntro b{overflow-wrap:anywhere}
 #overlay [data-act=enableNatural]{position:sticky;bottom:0;z-index:1;box-shadow:0 10px 0 var(--paper)}
+
+:host(.handsetChat) #room .top{gap:3px;padding-inline:6px}
+:host(.handsetChat) #room .top [data-act=pace]{padding:4px 8px;font-size:12px;min-height:40px;white-space:nowrap}
+:host(.handsetChat) #room .composer{display:grid;grid-template-columns:40px minmax(0,1fr) 40px auto;align-items:end;gap:4px;padding:9px 8px max(9px,env(safe-area-inset-bottom));background:var(--paper,#fff)}
+:host(.handsetChat) .composer .row{display:contents}
+:host(.handsetChat) .composer .row .fill{display:none}
+:host(.handsetChat) #room .composer textarea{grid-column:2;grid-row:1;padding:9px 11px;min-height:44px;height:44px;max-height:112px;min-width:0}
+:host(.handsetChat) #room .composer button{grid-row:1;min-width:40px;min-height:44px;padding:0}
+:host(.handsetChat) #room .composer [data-act=stickers]{grid-column:1}
+:host(.handsetChat) #room .composer [data-act=send]{grid-column:4;padding:0 13px}
+:host(.handsetChat) #overlay .vaultToggle{display:flex;align-items:center;gap:9px;min-height:42px;font-size:14px}
+:host(.handsetChat) #overlay .vaultToggle input{width:20px;height:20px;min-height:20px;flex:none;accent-color:var(--rose)}

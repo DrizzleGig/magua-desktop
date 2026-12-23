@@ -1,6 +1,7 @@
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
+import Security
 import UserNotifications
 import EventKit
 import EventKitUI
@@ -48,7 +49,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         config.userContentController.add(relay,name:"magua")
         let saved=UserDefaults.standard.string(forKey:"writingStyle") ?? ""
         let style=Self.validStyle(saved) ? saved : "medium:normal"
-        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaWritingStyle='\(style)'",
+        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaWritingStyle='\(style)'",
                                injectionTime:.atDocumentStart,forMainFrameOnly:true)
         config.userContentController.addUserScript(start)
         web = WKWebView(frame:.zero,configuration:config)
@@ -91,7 +92,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         switch op {
         #if MAGUA_SMOKE
         case "capture":
-            guard ["home","settings","style","chat","pace","tools","writing","relaunch"].contains(text) else {
+            guard ["home","settings","style","chat","pace","agent","tools","writing","relaunch"].contains(text) else {
                 result(id,false,"invalid-stage");return
             }
             let config=WKSnapshotConfiguration()
@@ -104,6 +105,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                 } catch {self.result(id,false,"capture-failed")}
             }
         #endif
+        case "modelStatus", "rememberModel", "forgetModel":
+            guard view.window?.windowScene?.activationState == .foregroundActive else{result(id,false,"请回到应用再试");return}
+            do {result(id,true,try ModelVault.access(op,obj))}
+            catch {result(id,false,"系统钥匙串不可用，请解锁或重新配置密钥")}
         case "writingStyle":
             guard let style=obj["style"] as? String,Self.validStyle(style) else{result(id,false,"请核对排版");return}
             UserDefaults.standard.set(style,forKey:"writingStyle")
@@ -118,8 +123,13 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             if obj["natural"] as? Bool == true && view.window?.windowScene?.activationState != .foregroundActive {
                 result(id,false,"接话已暂停");return
             }
+            var bearer=obj["key"] as? String ?? ""
+            if bearer=="@magua:on-device" {
+                do {bearer=try ModelVault.access("resolve",obj)}
+                catch {result(id,false,"请重新配置密钥");return}
+            }
             #if MAGUA_SMOKE
-            guard op=="modelStream", obj["key"] as? String=="fixture-only",
+            guard op=="modelStream", bearer=="fixture-only",
                   text.contains("我有两张船票"),text.contains("明天去渡口") else {
                 result(id,false,"unexpected-fixture");return
             }
@@ -127,7 +137,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             web.callAsyncJavaScript("window.maguaChunk(id,text);window.maguaResult(id,true,text)",
                                   arguments:["id":id,"text":line],in:nil,in:.page,completionHandler:nil)
             #else
-            ask(id,text,stream:op=="modelStream",key:obj["key"] as? String ?? "")
+            ask(id,text,stream:op=="modelStream",key:bearer)
             #endif
         default:
             guard let mode=obj["mode"] as? String else {result(id,false,"请选择空间");return}
@@ -233,6 +243,15 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             eventID=id
             eventStore=store
             present(editor,animated:true)
+        case "map":
+            guard let place=value("query",80) else {result(id,false,"请先填写地点");return}
+            var link=URLComponents(string:"https://maps.apple.com/")
+            let field=request["route"] as? Bool == true ? "daddr":"q"
+            link?.queryItems=[URLQueryItem(name:field,value:place)]
+            guard let url=link?.url else{result(id,false,"地点有误");return}
+            UIApplication.shared.open(url,options:[.universalLinksOnly:true]){ok in
+                self.result(id,ok,ok ? "opened":"未能打开苹果地图")
+            }
         case "open","search":
             guard value("app",40)=="地图" else {result(id,false,"此版本只支持苹果地图");return}
             var parts=URLComponents(string:"https://maps.apple.com/")
@@ -353,11 +372,65 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
     }
     #endif
 }
+private enum ModelVault {
+    enum Issue: Error { case invalid }
+    private static func query(_ input:[String:Any]) throws -> [String:Any] {
+        var owner="guest"
+        if let raw=input["vault"] {
+            guard let uid=raw as? String,UUID(uuidString:uid)?.uuidString.lowercased()==uid else{throw Issue.invalid}
+            owner=uid
+        }
+        return [kSecClass as String:kSecClassGenericPassword,
+                kSecAttrAccount as String:owner,
+                kSecAttrService as String:(Bundle.main.bundleIdentifier ?? "magua")+".deepseek.v1"]
+    }
+    static func access(_ op:String, _ input:[String:Any]) throws -> String {
+        let selector=try query(input)
+        if op=="forgetModel" {
+            let status=SecItemDelete(selector as CFDictionary)
+            guard status==errSecSuccess || status==errSecItemNotFound else{throw Issue.invalid}
+            return ""
+        }
+        var read=selector
+        read[kSecReturnData as String]=true
+        read[kSecMatchLimit as String]=kSecMatchLimitOne
+        var item:CFTypeRef?
+        let status=SecItemCopyMatching(read as CFDictionary,&item)
+        var model=[String:String]()
+        if status==errSecSuccess,let bytes=item as? Data {
+            model=try JSONDecoder().decode([String:String].self,from:bytes)
+        }else if status != errSecItemNotFound {throw Issue.invalid}
+        if op=="rememberModel" {
+            guard let supplied=input["key"] as? String,let prefs=input["prefs"] as? String,
+                   prefs.utf8.count<=32000 else{throw Issue.invalid}
+            if supplied != "@magua:on-device" {model["key"]=supplied}
+            guard let key=model["key"],!key.isEmpty,key.count<=256,
+                  key.utf8.allSatisfy({$0 >= 33 && $0 <= 126}) else{throw Issue.invalid}
+            model["prefs"]=prefs
+            let data=try JSONEncoder().encode(model)
+            var update=[String:Any]()
+            update[kSecValueData as String]=data
+            update[kSecAttrAccessible as String]=kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            if status==errSecSuccess {
+                guard SecItemUpdate(selector as CFDictionary,update as CFDictionary)==errSecSuccess else{throw Issue.invalid}
+            }else {
+                let entry=selector.merging(update){_,v in v}
+                guard SecItemAdd(entry as CFDictionary,nil)==errSecSuccess else{throw Issue.invalid}
+            }
+        }
+        if op=="resolve" {
+            guard let key=model["key"] else{throw Issue.invalid}
+            return key
+        }
+        return model["prefs"] ?? ""
+    }
+}
+
 private enum Storage {
     static let queue = DispatchQueue(label: "com.maguanovel.preview.files")
     enum Problem: Error { case invalid }
     static func location(_ mode: String, vault: String?) throws -> URL {
-        guard ["novel","fanfic","roleplay","creative"].contains(mode) else { throw Problem.invalid }
+        guard ["novel","fanfic","roleplay","creative","agent"].contains(mode) else { throw Problem.invalid }
         let fm = FileManager.default
         var root = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                               appropriateFor: nil, create: true).appendingPathComponent(Bundle.main.bundleIdentifier!,isDirectory:true)

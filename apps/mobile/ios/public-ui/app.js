@@ -19,6 +19,7 @@ const paths = {
   profile:'M4 21v-2a5 5 0 0 1 5-5h6a5 5 0 0 1 5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   phone:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2M10 18h4',
   pen:'m4 16 12-12a3 3 0 0 1 4 4L8 20l-5 1 1-5m10-10 4 4',
+  history:'M3 12a9 9 0 1 0 2-6L3 8m0-5v5h5m4-1v6l4 2',arrow:'M12 20V4m-7 7 7-7 7 7',
   plus:'M12 4v16M4 12h16', back:'m15 5-7 7 7 7',next:'m9 5 7 7-7 7',close:'M5 5l14 14M19 5 5 19'
 }
 const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key]+'"/></svg>'
@@ -104,6 +105,7 @@ async function flush(){
   }
 }
 function sheet(title,body){
+  modal.classList.remove('talkPage','bookDiscussion')
   phone?.clear()
   pageNo++;clearTimeout(pulse)
   modal.innerHTML='<div class="row"><h2 class="fill">'+esc(title)+'</h2>'+button('close',icon('close')+'关闭','flat')+'</div><div class="stack">'+body+'<small class="bad" id="sheetError" role="alert" hidden></small></div>'
@@ -117,6 +119,8 @@ function sheet(title,body){
   modal.scrollTop=0
 }
 function closeSheet(){
+  agent?.leaving()
+  modal.classList.remove('talkPage','bookDiscussion')
   phone?.reset()
   pageNo++;clearTimeout(pulse)
   chosen=null
@@ -124,6 +128,7 @@ function closeSheet(){
   modal.close()
   modal.innerHTML=''
   if(fault) error(fault)
+  if(current&&$('#bookQuestion'))$('#bookQuestion').value=current.input
   if(current && $('[data-do="proposal"]'))$('[data-do="proposal"]').textContent=current.proposal?'查看候选':'写候选稿'
 }
 function top(title,back='首页'){
@@ -251,6 +256,7 @@ async function account(action){
     if(scopes.some(k=>notices[k]==='待同步'))await cycle()
     const owner=identity
     identity=null
+    agent?.reset();device?.reset()
     closeSheet();home()
     void owner.logout().catch(()=>error('未能清除本机离线凭据，请在此设备重新登录并退出'))
     return
@@ -259,6 +265,7 @@ async function account(action){
   const view=pageNo
   const owner=await accountAPI($('#loginName').value,$('#loginPassword').value,action==='register',{offline:action==='offline',remember:!!$('#rememberOffline')?.checked})
   if(view!==pageNo){void owner.logout().catch(()=>{});return}
+  agent?.reset();device?.reset()
   identity=owner
   for(const k of scopes)notices[k]='正在同步'
   closeSheet();home()
@@ -754,6 +761,13 @@ const phone=window.MaguaPhone?.({sheet,button,listing,call,esc,flush,close:close
   if(!page||!current||!['novel','fanfic'].includes(mode))return ''
   return page.value.slice(page.selectionStart,page.selectionEnd).trim()
 }})
+const device=phone?window.MaguaDeviceModel(call):null
+const agent=phone?window.MaguaAgent({call,button,icon,esc,sheet,close:closeSheet,phone,device,configure:connection,getKey:()=>key||device.key}):null
+async function loadModel(){
+ if(!device)return
+ try{await device.load()}
+ catch{device.reset();error('无法读取本机模型设置，手动写作仍可用')}
+}
 if(phone)document.documentElement.classList.add('handset')
 
 function phonePreferences(){
@@ -762,17 +776,21 @@ function phonePreferences(){
 function phoneHome(){
   const tiles=modes.map((m,i)=>button('enter',icon(m)+'<span>'+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')
   const status=identity?'已登录':'资料存于本机'
+  screenRoot.className='landing'
   screenRoot.innerHTML='<header class="brand"><img alt="" src="magua.png">麻瓜'+
-    button('phone:settings',icon('settings')+'设置','flat')+'</header>'+
-    '<section class="home"><h1>今天，想从哪里开始？</h1>'+
+    button('agent:history',icon('history')+'记录','flat')+button('phone:settings',icon('settings')+'设置','flat')+'</header>'+
+    '<section class="home"><div class="welcome"><h1>今天，想写点什么？</h1><p>可以直接和我聊，也可以打开一本书。</p></div>'+
     '<div class="shortcuts">'+button('phone:continue',icon('pen')+'接着写','primary')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div>'+
     '<h2>创作空间</h2><div class="tiles">'+tiles+'</div>'+
-    '<div class="utility">'+button('phone:tools',icon('phone')+'<span>手机助手<small>专注计时、日程与应用</small></span>'+icon('next'),'listing')+
-    button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+'</div></section>'
+    '<div class="utility">'+button('phone:tools',icon('phone')+'<span>手机助手<small>计时、日程与应用</small></span>'+icon('next'),'listing')+
+    button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+'</div></section>'+
+    '<footer class="homeTalk">'+agent.bar().replace('id="agentDraft"','id="homePrompt"')+'</footer>'
 }
 async function handsetAction(name){
   if(name==='settings')return phonePreferences()
+  if(name==='agentReturn')return agent.show()
   if(name==='modelSettings'){
+    await loadModel()
     connection()
     return phone.backToSettings()
   }
@@ -812,6 +830,7 @@ function home(){
   friends=undefined
   screenRoot.inert=false
   ++session
+  agent?.reset();device?.reset()
   clearTimeout(uploadTimer)
   mode=db=project=current=undefined
   key=''
@@ -841,12 +860,15 @@ function home(){
   window.scrollTo(0,0)
 }
 async function enter(i){
+  agent?.reset()
+  if(modal.open)closeSheet()
+  await loadModel()
   if(accountAPI&&identity&&activeSync)await activeSync
   mode=modes[i]
   try{db=Book.open(mode,await call('load'))}
   catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,call,service,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',makeId:Book.id,
+    friends=window.MaguaFriends({db,call,service,device,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined
@@ -927,8 +949,8 @@ function room(){
     content=(mode==='fanfic'?'<details class="source"><summary>原作 · 只读</summary>'+esc(project.source)+'</details>':'')+
       '<textarea aria-label="'+(mode==='creative'?'文件内容':'正文')+'" placeholder="从这里开始写…" class="page" id="page">'+esc(u.text)+'</textarea>'+
       '<div class="row metrics"><small id="count"></small><small class="fill" id="status"></small>'+voice+dictate+button('phone:more','更多','flat')+'</div>'+
-      '<div class="row foot">'+button('partner','和麻瓜讨论','primary')+button('proposal',current.proposal?'查看候选':'写候选稿')+
-      (mode==='creative'?button('trial','试跑指令'):button('phone:tools',icon('phone')+'手机助手','flat'))+'</div>'
+      '<div class="row foot">'+button('partner',icon('roleplay')+'对话记录','flat')+button('proposal',current.proposal?'查看候选':'写候选稿','flat')+
+      (mode==='creative'?button('trial','试跑指令'):button('phone:tools',icon('phone')+'手机助手','flat'))+'</div>'+agent.bar(u.input,true)
   }
   screenRoot.innerHTML=top(project.title,'返回')+'<div class="stack">'+tabs+content+cloudRow()+'</div>'
   status()
@@ -945,17 +967,35 @@ function proposal(){
     (p?button('discard','放弃候选','flat'):'')+'</div>')
 }
 function connection(){
+  if(phone){
+    const saved=device.saved
+    return sheet('模型与密钥','<h3>DeepSeek · deepseek-flash</h3><p>发送对话会使用你的模型额度。写作时可先检查发出的资料，手机工具在本机识别。</p>'+
+     '<label>API Key<input id="key" type="password" maxlength="256" autocomplete="off" placeholder="'+(saved?'已保存，留空可沿用':'输入你的模型密钥')+'"></label>'+
+     (device.supported?'<label class="vaultToggle"><input id="autoChat" type="checkbox" '+(device.limit||!saved?'checked':'')+'>角色收到消息后自动接话</label><small>仅存于此设备的当前账号，供普通对话、写作及角色使用。每次进入角色空间每段聊天最多 '+(device.limit||20)+' 次。主动来信另选。</small>'+button('rememberKey','加密保存到本机','primary'):'')+
+     button('setKey','只在本次使用',device.supported?'flat':'primary')+((key||saved)?button('forget','清除本机密钥并关闭接话','flat'):''))
+  }
   sheet('模型与连接','<small>DeepSeek · deepseek-flash</small><p>密钥仅在当前空间本次停留期间使用，回到首页即清除。确认后由本机直连服务商，可能产生费用。手写和试跑指令无需联网。</p>'+
     '<label>API Key<input id="key" type="password" autocomplete="off" placeholder="粘贴 DeepSeek 密钥"></label>'+
     button('setKey','本次使用','primary')+(key?button('forget','清除密钥'):''))
 }
 function chat(){
+  if(phone){
+    const lines=current.messages.map(([who,text])=>'<div class="talkLine '+(who==='我'?'sent':'')+'"><small>'+esc(who)+'</small><div>'+esc(text)+'</div></div>').join('')
+    sheet(mode==='fanfic'?'讨论这条分支':'和麻瓜讨论','<small class="talkHint">'+esc(project.title)+' · '+esc(current.name)+'</small>'+
+      '<div class="talkLog">'+(lines||'<div class="talkBlank"><b>想怎么往下写？</b><p>可以讨论剧情，也可以试写一段。候选稿需你确认后才会写进正文。</p></div>')+'</div>'+
+      '<div class="talkActions">'+button('note','记下想法','flat')+button('phone:discuss','手机助手','flat')+button('suggest','试写候选','flat')+'</div>'+
+      '<div class="agentBar"><textarea rows="1" id="input" enterkeyhint="enter" aria-label="输入讨论内容" placeholder="问问麻瓜…">'+esc(current.input)+'</textarea>'+button('ask','发送','primary')+'</div>')
+    modal.classList.add('talkPage','bookDiscussion')
+    $('.talkLog').scrollTop=$('.talkLog').scrollHeight
+    return
+  }
   sheet('和麻瓜讨论',current.messages.map(([who,text])=>'<div class="bubble"><small>'+esc(who)+'</small>'+esc(text)+'</div>').join('')+
     field('input','想问什么？',current.input,true)+(phone?button('phone:discuss',icon('phone')+'用手机助手预览操作','flat'):'')+'<div class="row">'+button('note','记下想法')+button('ask','讨论')+button('suggest','试写候选','primary')+'</div>')
   modal.scrollTop=modal.scrollHeight
 }
 let review,incoming
 function preview(kind){
+  if(!key&&device?.key)key=device.key
   if(!key)return connection()
   if(kind==='suggest' && current.proposal) throw Error('请先处理现有候选')
   const q=current.input.trim()
@@ -986,6 +1026,17 @@ async function send(){
   else chat()
 }
 async function dispatch(action,i){
+  if(agent&&action?.startsWith('agent:')){
+    const job=action.slice(6)
+    if(job==='ask'){
+      if(!current?.input?.trim())return chat()
+      if(phone.recognizes(current.input)){phone.tools(current.input,'partner');return phone.handle('parse')}
+      return preview('ask')
+    }
+    if(!modal.open)agent.enterFromHome($('#homePrompt')?.value||'')
+    await loadModel()
+    return agent.act(job,i)
+  }
   error('')
   if(action?.startsWith('cloud:'))return cloud(action.slice(6),i)
   if(action?.startsWith('market:'))return wishes(action.slice(7),i)
@@ -1132,12 +1183,24 @@ async function dispatch(action,i){
       if(action==='note')return chat()
       break
     case 'connect':return connection()
+    case 'rememberKey':{
+      const next=$('#key').value.trim()||device.key
+      if(!next)throw Error('请先填写密钥')
+      await device.remember(next,$('#autoChat').checked?device.limit||20:0)
+      key=device.key
+      if(agent.configured())return
+      if(phone.parent()==='settings')return phonePreferences()
+      if(current)return chat()
+      closeSheet();return
+    }
     case 'setKey':
       key=$('#key').value.trim()
-      if(!key)throw Error('请输入密钥')
+      if(!key||key==='@magua:on-device')throw Error('请输入密钥')
+      if(agent?.configured())return
       if(phone?.parent()==='settings')return phonePreferences()
       closeSheet();return
     case 'forget':
+      if(device?.supported)await device.forget()
       key=''
       if(phone?.parent()==='settings')return phonePreferences()
       closeSheet();return
@@ -1154,6 +1217,11 @@ async function dispatch(action,i){
 }
 document.addEventListener('input',e=>{
   const {id,value}=e.target
+  if(['bookQuestion','agentDraft','homePrompt','input'].includes(id)&&phone){
+    const node=e.target
+    if(node.closest('.agentBar')){node.style.height='auto';node.style.height=Math.min(106,node.scrollHeight+2)+'px'}
+    if(id==='agentDraft'||id==='homePrompt'){agent.input(value);return}
+  }
   if(!current)return
   if(id==='draft'){
     if(current.proposal?.external)return
@@ -1164,13 +1232,18 @@ document.addEventListener('input',e=>{
     if(mode==='novel')db.resume={book:project.id,unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
     firstChange=false
   }else if(id==='sample'||id==='memory')current.notes=value
-  else if(id==='input')current.input=value
+  else if(id==='input'||id==='bookQuestion'){
+    current.input=value
+    const inline=$('#bookQuestion')
+    if(inline&&inline!==e.target)inline.value=value
+  }
   else return
   if(id==='page'||id==='memory')changed()
   else dirty()
 })
 async function run(action,i){
   if(working){
+    if(action==='agent:stop')return agent?.act('stop')
     if(action==='close'&&modal.open&&!$('#sheet [data-do="read"]')){session++;closeSheet()}
     return
   }

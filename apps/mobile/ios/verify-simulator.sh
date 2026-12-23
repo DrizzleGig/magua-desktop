@@ -75,7 +75,7 @@ for expected in saved reopened; do
   xcrun simctl io "$device" screenshot "$work/$expected.png"
   if ! grep -qx "$expected" "$home/tmp/result.txt"; then
     grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true
-    for stage in home settings style tools pace chat writing relaunch; do
+    for stage in home settings style tools pace chat agent writing relaunch; do
       if test -s "$home/tmp/$stage.png"; then echo "Finished $stage"; fi
     done
     exit 1
@@ -86,7 +86,7 @@ done
 
 if [[ -n "${MAGUA_SCREENS:-}" ]]; then
   mkdir -p "$MAGUA_SCREENS"
-  for name in home settings style tools pace chat writing relaunch; do
+  for name in home settings style tools pace chat agent writing relaunch; do
     test -s "$home/tmp/$name.png"
     cp "$home/tmp/$name.png" "$MAGUA_SCREENS/$name.png"
   done

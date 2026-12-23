@@ -77,6 +77,7 @@ if(!existing){
  await capture('pace')
  f('#sessionKey').value='fixture-only'
  await tap('enableNatural')
+ await until(()=>f('[data-pace]').textContent.includes('自动'))
  for(const msg of ['明天去渡口吗？','我有两张船票。']){
    f('#draft').value=msg
    f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
@@ -89,9 +90,30 @@ if(!existing){
  if(!f('#rows').textContent.includes('我在老地方等你'))return 'friend-mismatch'
  f('.chatrow').click()
  await until(()=>f('#draft'))
- if(f('[data-pace]').textContent!=='开启接话')return 'authorization-persisted'
+ if(!f('[data-pace]').textContent.includes('自动'))return 'authorization-missing'
+ f('#draft').value='明天去渡口吗？我有两张船票。'
+ f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
+ await tap('send')
+ await until(()=>f('#messages').querySelectorAll('.message:not(#incoming)').length===5)
+ await tap('pace')
+ await tap('clearSession')
+ if(f('[data-pace]').textContent!=='开启接话')return 'forget-mismatch'
 }
 await tap('home')
+if(!existing){
+ const entry=await until(()=>q('#homePrompt'))
+ entry.value='明天去渡口吗？我有两张船票。'
+ entry.dispatchEvent(new Event('input',{bubbles:true}))
+ await click(d('agent:send'))
+ await until(()=>q('.talkLog')?.textContent.includes('老地方等你'))
+ await capture('agent')
+ await click(d('close'))
+}else{
+ await click(d('agent:history'))
+ await click(d('agent:resume'))
+ if(!q('.talkLog')?.textContent.includes('老地方等你'))return 'agent-mismatch'
+ await click(d('close'))
+}
 await click(d('phone:continue'))
 if(existing){
  if((await until(()=>q('#page'))).value!==text)return 'mismatch'
@@ -105,5 +127,6 @@ const page=await until(()=>q('#page'))
 page.value=text
 page.dispatchEvent(new Event('input',{bubbles:true}))
 await until(()=>q('#status').textContent==='已存本机')
+if(!q('#bookQuestion'))return 'composer-missing'
 await capture('writing')
 return 'saved'

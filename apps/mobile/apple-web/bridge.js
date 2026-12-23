@@ -26,6 +26,7 @@ function portrait(){
 window.MaguaNative={
  isCompanion:()=>true,
  apple:true,
+ deviceCredentials:()=>window.maguaVault===true,
  phoneTools:()=>window.maguaHandset===true,
  writingStyle:()=>window.maguaWritingStyle||'medium:normal',
  postMessage(json){

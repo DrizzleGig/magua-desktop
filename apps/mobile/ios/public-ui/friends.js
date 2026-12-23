@@ -6,6 +6,209 @@
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
+  // apps/companion/phone-agent.mjs
+  function phoneAgent({ call, button, icon, esc, sheet, close, phone, device, configure, getKey }) {
+    let book, thread, working, entry = "", next = "", warning = "";
+    const $ = (s) => document.querySelector(s);
+    const buttonIcon = (a, id, title) => '<button type="button" class="talkIcon" data-do="' + a + '" aria-label="' + title + '">' + icon(id) + "</button>";
+    function bar(draft = "", editor = false) {
+      const name = editor ? "bookQuestion" : "agentDraft";
+      const prompt2 = editor ? "\u548C\u9EBB\u74DC\u804A\u8FD9\u4E00\u6BB5\u2026" : "\u95EE\u9EBB\u74DC\uFF0C\u6216\u4EA4\u4EE3\u4E00\u4EF6\u4E8B\u2026";
+      return '<div class="agentBar">' + buttonIcon(editor ? "partner" : "agent:tools", editor ? "roleplay" : "plus", editor ? "\u672C\u7AE0\u5BF9\u8BDD\u8BB0\u5F55" : "\u5DE5\u5177\u4E0E\u5E38\u7528\u64CD\u4F5C") + '<textarea id="' + name + '" rows="1" aria-label="' + prompt2 + '" placeholder="' + prompt2 + '" maxlength="6000" enterkeyhint="enter" autocomplete="off">' + esc(draft) + '</textarea><button data-do="' + (editor ? "agent:ask" : "agent:send") + '" class="primary talkSend" aria-label="\u53D1\u9001">' + icon("arrow") + "</button></div>";
+    }
+    async function open() {
+      if (book) return;
+      const raw = await call("load", { mode: "agent" });
+      const data = raw ? JSON.parse(raw) : { mode: "agent", generation: 0, threads: [] };
+      if (data.mode !== "agent" || !Array.isArray(data.threads) || !Number.isSafeInteger(data.generation)) throw Error("\u672C\u673A\u5BF9\u8BDD\u8BFB\u53D6\u5F02\u5E38\uFF0C\u5DF2\u4FDD\u7559\u539F\u6587\u4EF6");
+      book = data;
+    }
+    async function commit(turn, source) {
+      const local = book;
+      const copy = source ? { ...source, lines: [...source.lines, ...turn] } : { id: crypto.randomUUID(), lines: turn };
+      const draft = { ...local, generation: local.generation + 1, threads: [copy, ...local.threads.filter((t) => t.id !== copy.id)] };
+      await call("save", { mode: "agent", base: local.generation, text: JSON.stringify(draft) });
+      if (local !== book) return;
+      book = draft;
+      thread = copy;
+    }
+    function say(who, line) {
+      return '<div class="talkLine ' + (who === "\u6211" ? "sent" : "") + '"><small>' + esc(who) + "</small><div>" + esc(line) + "</div></div>";
+    }
+    function show() {
+      const lines = thread?.lines || [];
+      const excerpt = lines.slice(-80);
+      const info = working ? '<div id="liveReply" role="status">\u6B63\u5728\u601D\u8003\u2026</div>' + button("agent:stop", "\u505C\u6B62\u751F\u6210", "flat") : "";
+      sheet("\u9EBB\u74DC", '<div class="talkActions">' + button("agent:history", icon("history") + "\u5BF9\u8BDD\u8BB0\u5F55", "flat") + button("agent:new", icon("plus") + "\u65B0\u5BF9\u8BDD", "flat") + '</div><div class="talkLog">' + (lines.length > 80 ? "<small>\u663E\u793A\u6700\u8FD1 80 \u6761</small>" : "") + excerpt.map((row) => say(...row)).join("") + (!lines.length && !working ? '<div class="talkBlank"><b>\u8BF4\u8BF4\u4F60\u60F3\u505A\u4EC0\u4E48</b><p>\u8FD9\u91CC\u7684\u804A\u5929\u5355\u72EC\u4FDD\u5B58\u3002\u8981\u8BA8\u8BBA\u4E66\u7A3F\uFF0C\u8BF7\u5230\u4F5C\u54C1\u5185\u63D0\u95EE\u3002</p></div>' : "") + (working ? say("\u6211", entry) : "") + info + '</div><small class="talkHint">' + esc(warning || (getKey() ? "DeepSeek \xB7 \u53D1\u9001\u5C06\u4F7F\u7528\u6A21\u578B\u989D\u5EA6" : "\u672C\u673A\u5DE5\u5177\u53EF\u76F4\u63A5\u7528\uFF0C\u804A\u5929\u9700\u914D\u7F6E\u6A21\u578B")) + "</small>" + bar(working ? "" : entry));
+      $("#sheet").classList.add("talkPage");
+      if (working) for (const el of document.querySelectorAll('#sheet [data-do^="agent:"],#agentDraft')) el.disabled = el.dataset.do !== "agent:stop";
+      const log = $(".talkLog");
+      log.scrollTop = log.scrollHeight;
+    }
+    function stop2() {
+      working?.abort();
+      working = null;
+    }
+    function reset() {
+      stop2();
+      book = thread = void 0;
+      entry = next = warning = "";
+    }
+    async function send() {
+      const q = entry.trim();
+      if (!q) throw Error("\u5148\u8F93\u5165\u4E00\u53E5\u8BDD");
+      if (phone.recognizes(q)) {
+        phone.tools(q, "agentReturn");
+        return phone.handle("parse");
+      }
+      if (!getKey()) {
+        next = "chat";
+        return configure();
+      }
+      const source = thread;
+      const text = "\u4F60\u662F\u9EBB\u74DC\uFF0C\u7528\u6237\u7684\u5C0F\u8BF4\u52A9\u624B\u3002\u53EF\u4EE5\u65E5\u5E38\u804A\u5929\u3001\u62C6\u89E3\u4EFB\u52A1\u3001\u6574\u7406\u60F3\u6CD5\u3002\u73B0\u5728\u53EA\u6709\u672C\u6BB5\u5BF9\u8BDD\uFF0C\u6CA1\u6709\u4E66\u7A3F\u548C\u5C4F\u5E55\u8BBF\u95EE\u6743\u9650\u3002\u6CA1\u6709\u6267\u884C\u64CD\u4F5C\u65F6\u4E0D\u58F0\u79F0\u5DF2\u5B8C\u6210\u3002\u4EE5\u4E0B\u662F\u6700\u8FD1\u7684\u5BF9\u8BDD\u548C\u7528\u6237\u7684\u65B0\u6D88\u606F\u3002\n" + JSON.stringify([...(source?.lines || []).slice(-12).map(([who, t]) => [who, t.slice(-1200)]), ["\u6211", q]]);
+      const controller = new AbortController();
+      working = controller;
+      warning = "";
+      show();
+      let buffer = "";
+      try {
+        const answer = await call("modelStream", { key: getKey(), text, mode: "agent" }, (part) => {
+          const out = $("#liveReply");
+          if (!out || working !== controller) return;
+          buffer += part;
+          out.textContent = buffer;
+          const log = $(".talkLog");
+          if (log) log.scrollTop = log.scrollHeight;
+        }, controller.signal);
+        if (working !== controller) return;
+        if (!answer?.trim()) throw Error("\u6CA1\u6709\u6536\u5230\u56DE\u590D");
+        await commit([["\u6211", q], ["\u9EBB\u74DC", answer]], source);
+        if (working === controller) entry = "";
+      } catch (e) {
+        if (working === controller) warning = "\u672A\u5B8C\u6210\uFF0C\u8F93\u5165\u5DF2\u4FDD\u7559\u3002\u8BF7\u68C0\u67E5\u7F51\u7EDC\u3001\u5BC6\u94A5\u548C\u5B58\u50A8\u540E\u91CD\u8BD5\u3002";
+      } finally {
+        if (working === controller) {
+          working = null;
+          show();
+        }
+      }
+    }
+    async function act(name, i) {
+      if (name === "stop") {
+        stop2();
+        warning = "\u5DF2\u505C\u6B62\uFF0C\u672C\u6B21\u672A\u5B8C\u6210\u7684\u56DE\u590D\u4E0D\u4F1A\u52A0\u5165\u8BB0\u5F55";
+        return show();
+      }
+      if (working) return;
+      if (name === "tools") {
+        return sheet("\u5E38\u7528\u64CD\u4F5C", button("agent:phone", icon("phone") + "\u64CD\u4F5C\u624B\u673A") + button("agent:history", icon("history") + "\u6700\u8FD1\u5BF9\u8BDD") + button("agent:config", icon("settings") + "\u6A21\u578B\u4E0E\u5BC6\u94A5") + button("phone:continue", icon("pen") + "\u56DE\u5230\u4E0A\u6B21\u5199\u4F5C"));
+      }
+      if (name === "phone") return phone.tools(entry, "agentReturn");
+      if (name === "config") {
+        next = "chat";
+        return configure();
+      }
+      await open();
+      if (name === "new") {
+        thread = null;
+        entry = "";
+        warning = "";
+        return show();
+      }
+      if (name === "history") return sheet("\u5BF9\u8BDD\u8BB0\u5F55", button("agent:new", icon("plus") + "\u65B0\u5BF9\u8BDD", "primary") + (book.threads.length ? book.threads.map((t, index) => button("agent:resume", esc(t.lines[0][1].slice(0, 46)), "listing", index)).join("") : '<p class="muted">\u5B8C\u6210\u4E00\u8F6E\u804A\u5929\u540E\uFF0C\u53EF\u5728\u8FD9\u91CC\u63A5\u7740\u804A\u3002</p>'));
+      if (name === "resume") {
+        thread = book.threads[i];
+        entry = warning = "";
+        return show();
+      }
+      return send();
+    }
+    return {
+      bar,
+      act,
+      stop: stop2,
+      reset,
+      show,
+      busy: () => !!working,
+      input(value) {
+        entry = value;
+      },
+      configured() {
+        if (next === "chat") {
+          next = "";
+          warning = "\u5BC6\u94A5\u5DF2\u5C31\u7EEA\uFF0C\u786E\u8BA4\u6587\u5B57\u540E\u53D1\u9001\u5373\u53EF";
+          show();
+          return true;
+        }
+        return false;
+      },
+      leaving() {
+        next = "";
+        stop2();
+        const el = $("#screen #homePrompt");
+        if (el) el.value = entry;
+      },
+      enterFromHome(value) {
+        entry = value;
+        thread = null;
+        warning = "";
+      }
+    };
+  }
+
+  // apps/companion/device-model.mjs
+  var storedModel = "@magua:on-device";
+  function deviceModel(call) {
+    const supported = window.MaguaNative?.deviceCredentials?.() === true;
+    let settings;
+    function parse(raw) {
+      if (!raw) return void 0;
+      const p = JSON.parse(raw);
+      if (![0, 5, 20, 50].includes(p.limit) || !Array.isArray(p.paused) || p.paused.some((id) => typeof id !== "string")) throw Error("\u8BF7\u91CD\u65B0\u8BBE\u7F6E\u81EA\u52A8\u63A5\u8BDD");
+      return p;
+    }
+    return {
+      supported,
+      get saved() {
+        return !!settings;
+      },
+      get key() {
+        return settings ? storedModel : "";
+      },
+      get limit() {
+        return settings?.limit || 0;
+      },
+      automatic(id) {
+        return settings && !settings.paused.includes(id) ? settings.limit : 0;
+      },
+      async load() {
+        settings = void 0;
+        if (supported) settings = parse(await call("modelStatus"));
+      },
+      reset() {
+        settings = void 0;
+      },
+      async remember(key, limit = settings?.limit || 0, room, disabled = false) {
+        if (!supported || !key || ![0, 5, 20, 50].includes(limit)) throw Error("\u65E0\u6CD5\u4FDD\u5B58\u5230\u672C\u673A");
+        const paused = new Set(settings?.paused || []);
+        if (room) {
+          if (disabled) paused.add(room);
+          else paused.delete(room);
+        }
+        const prefs = JSON.stringify({ limit, paused: [...paused] });
+        const response = await call("rememberModel", { key, prefs });
+        if (response !== prefs) throw Error("\u4FDD\u5B58\u672A\u5B8C\u6210\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u5B89\u5168\u5B58\u50A8");
+        settings = parse(response);
+        return storedModel;
+      },
+      async forget() {
+        if (supported) await call("forgetModel");
+        settings = void 0;
+      }
+    };
+  }
+
   // apps/companion/friends/natural.mjs
   var mergeDelay = 1400;
   var NaturalChat = class {
@@ -117,6 +320,12 @@
   function planCommand(raw, now = /* @__PURE__ */ new Date()) {
     if (typeof raw !== "string" || raw.length > 120 || /[\r\n]/.test(raw)) return null;
     const line = raw.normalize("NFKC").trim().replace(/^(?:麻瓜,?\s*)?(?:请\s*)?(?:帮我|给我|为我)?\s*/, "").replace(/[。!]+$/, "").trim();
+    const map = line.match(/^(?:地图搜(?:索)?|查地图|导航到|带我去)\s*(.{1,80})$/);
+    if (map && map[1].trim()) return { task: "map", query: map[1].trim(), route: /^(导航到|带我去)/.test(line) };
+    const web = line.match(/^(?:用浏览器(?:搜索|查找)|网页搜(?:索)?)\s*(.{1,80})$/);
+    if (web && web[1].trim()) return { task: "web", query: web[1].trim() };
+    const to = line.match(/^(?:把)?(?:选段|选中文字|这段文字)分享(?:到|给)\s*([^，,。；;/:]{1,40})$/);
+    if (to && to[1].trim()) return { task: "share", app: to[1].trim() };
     const search = line.match(/^在\s*([^，,。；;/:]{1,40}?)\s*(?:里面|里|中)?\s*(?:搜索|查找|搜一下)\s*(.{1,80})$/);
     if (search && search[1].trim() && search[2].trim()) return { task: "search", app: search[1].trim(), query: search[2].trim() };
     const open = line.match(/^(?:打开|启动)\s*([^，,。；;\n]{1,40})$/);
@@ -152,7 +361,9 @@
     if (action.task === "open") return "\u6253\u5F00" + action.app;
     if (action.task === "search") return "\u5728" + action.app + "\u641C\u7D22\u300C" + action.query + "\u300D";
     if (action.task === "timer") return "\u4E13\u6CE8 " + action.minutes + " \u5206\u949F";
-    if (action.task === "share") return "\u5206\u4EAB\u5DF2\u9009\u6587\u5B57";
+    if (action.task === "map") return (action.route ? "\u89C4\u5212\u8DEF\u7EBF\u81F3" : "\u5730\u56FE\u67E5\u627E") + action.query;
+    if (action.task === "web") return "\u7F51\u9875\u641C\u7D22\u300C" + action.query + "\u300D";
+    if (action.task === "share") return "\u5206\u4EAB\u5DF2\u9009\u6587\u5B57" + (action.app ? "\u5230" + action.app : "");
     return dateValue(action.date) + " " + clockValue(action.date) + " " + action.title;
   }
   var pad = (n) => String(n).padStart(2, "0");
@@ -207,7 +418,7 @@
     function settings(inEditor, account) {
       page(
         "\u8BBE\u7F6E",
-        group("\u5199\u4F5C") + entry("display", "\u6B63\u6587\u6392\u7248", "\u5B57\u53F7\u3001\u884C\u8DDD\u4E0E\u9884\u89C8") + (inEditor ? entry("modelSettings", "\u6A21\u578B\u4E0E\u5BC6\u94A5", "\u4EC5\u5728\u5F53\u524D\u521B\u4F5C\u7A7A\u95F4\u672C\u6B21\u505C\u7559\u671F\u95F4\u4F7F\u7528") : entry("model", "\u6A21\u578B\u4E0E\u8D39\u7528", "\u5199\u4F5C\u548C\u89D2\u8272\u804A\u5929\u5206\u522B\u8BBE\u7F6E")) + group("\u624B\u673A") + entry("tools", "\u624B\u673A\u52A9\u624B", "\u8BA1\u65F6\u3001\u65E5\u7A0B\u3001\u6253\u5F00\u5E94\u7528\u3001\u5206\u4EAB\u9009\u6BB5") + (!inEditor ? group("\u4E2A\u4EBA\u4E0E\u8D44\u6599") + entry("profile", "\u6211\u7684\u804A\u5929\u8D44\u6599", "\u6635\u79F0\u548C\u5934\u50CF") + entry("replies", "\u89D2\u8272\u63A5\u8BDD\u8BBE\u7F6E", "\u7BA1\u7406\u672C\u6B21\u804A\u5929\u7684\u5BC6\u94A5\u4E0E\u63A5\u8BDD\u65B9\u5F0F") + listing("cloud:devices", account, "", "") : "") + entry("storage", "\u5B58\u50A8\u4E0E\u5907\u4EFD", "\u672C\u673A\u8D44\u6599\u3001\u5BFC\u51FA\u548C\u6062\u590D")
+        group("\u5199\u4F5C") + entry("display", "\u6B63\u6587\u6392\u7248", "\u5B57\u53F7\u3001\u884C\u8DDD\u4E0E\u9884\u89C8") + entry("modelSettings", "\u6A21\u578B\u4E0E\u5BC6\u94A5", "DeepSeek \xB7 \u7BA1\u7406\u672C\u673A\u5BC6\u94A5\u548C\u81EA\u52A8\u63A5\u8BDD") + group("\u624B\u673A") + entry("tools", "\u624B\u673A\u52A9\u624B", "\u8BA1\u65F6\u3001\u65E5\u7A0B\u3001\u6253\u5F00\u5E94\u7528\u3001\u5206\u4EAB\u9009\u6BB5") + (!inEditor ? group("\u4E2A\u4EBA\u4E0E\u8D44\u6599") + entry("profile", "\u6211\u7684\u804A\u5929\u8D44\u6599", "\u6635\u79F0\u548C\u5934\u50CF") + entry("replies", "\u89D2\u8272\u63A5\u8BDD\u8BBE\u7F6E", "\u7BA1\u7406\u63A5\u8BDD\u65B9\u5F0F\u4E0E\u4E3B\u52A8\u6765\u4FE1") + listing("cloud:devices", account, "", "") : "") + entry("storage", "\u5B58\u50A8\u4E0E\u5907\u4EFD", "\u672C\u673A\u8D44\u6599\u3001\u5BFC\u51FA\u548C\u6062\u590D")
       );
     }
     function display() {
@@ -225,7 +436,7 @@
       stagedText = selection();
       page(
         "\u624B\u673A\u52A9\u624B",
-        '<label>\u60F3\u8BA9\u624B\u673A\u505A\u4EC0\u4E48\uFF1F<input id="instruction" maxlength="240" autocomplete="off" placeholder="\u5148\u8BA1\u65F6 25 \u5206\u949F\uFF0C\u518D\u660E\u5929 8 \u70B9\u63D0\u9192\u6211\u6539\u7A3F" value="' + esc(command) + '"></label>' + button("phone:parse", "\u67E5\u770B\u64CD\u4F5C", "primary") + button("phone:routine", "\u8BD5\u8BD5\u300C\u5199\u4F5C\u8BA1\u65F6\uFF0C\u518D\u7EA6\u6539\u7A3F\u300D", "flat") + group("\u5E38\u7528\u64CD\u4F5C") + entry("timer", "\u4E13\u6CE8\u5199\u4F5C", ios ? "25 \u5206\u949F\u540E\u6536\u5230\u672C\u673A\u901A\u77E5" : "\u7528\u65F6\u949F\u8BA1\u65F6 25 \u5206\u949F") + entry("calendar", "\u5B89\u6392\u5199\u4F5C\u65F6\u95F4", "\u5728\u65E5\u5386\u91CC\u51C6\u5907\u4E00\u6761\u65E5\u7A0B") + (ios ? entry("open", "\u5728\u5730\u56FE\u91CC\u627E\u5730\u70B9", "\u628A\u5730\u70B9\u4EA4\u7ED9\u82F9\u679C\u5730\u56FE") : entry("open", "\u6253\u5F00\u5E94\u7528\u6216\u641C\u7D22", "\u4EC5\u652F\u6301\u5141\u8BB8\u5916\u90E8\u641C\u7D22\u7684\u5E94\u7528")) + (stagedText ? entry("share", "\u5206\u4EAB\u9009\u6BB5", "\u53EA\u5E26\u4E0A\u9009\u4E2D\u7684 " + stagedText.length + " \u4E2A\u5B57\u7B26") : "<small>\u5206\u4EAB\u65F6\uFF0C\u5148\u5728\u7F16\u8F91\u5668\u91CC\u9009\u4E2D\u6587\u5B57\uFF0C\u518D\u70B9\u300C\u624B\u673A\u52A9\u624B\u300D\u3002</small>") + "<small>\u7531\u672C\u673A\u8BC6\u522B\u4EE5\u4E0A\u64CD\u4F5C\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u6BCF\u6B21\u5148\u8BA9\u4F60\u6838\u5BF9\uFF0C\u518D\u4EA4\u7ED9\u7CFB\u7EDF\u5E94\u7528\u3002</small>",
+        '<label>\u60F3\u8BA9\u624B\u673A\u505A\u4EC0\u4E48\uFF1F<input id="instruction" maxlength="240" autocomplete="off" placeholder="\u5148\u8BA1\u65F6 25 \u5206\u949F\uFF0C\u518D\u660E\u5929 8 \u70B9\u63D0\u9192\u6211\u6539\u7A3F" value="' + esc(command) + '"></label>' + button("phone:parse", "\u67E5\u770B\u64CD\u4F5C", "primary") + button("phone:routine", "\u8BD5\u8BD5\u300C\u5199\u4F5C\u8BA1\u65F6\uFF0C\u518D\u7EA6\u6539\u7A3F\u300D", "flat") + group("\u5E38\u7528\u64CD\u4F5C") + entry("timer", "\u4E13\u6CE8\u5199\u4F5C", ios ? "25 \u5206\u949F\u540E\u6536\u5230\u672C\u673A\u901A\u77E5" : "\u7528\u65F6\u949F\u8BA1\u65F6 25 \u5206\u949F") + entry("calendar", "\u5B89\u6392\u5199\u4F5C\u65F6\u95F4", "\u5728\u65E5\u5386\u91CC\u51C6\u5907\u4E00\u6761\u65E5\u7A0B") + (ios ? entry("open", "\u5728\u5730\u56FE\u91CC\u627E\u5730\u70B9", "\u628A\u5730\u70B9\u4EA4\u7ED9\u82F9\u679C\u5730\u56FE") : entry("open", "\u6253\u5F00\u5E94\u7528\u6216\u641C\u7D22", "\u4EC5\u652F\u6301\u5141\u8BB8\u5916\u90E8\u641C\u7D22\u7684\u5E94\u7528")) + entry("map", "\u5730\u56FE\u627E\u5730\u70B9", "\u67E5\u627E\u5730\u70B9\u6216\u9884\u89C8\u8DEF\u7EBF") + (ios ? "" : entry("web", "\u7F51\u9875\u641C\u7D22", "\u5C06\u5173\u952E\u8BCD\u4EA4\u7ED9\u7CFB\u7EDF\u641C\u7D22\u5E94\u7528")) + (stagedText ? entry("share", "\u5206\u4EAB\u9009\u6BB5", "\u53EA\u5E26\u4E0A\u9009\u4E2D\u7684 " + stagedText.length + " \u4E2A\u5B57\u7B26") : "<small>\u5206\u4EAB\u65F6\uFF0C\u5148\u5728\u7F16\u8F91\u5668\u91CC\u9009\u4E2D\u6587\u5B57\uFF0C\u518D\u70B9\u300C\u624B\u673A\u52A9\u624B\u300D\u3002</small>") + "<small>\u7531\u672C\u673A\u8BC6\u522B\u4EE5\u4E0A\u64CD\u4F5C\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\u3002\u6BCF\u6B21\u5148\u8BA9\u4F60\u6838\u5BF9\uFF0C\u518D\u4EA4\u7ED9\u7CFB\u7EDF\u5E94\u7528\u3002</small>",
         from
       );
       $("instruction").onkeydown = (e) => {
@@ -239,6 +450,7 @@
     function begin(actions) {
       if (!actions) throw Error("\u4E00\u6B21\u53EF\u4EE5\u5B89\u6392 1 \u5230 4 \u6B65\u3002\u8BD5\u8BD5\u300C\u5148\u8BA1\u65F6 25 \u5206\u949F\uFF0C\u518D\u660E\u5929 8 \u70B9\u63D0\u9192\u6211\u6539\u7A3F\u300D");
       if (actions.some((a) => a.task === "share") && (!stagedText || stagedText.length > 2e3)) throw Error("\u8BF7\u5148\u5728\u6B63\u6587\u91CC\u9009\u62E9 1 \u5230 2000 \u4E2A\u5B57\u7B26");
+      if (ios && actions.some((a) => a.task === "web")) throw Error("\u6682\u4E0D\u652F\u6301 iPhone \u7F51\u9875\u641C\u7D22\uFF0C\u8BF7\u5728\u6D4F\u89C8\u5668\u4E2D\u641C\u7D22");
       if (ios && actions.some((a) => ["open", "search"].includes(a.task) && a.app && !["\u5730\u56FE", "\u82F9\u679C\u5730\u56FE", "Maps"].includes(a.app))) throw Error("iPhone \u76EE\u524D\u652F\u6301\u6253\u5F00\u82F9\u679C\u5730\u56FE\u6216\u641C\u7D22\u5730\u70B9\uFF0C\u8BF7\u68C0\u67E5\u5E94\u7528\u540D\u79F0");
       fromTools = parent;
       previous = $("instruction").value;
@@ -269,6 +481,10 @@
       const { task } = action;
       const confirm = (label) => button("phone:run-" + task, label, "primary") + button("phone:cancel", "\u53D6\u6D88", "flat");
       if (task === "timer") return page("\u4E13\u6CE8\u5199\u4F5C", duration(action.minutes ?? 25) + (ios ? "<p>\u9996\u6B21\u4F7F\u7528\u9700\u5141\u8BB8\u901A\u77E5\u3002\u5230\u65F6\u7531\u9EBB\u74DC\u53D1\u9001\u4E00\u6761\u672C\u673A\u63D0\u9192\uFF0C\u9759\u97F3\u4E0E\u4E13\u6CE8\u6A21\u5F0F\u53EF\u80FD\u5F71\u54CD\u63D0\u793A\u3002</p>" + confirm("\u5B89\u6392\u672C\u673A\u63D0\u9192") : "<p>\u7528\u7CFB\u7EDF\u65F6\u949F\u8BBE\u7F6E\u5012\u8BA1\u65F6\u3002\u8BA1\u65F6\u5F00\u59CB\u540E\uFF0C\u53EF\u5728\u65F6\u949F\u91CC\u6682\u505C\u6216\u7ED3\u675F\u3002</p>" + confirm("\u4EA4\u7ED9\u65F6\u949F")), "tools");
+      if (task === "map" || task === "web") {
+        const maps = task === "map";
+        return page(maps ? "\u5730\u56FE\u548C\u8DEF\u7EBF" : "\u7F51\u9875\u641C\u7D22", "<label>" + (maps ? "\u5730\u70B9" : "\u641C\u7D22\u8BCD") + '<input id="query" maxlength="80" value="' + esc(action.query || "") + '" autocomplete="off"></label>' + (maps ? '<label class="vaultToggle"><input type="checkbox" id="route" ' + (action.route ? "checked" : "") + ">\u9884\u89C8\u524D\u5F80\u8FD9\u91CC\u7684\u8DEF\u7EBF</label>" : "") + "<p>\u4EC5\u4EA4\u7ED9\u7CFB\u7EDF\u5E94\u7528\uFF0C\u4E0D\u9644\u5E26\u6B63\u6587\u6216\u804A\u5929\u3002\u8BF7\u5728\u76EE\u6807\u5E94\u7528\u5185\u6838\u5BF9\u7ED3\u679C\u3002</p>" + confirm(maps ? "\u4EA4\u7ED9\u5730\u56FE" : "\u4EA4\u7ED9\u7CFB\u7EDF\u641C\u7D22"), "tools");
+      }
       if (task === "open" || task === "search") {
         page(
           ios ? "\u82F9\u679C\u5730\u56FE" : "\u6253\u5F00\u5E94\u7528\u6216\u641C\u7D22",
@@ -282,7 +498,7 @@
       }
       if (task === "share") {
         if (!stagedText || stagedText.length > 2e3) throw Error("\u8BF7\u5728\u6B63\u6587\u91CC\u9009\u62E9 1 \u81F3 2000 \u4E2A\u5B57\u7B26\uFF0C\u518D\u6253\u5F00\u624B\u673A\u52A9\u624B");
-        return page("\u5206\u4EAB\u9009\u6BB5", '<small>\u53EA\u5206\u4EAB\u4EE5\u4E0B\u6587\u5B57\u3002\u8BF7\u5728\u7CFB\u7EDF\u5206\u4EAB\u9762\u677F\u9009\u62E9\u63A5\u6536\u5E94\u7528\u3002</small><div class="block excerpt">' + esc(stagedText) + "</div>" + confirm("\u9009\u62E9\u63A5\u6536\u5E94\u7528"), "tools");
+        return page("\u5206\u4EAB\u9009\u6BB5", '<small>\u53EA\u5206\u4EAB\u4EE5\u4E0B\u6587\u5B57\u3002\u8BF7\u5728\u7CFB\u7EDF\u5206\u4EAB\u9762\u677F\u9009\u62E9\u63A5\u6536\u5E94\u7528\u3002</small><div class="block excerpt">' + esc(stagedText) + "</div>" + (ios ? "<small>\u8BF7\u5728\u7CFB\u7EDF\u5206\u4EAB\u9762\u677F\u624B\u52A8\u9009\u62E9\u63A5\u6536\u5E94\u7528\u3002</small>" : '<label>\u63A5\u6536\u5E94\u7528\uFF08\u9009\u586B\uFF09<input id="shareTo" maxlength="40" placeholder="\u7559\u7A7A\u6253\u5F00\u7CFB\u7EDF\u5206\u4EAB\u9762\u677F" value="' + esc(action.app || "") + '"></label>') + "<small>\u786E\u8BA4\u540E\u5E94\u7528\u4F1A\u6536\u5230\u8FD9\u6BB5\u6587\u5B57\uFF0C\u8BF7\u81EA\u884C\u9009\u62E9\u6536\u4EF6\u4EBA\u5E76\u53D1\u9001\u3002</small>" + confirm("\u4EA4\u7ED9\u63A5\u6536\u5E94\u7528"), "tools");
       }
       if (task !== "calendar") throw Error("\u6682\u65F6\u53EA\u652F\u6301\u4E0B\u65B9\u5217\u51FA\u7684\u64CD\u4F5C");
       const date = action.date || new Date(Date.now() + 36e5);
@@ -312,6 +528,12 @@
       } else if (task === "share") {
         if (!stagedText || stagedText !== selection()) throw Error("\u9009\u6BB5\u5DF2\u53D8\u5316\uFF0C\u8BF7\u8FD4\u56DE\u91CD\u65B0\u9009\u62E9");
         data.excerpt = stagedText;
+        const destination = $("shareTo")?.value.trim();
+        if (destination) data.app = destination;
+      } else if (task === "map" || task === "web") {
+        data.query = $("query").value.trim();
+        if (!data.query) throw Error("\u8BF7\u586B\u5199\u5173\u952E\u8BCD\u6216\u5730\u70B9");
+        if (task === "map") data.route = $("route").checked;
       } else if (task !== "timer") throw Error("\u4E0D\u652F\u6301\u6B64\u64CD\u4F5C");
       const confirmButton = $("sheet").querySelector('[data-do="phone:run-' + task + '"]');
       if (!confirmButton) return;
@@ -351,6 +573,8 @@
           return begin(planSteps($("instruction").value));
         case "advance":
           return advance2();
+        case "map":
+        case "web":
         case "timer":
         case "calendar":
         case "open":
@@ -1966,9 +2190,11 @@
   }
 
   // apps/companion/friends/index.mjs
+  window.MaguaAgent = phoneAgent;
+  window.MaguaDeviceModel = deviceModel;
   if (window.MaguaNative?.phoneTools?.() === true) window.MaguaPhone = phoneUI;
   window.MaguaSpeech = speech_exports;
-  window.MaguaFriends = ({ db, call, authenticated, automatic, service, save, flush, leave, makeId }) => {
+  window.MaguaFriends = ({ db, call, device, authenticated, automatic, service, save, flush, leave, makeId }) => {
     const host = document.createElement("div");
     const mobile = Boolean(window.MaguaPhone);
     if (mobile) host.className = "handsetChat";
@@ -1984,7 +2210,7 @@
     const names = { self: state.nickname || "\u6211" };
     const recents = () => Object.entries(rooms).sort((a, b) => b[1].changed - a[1].changed);
     let selected = recents()[0]?.[0], tab = "chat", filter = "all", expanded = false, onlyHere = false;
-    let apiKey = "", busy = false, incoming, waiting, remote = [], closed = false, replyControl;
+    let apiKey = device?.key || "", busy = false, incoming, waiting, remote = [], closed = false, replyControl;
     const updateNames = () => {
       for (const [k, p] of Object.entries(people)) names[k] = p.name;
     };
@@ -2030,7 +2256,12 @@
       p.textContent = t;
       p.scrollIntoView({ block: "nearest" });
     }
+    const pausedNow = /* @__PURE__ */ new Set();
     function go(id) {
+      const limit = device?.automatic(id);
+      if (limit && apiKey === storedModel && !pausedNow.has(id) && !natural.settings(id)) {
+        natural.enable(id, rooms[id], limit, 0);
+      }
       stop();
       natural.visit(id, rooms[id]);
       selected = id;
@@ -2084,8 +2315,9 @@
       const r = rooms[selected], multi = group(selected), p = people[selected];
       const media = new Map(r.media);
       const caption2 = multi ? r.members.length + 1 + " \u4EBA \xB7 \u53EA\u5171\u4EAB\u7FA4\u5185\u6D88\u606F" : "\u300A" + p.book + "\u300B \xB7 \u5DF2\u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0";
-      const details = (authenticated ? ic("sync", "data", "\u540C\u6B65\u8FD9\u6BB5\u804A\u5929") : "") + ic("find", "search", "\u67E5\u804A\u5929\u8BB0\u5F55") + (mobile ? btn("settings", "\u8BBE\u7F6E", "roomSettings", "\u804A\u5929\u8BBE\u7F6E") : ic("settings", "dots", "\u804A\u5929\u8BBE\u7F6E"));
-      return '<section id="room"><div class="row top">' + ic("back", "back", "\u8FD4\u56DE\u804A\u5929\u5217\u8868", "phone") + btn("settings", picture2(selected), "avatar pc", "\u804A\u5929\u8D44\u6599") + '<div class="fill"><h2>' + safe(nickname(selected)) + "</h2><small>" + safe(caption2) + "</small></div>" + (multi ? '<span class="online">' + icon("people") + "\u81EA\u7531\u804A\u5929</span>" : btn("settings", icon("book") + (p.rate ? "\u6BCF\u5929\u8BFB " + p.rate + " \u7AE0" : "\u6682\u505C\u9605\u8BFB"), "online")) + details + '</div><div class="thread scroll fill ' + safe(r.bg) + '" id="messages"><div class="date">' + (multi ? "\u79C1\u804A\u4E0D\u4F1A\u5E26\u8FDB\u7FA4\u91CC" : "\u53EA\u6709\u4F60\u548C\u8FD9\u4F4D\u670B\u53CB") + "</div>" + r.messages.map((line, i) => message(line, i, r, multi, media)).join("") + (!r.messages.length ? '<div class="empty">' + (natural.settings(selected)?.left ? "\u8BF4\u53E5\u5F00\u573A\u767D\u5427\u3002" : "\u5F00\u542F\u81EA\u7136\u63A5\u8BDD\u540E\uFF0C\u53D1\u5B8C\u6D88\u606F\u5C31\u80FD\u7B49\u5BF9\u65B9\u56DE\u3002") + "</div>" : "") + '</div><div class="composer"><textarea id="draft" aria-label="\u8F93\u5165\u6D88\u606F" placeholder="' + safe(multi ? "\u53D1\u6D88\u606F\u7ED9\u7FA4\u91CC\u7684\u670B\u53CB\u2026" : "\u7ED9" + nickname(selected) + "\u53D1\u6D88\u606F\u2026") + '">' + safe(drafts[selected]) + '</textarea><div class="row">' + (ic("stickers", "smile", "\u53D1\u8868\u60C5\u5305") + (mobile ? "" : ic("settings", "swatch", "\u804A\u5929\u80CC\u666F")) + (multi ? ic("members", "people", "\u7FA4\u6210\u5458") : ic("memory", "leaf", "\u89D2\u8272\u77E5\u9053\u4EC0\u4E48"))) + '<div class="fill"></div>' + btn("pace", "<span data-pace>" + paceLabel() + "</span>", "tint", "\u63A5\u8BDD\u8BBE\u7F6E") + (!mobile ? ic("reply", "spark", "\u9884\u89C8\u4E00\u6B21\u56DE\u590D") : "") + btn("send", "\u53D1\u9001" + (mobile ? "" : icon("send")), "primary") + "</div></div></section>";
+      const pace = btn("pace", "<span data-pace>" + paceLabel() + "</span>", "tint", "\u63A5\u8BDD\u8BBE\u7F6E");
+      const details = (mobile ? pace : "") + (authenticated ? ic("sync", "data", "\u540C\u6B65\u8FD9\u6BB5\u804A\u5929") : "") + ic("find", "search", "\u67E5\u804A\u5929\u8BB0\u5F55") + ic("settings", "dots", "\u804A\u5929\u8BBE\u7F6E");
+      return '<section id="room"><div class="row top">' + ic("back", "back", "\u8FD4\u56DE\u804A\u5929\u5217\u8868", "phone") + btn("settings", picture2(selected), "avatar pc", "\u804A\u5929\u8D44\u6599") + '<div class="fill"><h2>' + safe(nickname(selected)) + "</h2><small>" + safe(caption2) + "</small></div>" + (multi ? '<span class="online">' + icon("people") + "\u81EA\u7531\u804A\u5929</span>" : btn("settings", icon("book") + (p.rate ? "\u6BCF\u5929\u8BFB " + p.rate + " \u7AE0" : "\u6682\u505C\u9605\u8BFB"), "online")) + details + '</div><div class="thread scroll fill ' + safe(r.bg) + '" id="messages"><div class="date">' + (multi ? "\u79C1\u804A\u4E0D\u4F1A\u5E26\u8FDB\u7FA4\u91CC" : "\u53EA\u6709\u4F60\u548C\u8FD9\u4F4D\u670B\u53CB") + "</div>" + r.messages.map((line, i) => message(line, i, r, multi, media)).join("") + (!r.messages.length ? '<div class="empty">' + (natural.settings(selected)?.left ? "\u8BF4\u53E5\u5F00\u573A\u767D\u5427\u3002" : "\u5F00\u542F\u81EA\u7136\u63A5\u8BDD\u540E\uFF0C\u53D1\u5B8C\u6D88\u606F\u5C31\u80FD\u7B49\u5BF9\u65B9\u56DE\u3002") + "</div>" : "") + '</div><div class="composer"><textarea id="draft" rows="1" enterkeyhint="enter" autocomplete="off" aria-label="\u8F93\u5165\u6D88\u606F" placeholder="' + safe(multi ? "\u53D1\u6D88\u606F\u7ED9\u7FA4\u91CC\u7684\u670B\u53CB\u2026" : "\u7ED9" + nickname(selected) + "\u53D1\u6D88\u606F\u2026") + '">' + safe(drafts[selected]) + '</textarea><div class="row">' + (ic("stickers", "smile", "\u53D1\u8868\u60C5\u5305") + (mobile ? "" : ic("settings", "swatch", "\u804A\u5929\u80CC\u666F")) + (multi ? ic("members", "people", "\u7FA4\u6210\u5458") : ic("memory", "leaf", "\u89D2\u8272\u77E5\u9053\u4EC0\u4E48"))) + '<div class="fill"></div>' + (mobile ? "" : pace) + (!mobile ? ic("reply", "spark", "\u9884\u89C8\u4E00\u6B21\u56DE\u590D") : "") + btn("send", "\u53D1\u9001" + (mobile ? "" : icon("send")), "primary") + "</div></div></section>";
     }
     function render() {
       stop();
@@ -2268,6 +2500,7 @@
         await flush();
       } catch (e) {
         if (!closed && natural.current(job, room)) {
+          pausedNow.add(id);
           $("#incoming")?.remove();
           natural.disable(id);
           notice("\u63A5\u8BDD\u5DF2\u6682\u505C\u3002\u4F60\u7684\u6D88\u606F\u4ECD\u5728\uFF0C\u68C0\u67E5\u7F51\u7EDC\u548C\u5BC6\u94A5\u540E\u53EF\u91CD\u65B0\u5F00\u542F\u3002");
@@ -2297,8 +2530,9 @@
     function replyOptions(forRoom = false) {
       const here = forRoom && !!selected && !!rooms[selected];
       const keyField = "<label>DeepSeek \xB7 " + safe(runtime.model) + '<input class="field" id="sessionKey" type="password" autocomplete="off" maxlength="256" placeholder="' + (apiKey ? "\u5DF2\u8BBE\u7F6E\uFF0C\u7559\u7A7A\u6CBF\u7528\u672C\u6B21\u5BC6\u94A5" : "\u8F93\u5165\u672C\u6B21\u4F7F\u7528\u7684 API Key") + '"></label>';
-      const keep = "<small>\u5BC6\u94A5\u53EA\u5728\u672C\u6B21\u89D2\u8272\u5BF9\u8BDD\u4E2D\u4F7F\u7528\uFF0C\u8FD4\u56DE\u9996\u9875\u5C31\u6E05\u9664\u3002\u6A21\u578B\u670D\u52A1\u5546\u6309\u7528\u91CF\u8BA1\u8D39\u3002</small>";
-      if (!here) return sheet("\u63A5\u8BDD\u4E0E\u6A21\u578B\u8BBE\u7F6E", "<p>\u5148\u8BBE\u7F6E\u672C\u6B21\u5BC6\u94A5\uFF0C\u518D\u8FDB\u5165\u60F3\u804A\u5929\u7684\u597D\u53CB\u6216\u7FA4\u804A\uFF0C\u70B9\u300C\u5F00\u542F\u63A5\u8BDD\u300D\u3002\u5404\u804A\u5929\u72EC\u7ACB\u6388\u6743\u3002</p>" + keyField + keep + btn("sessionKey", "\u672C\u6B21\u4F7F\u7528", "wide primary") + (apiKey ? btn("clearSession", "\u6E05\u9664\u5BC6\u94A5\u5E76\u505C\u6B62\u63A5\u8BDD", "wide lite") : ""));
+      const persist = device?.supported ? '<label class="vaultToggle"><input type="checkbox" id="keepChat" checked>\u4FDD\u5B58\u5728\u6B64\u8BBE\u5907\uFF0C\u4E4B\u540E\u53D1\u6D88\u606F\u81EA\u52A8\u63A5\u8BDD</label><small>\u4EC5\u6B64\u8D26\u53F7\u3002\u79C1\u804A\u548C\u7FA4\u804A\u5747\u751F\u6548\uFF0C\u6BCF\u6B21\u8FDB\u5165\u89D2\u8272\u7A7A\u95F4\u91CD\u8BBE\u6B21\u6570\u4E0A\u9650\uFF0C\u4E3B\u52A8\u6765\u4FE1\u4EC5\u8FD9\u6B21\u3002\u5BC6\u94A5\u4E0D\u53C2\u4E0E\u540C\u6B65\u3002</small>' : "";
+      const keep = device?.supported ? persist + "<small>DeepSeek \u6309\u7528\u91CF\u8BA1\u8D39\u3002\u4EC5\u4FDD\u5B58\u5BC6\u94A5\u53EF\u5728\u9996\u9875\u8BBE\u7F6E\u4E2D\u64CD\u4F5C\u3002</small>" : "<small>\u5BC6\u94A5\u53EA\u5728\u672C\u6B21\u89D2\u8272\u5BF9\u8BDD\u4E2D\u4F7F\u7528\uFF0C\u8FD4\u56DE\u9996\u9875\u5C31\u6E05\u9664\u3002\u6A21\u578B\u670D\u52A1\u5546\u6309\u7528\u91CF\u8BA1\u8D39\u3002</small>";
+      if (!here) return sheet("\u63A5\u8BDD\u4E0E\u6A21\u578B\u8BBE\u7F6E", "<p>\u5148\u8BBE\u7F6E\u672C\u6B21\u5BC6\u94A5\uFF0C\u518D\u8FDB\u5165\u60F3\u804A\u5929\u7684\u597D\u53CB\u6216\u7FA4\u804A\uFF0C\u70B9\u300C\u5F00\u542F\u63A5\u8BDD\u300D\u3002\u5404\u804A\u5929\u72EC\u7ACB\u6388\u6743\u3002</p>" + keyField + keep + btn("sessionKey", device?.supported ? "\u4FDD\u5B58\u804A\u5929\u8BBE\u7F6E" : "\u672C\u6B21\u4F7F\u7528", "wide primary") + (apiKey || device?.saved ? btn("clearSession", "\u6E05\u9664\u672C\u673A\u5BC6\u94A5\u5E76\u505C\u6B62\u63A5\u8BDD", "wide lite") : ""));
       const auth = natural.settings(selected);
       const r = rooms[selected];
       const pending = r.messages.at(-1)?.[0] === "self" && !r.forgotten?.includes(r.messages.at(-1)[2]);
@@ -2308,14 +2542,17 @@
       const previewText = prompt(state, selected, nextSpeaker(state, r), replay(r, provenance(r)));
       const interval = multi ? "" : '<label>\u5BF9\u65B9\u4E3B\u52A8\u627E\u6211<select class="field" id="helloDelay">' + choice(0, "\u5173\u95ED") + choice(5, "5 \u5206\u949F\u540E") + choice(20, "20 \u5206\u949F\u540E") + choice(60, "1 \u5C0F\u65F6\u540E") + "</select></label>";
       const options = '<div class="paceOptions"><label>\u672C\u6B21\u6700\u591A\u63A5\u8BDD<select id="replyLimit" class="field"><option value="5">5 \u6B21</option><option value="20" selected>20 \u6B21</option><option value="50">50 \u6B21</option></select></label>' + interval + "</div>";
-      sheet("\u81EA\u7136\u63A5\u8BDD", '<div class="paceIntro"><b>' + safe(nickname(selected)) + "</b><small>\u8FDE\u53D1\u51E0\u53E5\uFF0C\u4E00\u8D77\u56DE\u590D\u3002" + note + "</small></div>" + (auth ? btn("endAuto", "\u5173\u95ED\u8FD9\u6BB5\u804A\u5929\u7684\u81EA\u52A8\u63A5\u8BDD", "wide tint") : "") + keyField + options + (multi ? "" : "<small>\u4E3B\u52A8\u6765\u4FE1\u4E5F\u5360\u4E00\u6B21\uFF0C\u7B49\u4F60\u56DE\u5E94\u624D\u4F1A\u518D\u6765\u3002\u4EC5\u5728\u8FD9\u6BB5\u79C1\u804A\u6216\u804A\u5929\u5217\u8868\u6253\u5F00\u65F6\u751F\u6548\u3002</small>") + '<details class="advanced"><summary>\u67E5\u770B\u4F1A\u53D1\u7ED9\u6A21\u578B\u7684\u5185\u5BB9</summary><small>\u5185\u5BB9\u968F\u65B0\u6D88\u606F\u3001\u9605\u8BFB\u8FDB\u5EA6\u548C\u8BB0\u5FC6\u66F4\u65B0\u3002\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u5373\u4F7F\u505C\u6B62\u4E5F\u53EF\u80FD\u8BA1\u8D39\u3002</small><pre>' + safe(previewText) + "</pre></details><small>DeepSeek \u6309\u7528\u91CF\u8BA1\u8D39\u3002\u6388\u6743\u4EC5\u9650\u6B64\u804A\u5929\uFF0C\u8FD4\u56DE\u9996\u9875\u6E05\u9664\u5BC6\u94A5\u548C\u6388\u6743\u3002</small>" + btn("enableNatural", pending ? "\u5F00\u542F\u5E76\u63A5\u4E0A\u6700\u540E\u4E00\u53E5" : "\u5F00\u542F\u81EA\u7136\u63A5\u8BDD", "wide primary") + (r.messages.length ? btn("reply", "\u53EA\u9884\u89C8\u8FD9\u4E00\u6B21\u56DE\u590D", "wide lite") : "") + (apiKey ? btn("clearSession", "\u6E05\u9664\u5BC6\u94A5\u5E76\u505C\u6B62\u5168\u90E8\u63A5\u8BDD", "wide lite") : ""));
+      sheet("\u81EA\u7136\u63A5\u8BDD", '<div class="paceIntro"><b>' + safe(nickname(selected)) + "</b><small>\u8FDE\u53D1\u51E0\u53E5\uFF0C\u4E00\u8D77\u56DE\u590D\u3002" + note + "</small></div>" + (auth ? btn("endAuto", "\u5173\u95ED\u8FD9\u6BB5\u804A\u5929\u7684\u81EA\u52A8\u63A5\u8BDD", "wide tint") : "") + keyField + options + persist + (multi ? "" : "<small>\u4E3B\u52A8\u6765\u4FE1\u4E5F\u5360\u4E00\u6B21\uFF0C\u7B49\u4F60\u56DE\u5E94\u624D\u4F1A\u518D\u6765\u3002\u4EC5\u5728\u8FD9\u6BB5\u79C1\u804A\u6216\u804A\u5929\u5217\u8868\u6253\u5F00\u65F6\u751F\u6548\u3002</small>") + '<details class="advanced"><summary>\u67E5\u770B\u4F1A\u53D1\u7ED9\u6A21\u578B\u7684\u5185\u5BB9</summary><small>\u5185\u5BB9\u968F\u65B0\u6D88\u606F\u3001\u9605\u8BFB\u8FDB\u5EA6\u548C\u8BB0\u5FC6\u66F4\u65B0\u3002\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u5373\u4F7F\u505C\u6B62\u4E5F\u53EF\u80FD\u8BA1\u8D39\u3002</small><pre>' + safe(previewText) + "</pre></details>" + (device?.supported ? "<small>DeepSeek \u6309\u7528\u91CF\u8BA1\u8D39\u3002\u53EF\u4E3A\u6BCF\u6BB5\u804A\u5929\u5355\u72EC\u5173\u95ED\u3002</small>" : "<small>DeepSeek \u6309\u7528\u91CF\u8BA1\u8D39\u3002\u8FD4\u56DE\u9996\u9875\u6E05\u9664\u4E34\u65F6\u5BC6\u94A5\u3002</small>") + btn("enableNatural", pending ? "\u5F00\u542F\u5E76\u63A5\u4E0A\u6700\u540E\u4E00\u53E5" : "\u5F00\u542F\u81EA\u7136\u63A5\u8BDD", "wide primary") + (r.messages.length ? btn("reply", "\u53EA\u9884\u89C8\u8FD9\u4E00\u6B21\u56DE\u590D", "wide lite") : "") + (apiKey || device?.saved ? btn("clearSession", "\u6E05\u9664\u672C\u673A\u5BC6\u94A5\u5E76\u505C\u6B62\u5168\u90E8\u63A5\u8BDD", "wide lite") : ""));
     }
-    function enableNatural() {
-      const key = $("#sessionKey").value.trim() || apiKey;
+    async function enableNatural() {
+      let key = $("#sessionKey").value.trim() || apiKey;
       if (!/^[!-~]{1,256}$/.test(key)) throw Error("\u8BF7\u5148\u586B\u5199\u672C\u6B21\u804A\u5929\u4F7F\u7528\u7684\u5BC6\u94A5");
       const room = rooms[selected];
       const limit = Number($("#replyLimit").value);
       const minutes = Number($("#helloDelay")?.value || 0);
+      if ($("#keepChat")?.checked) key = await device.remember(key, limit, selected);
+      else if (device?.saved && device.automatic(selected)) await device.remember(storedModel, device.limit, selected, true);
+      pausedNow.delete(selected);
       if (apiKey !== key) natural.destroy();
       apiKey = key;
       natural.enable(selected, room, limit, minutes);
@@ -2411,6 +2648,7 @@
         if (mobile && thread && thread.querySelectorAll(".message").length === r.messages.length - 1) {
           stop();
           $("#draft").value = "";
+          $("#draft").style.height = "";
           thread.querySelector(".empty")?.remove();
           thread.insertAdjacentHTML("beforeend", message(r.messages.at(-1), r.messages.length - 1, r, group(selected), new Map(r.media)));
           thread.scrollTop = thread.scrollHeight;
@@ -2740,8 +2978,9 @@
         case "replies":
           return replyOptions();
         case "sessionKey": {
-          const next = $("#sessionKey").value.trim();
+          let next = $("#sessionKey").value.trim() || apiKey;
           if (!/^[!-~]{1,256}$/.test(next)) throw Error("\u8BF7\u68C0\u67E5 API Key");
+          if ($("#keepChat")?.checked) next = await device.remember(next, device.limit || 20);
           fromPreferences = false;
           natural.destroy();
           apiKey = next;
@@ -2752,6 +2991,7 @@
           return;
         }
         case "clearSession":
+          if (device?.saved) await device.forget();
           fromPreferences = false;
           natural.destroy();
           apiKey = "";
@@ -2844,6 +3084,8 @@
         case "generate":
           return generate();
         case "endAuto":
+          if (device?.saved) await device.remember(storedModel, device.limit, selected, true);
+          pausedNow.add(selected);
           natural.disable(selected);
           modal.close();
           modal.innerHTML = "";
@@ -2904,6 +3146,10 @@
       if (e.target.id === "search") list(e.target.value.trim());
       if (e.target.id === "draft") {
         drafts[selected] = e.target.value;
+        if (mobile) {
+          e.target.style.height = "auto";
+          e.target.style.height = Math.min(112, e.target.scrollHeight + 2) + "px";
+        }
         save();
       }
     });
