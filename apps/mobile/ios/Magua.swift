@@ -1,6 +1,9 @@
 import UIKit
 import UniformTypeIdentifiers
 import WebKit
+import UserNotifications
+import EventKit
+import EventKitUI
 
 @main
 final class Magua: UIResponder, UIApplicationDelegate {}
@@ -26,7 +29,7 @@ private final class MessageRelay: NSObject, WKScriptMessageHandler {
     }
 }
 
-private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate {
+private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKNavigationDelegate, UIDocumentPickerDelegate, EKEventEditViewDelegate, UNUserNotificationCenterDelegate {
     private var web: WKWebView!
     private let files = Bundle.main.bundleURL.appendingPathComponent("web",isDirectory:true)
     private let api = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
@@ -37,6 +40,11 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let relay = MessageRelay()
         relay.owner = self
         config.userContentController.add(relay,name:"magua")
+        let saved=UserDefaults.standard.string(forKey:"writingStyle") ?? ""
+        let style=Self.validStyle(saved) ? saved : "medium:normal"
+        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaWritingStyle='\(style)'",
+                               injectionTime:.atDocumentStart,forMainFrameOnly:true)
+        config.userContentController.addUserScript(start)
         web = WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
@@ -46,7 +54,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let safe = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([web.leadingAnchor.constraint(equalTo:safe.leadingAnchor),
             web.trailingAnchor.constraint(equalTo:safe.trailingAnchor),web.topAnchor.constraint(equalTo:safe.topAnchor),
-            web.bottomAnchor.constraint(equalTo:safe.bottomAnchor)])
+            web.bottomAnchor.constraint(equalTo:view.keyboardLayoutGuide.topAnchor)])
         web.loadFileURL(files.appendingPathComponent("index.html"),allowingReadAccessTo:files)
     }
 
@@ -72,17 +80,48 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
               message.frameInfo.request.url?.path == files.appendingPathComponent("index.html").path,
               let json = message.body as? String,
               let obj = try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any],
-              let id = obj["id"] as? Int, let op = obj["op"] as? String, let mode = obj["mode"] as? String else { return }
+              let id = obj["id"] as? Int, let op = obj["op"] as? String else { return }
         let text = obj["text"] as? String ?? ""
         switch op {
+        #if MAGUA_SMOKE
+        case "capture":
+            guard ["home","settings","style","chat","pace","tools","writing","relaunch"].contains(text) else {
+                result(id,false,"invalid-stage");return
+            }
+            let config=WKSnapshotConfiguration()
+            config.afterScreenUpdates=true
+            web.takeSnapshot(with:config){ image,_ in
+                guard let bytes=image?.pngData() else {self.result(id,false,"invalid-snapshot");return}
+                do {
+                    try bytes.write(to:FileManager.default.temporaryDirectory.appendingPathComponent(text+".png"),options:.atomic)
+                    self.result(id,true,"captured")
+                } catch {self.result(id,false,"capture-failed")}
+            }
+        #endif
+        case "writingStyle":
+            guard let style=obj["style"] as? String,Self.validStyle(style) else{result(id,false,"请核对排版");return}
+            UserDefaults.standard.set(style,forKey:"writingStyle")
+            result(id,true,style)
+        case "phoneAction": phoneAction(id,obj)
         case "export", "pick":
             choose(id,name:op == "export" ? obj["name"] as? String : nil,text:text)
         case "cancelReply":
             if let target=obj["target"] as? Int { tasks.removeValue(forKey:target)?.cancel() }
             result(id,true,"ok")
         case "model","modelStream":
+            #if MAGUA_SMOKE
+            guard op=="modelStream", obj["key"] as? String=="fixture-only",
+                  text.contains("我有两张船票"),text.contains("明天去渡口") else {
+                result(id,false,"unexpected-fixture");return
+            }
+            let line="那就还坐早班船。我在老地方等你。"
+            web.callAsyncJavaScript("window.maguaChunk(id,text);window.maguaResult(id,true,text)",
+                                  arguments:["id":id,"text":line],in:nil,in:.page,completionHandler:nil)
+            #else
             ask(id,text,stream:op=="modelStream",key:obj["key"] as? String ?? "")
+            #endif
         default:
+            guard let mode=obj["mode"] as? String else {result(id,false,"请选择空间");return}
             let vault = obj["vault"] as? String
             guard obj["vault"] == nil || vault != nil else { result(id,false,"账号格式无效"); return }
             let base = obj["base"] as? Int ?? -1
@@ -97,13 +136,120 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         }
     }
 
+    private static func validStyle(_ value:String) -> Bool {
+        let parts=value.components(separatedBy:":")
+        return parts.count==2 && ["small","medium","large"].contains(parts[0])
+            && ["compact","normal","loose"].contains(parts[1])
+    }
+
+    private var eventID:Int?
+    private var eventStore:EKEventStore?
+
+    func eventEditViewController(_ editor:EKEventEditViewController, didCompleteWith action:EKEventEditViewAction) {
+        let id=eventID
+        eventID=nil
+        eventStore=nil
+        editor.dismiss(animated:true) { [weak self] in
+            if let id=id { self?.result(id,true,action == .saved ? "saved" : "cancelled") }
+        }
+    }
+
+    func userNotificationCenter(_ center:UNUserNotificationCenter, willPresent notification:UNNotification,
+                                withCompletionHandler done:@escaping (UNNotificationPresentationOptions)->Void) {
+        done([.banner,.sound])
+    }
+
+    private func phoneAction(_ id:Int,_ request:[String:Any]) {
+        guard view.window?.windowScene?.activationState == .foregroundActive,
+              presentedViewController == nil, pickerID == nil, eventID == nil else {
+            result(id,false,"请回到麻瓜后再试")
+            return
+        }
+        func value(_ field:String,_ limit:Int)->String? {
+            guard let text=request[field] as? String,!text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,
+                  text.utf16.count<=limit,!text.contains("\0") else {return nil}
+            return text
+        }
+        func minutes()->Int? {
+            guard let number=request["minutes"] as? NSNumber,CFGetTypeID(number) != CFBooleanGetTypeID(),
+                  number.doubleValue==Double(number.intValue),(1...180).contains(number.intValue) else{return nil}
+            return number.intValue
+        }
+        switch request["task"] as? String {
+        case "timer":
+            guard let duration=minutes() else{result(id,false,"请检查计时分钟数");return}
+            let center=UNUserNotificationCenter.current()
+            center.delegate=self
+            center.requestAuthorization(options:[.alert,.sound]) { granted,_ in
+                DispatchQueue.main.async {
+                    guard granted else {self.result(id,false,"请在 iPhone 设置中允许麻瓜发送通知，再开始计时");return}
+                    guard self.view.window?.windowScene?.activationState == .foregroundActive else {
+                        self.result(id,false,"已暂停，请回到麻瓜后重新确认");return
+                    }
+                    let content=UNMutableNotificationContent()
+                    content.title="写作时间到"
+                    content.body="已专注 \(duration) 分钟，休息一下吧。"
+                    content.sound = .default
+                    let trigger=UNTimeIntervalNotificationTrigger(timeInterval:Double(duration*60),repeats:false)
+                    let note=UNNotificationRequest(identifier:"writing-"+UUID().uuidString,content:content,trigger:trigger)
+                    center.add(note){ error in
+                        DispatchQueue.main.async {
+                            self.result(id,error==nil,error==nil ? "scheduled":"未能安排提醒")
+                        }
+                    }
+                }
+            }
+        case "calendar":
+            guard #available(iOS 17.0,*) else {result(id,false,"请改存为日历文件，再导入日历");return}
+            guard let raw=request["start"] as? Double,raw.isFinite,let duration=minutes(),
+                  let title=value("title",80) else {result(id,false,"请核对日程内容");return}
+            let start=Date(timeIntervalSince1970:raw/1000)
+            guard start.timeIntervalSinceNow>0 && start.timeIntervalSinceNow<=366*86400 else {
+                result(id,false,"请核对日程时间");return
+            }
+            let store=EKEventStore()
+            let event=EKEvent(eventStore:store)
+            event.title=title
+            event.startDate=start
+            event.endDate=start.addingTimeInterval(Double(duration*60))
+            let editor=EKEventEditViewController()
+            editor.eventStore=store
+            editor.event=event
+            editor.editViewDelegate=self
+            editor.isModalInPresentation=true
+            eventID=id
+            eventStore=store
+            present(editor,animated:true)
+        case "open","search":
+            guard value("app",40)=="地图" else {result(id,false,"此版本只支持苹果地图");return}
+            var parts=URLComponents(string:"https://maps.apple.com/")
+            if request["task"] as? String == "search" {
+                guard let query=value("query",80) else{result(id,false,"请核对搜索词");return}
+                parts?.queryItems=[URLQueryItem(name:"q",value:query)]
+            }
+            guard let url=parts?.url else {result(id,false,"请核对地点");return}
+            UIApplication.shared.open(url,options:[.universalLinksOnly:true]) { ok in
+                self.result(id,ok,ok ? "opened":"未能打开苹果地图")
+            }
+        case "share":
+            guard let text=value("excerpt",2000) else {result(id,false,"请先核对选段");return}
+            let sheet=UIActivityViewController(activityItems:[text],applicationActivities:nil)
+            sheet.popoverPresentationController?.sourceView=view
+            sheet.popoverPresentationController?.sourceRect=CGRect(x:view.bounds.midX,y:view.bounds.midY,width:1,height:1)
+            sheet.completionWithItemsHandler={ [weak self] _,done,_,error in
+                self?.result(id,error==nil,error != nil ? "未能分享选段" : (done ? "shared":"cancelled"))
+            }
+            present(sheet,animated:true)
+        default: result(id,false,"不支持这个操作")
+        }
+    }
     private var pickerID: Int?
     private var exporting: URL?
     private func choose(_ id: Int, name: String?, text: String) {
         guard pickerID == nil else { result(id,false,"请先完成当前选择"); return }
         let picker: UIDocumentPickerViewController
         if let name=name {
-            guard (name as NSString).lastPathComponent == name && (name.hasSuffix(".md") || name.hasSuffix(".json"))
+            guard (name as NSString).lastPathComponent == name && (name.hasSuffix(".md") || name.hasSuffix(".json") || name.hasSuffix(".ics"))
                 else { result(id,false,"文件名无效");return }
             do {
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)

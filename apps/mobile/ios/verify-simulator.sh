@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 work=$(mktemp -d "${TMPDIR:-/tmp}/magua-iphone.XXXXXXXX")
 echo "Logs and test build: $work"
 plutil -lint Info.plist Magua.xcodeproj/project.pbxproj
-xcodebuild -project Magua.xcodeproj -target Magua -configuration Debug -sdk iphonesimulator \
+xcodebuild -quiet -project Magua.xcodeproj -target Magua -configuration Debug -sdk iphonesimulator \
   CONFIGURATION_BUILD_DIR="$work/build" OBJROOT="$work/obj" SYMROOT="$work/sym" \
   ARCHS="$(uname -m)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAGUA_SMOKE CODE_SIGNING_ALLOWED=NO build
 app="$work/build/Magua.app"
@@ -48,3 +48,12 @@ for expected in saved reopened; do
   xcrun simctl terminate "$device" "$bundle"
   echo "Magua: $expected"
 done
+
+if [[ -n "${MAGUA_SCREENS:-}" ]]; then
+  mkdir -p "$MAGUA_SCREENS"
+  for name in home settings style tools pace chat writing relaunch; do
+    test -s "$home/tmp/$name.png"
+    cp "$home/tmp/$name.png" "$MAGUA_SCREENS/$name.png"
+  done
+  cp "$work/saved.png" "$work/reopened.png" "$MAGUA_SCREENS/"
+fi

@@ -1,6 +1,6 @@
 // Friend and manuscript cold-start test, only bundled in the verification app.
 // Use the real Swift disk bridge with synthetic namespaces. No live account or provider.
-if(typeof window.MaguaAvailability!=='function'||typeof crypto.subtle?.deriveKey!=='function')return 'client-missing'
+if(!window.maguaHandset||!window.MaguaPhone||window.MaguaAccount)return 'client-missing'
 const previous=window.maguaResult
 let n=900000
 async function store(op,vault,text){
@@ -37,39 +37,73 @@ async function until(fn){
 const q=s=>document.querySelector(s)
 async function click(s){(await until(()=>q(s))).click();await sleep()}
 const d=name=>'[data-do="'+name+'"]'
-const text='合成手稿在冷启动后仍可读取'
+const text='渡船靠岸时，雨停了。\n\n阿宁把船票翻了个面，背后的日期竟是明天。'
+async function capture(stage){
+ await document.fonts.ready
+ await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+ const response=await store('capture',undefined,stage)
+ if(!response.ok)throw Error('capture')
+}
+if(first.value===null){
+ await capture('home')
+ await click(d('phone:settings'))
+ await capture('settings')
+ await click(d('phone:display'))
+ q('input[name=font][value=large]').click()
+ await capture('style')
+ await click(d('phone:saveStyle'))
+ await until(()=>q(d('phone:display')))
+ await click(d('close'))
+ await click(d('phone:tools'))
+ await click(d('phone:routine'))
+ await until(()=>q('.steps'))
+ await capture('tools')
+ await click(d('phone:cancel'))
+}else if(document.documentElement.dataset.font!=='large')return 'style-not-restored'
 await click('[data-do="enter"][data-index="2"]')
 const root=await until(()=>Array.from(document.body.children).find(x=>x.shadowRoot)?.shadowRoot)
 const f=selector=>root.querySelector(selector)
 async function tap(action){(await until(()=>f('[data-act="'+action+'"]'))).click();await sleep()}
 await until(()=>f('#inbox'))
 const existing=!!f('.chatrow')
+if(existing!==(first.value!==null))return 'incomplete-relaunch'
 if(!existing){
  await tap('add')
- f('#book').value='0'
- f('#book').dispatchEvent(new Event('change'))
+ await until(()=>f('#book'))
  f('#name').value='裴舟'
  await tap('confirmAdd')
  await until(()=>f('#draft'))
- f('#draft').value='明天去渡口'
- f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
- await tap('send')
- await until(()=>f('#context'))
- await tap('close')
-}else if(!f('#rows').textContent.includes('明天去渡口'))return 'friend-mismatch'
-await tap('home')
-await click(d('enter'))
-await until(()=>q(d('new')))
-if(existing!==(first.value!==null))return 'incomplete-relaunch'
-if(existing){
- await click(d('open'))
- return (await until(()=>q('#page'))).value===text?'reopened':'mismatch'
+ await tap('pace')
+ await capture('pace')
+ f('#sessionKey').value='fixture-only'
+ await tap('enableNatural')
+ for(const msg of ['明天去渡口吗？','我有两张船票。']){
+   f('#draft').value=msg
+   f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
+   await tap('send')
+ }
+ await until(()=>f('#messages').textContent.includes('我在老地方等你'))
+ if(f('#overlay').open||f('#messages').querySelectorAll('.message').length!==3)return 'wrong-turns'
+ await capture('chat')
+}else{
+ if(!f('#rows').textContent.includes('我在老地方等你'))return 'friend-mismatch'
+ f('.chatrow').click()
+ await until(()=>f('#draft'))
+ if(f('[data-pace]').textContent!=='开启接话')return 'authorization-persisted'
 }
-await click(d('new'))
-q('#title').value='渡口'
+await tap('home')
+await click(d('phone:continue'))
+if(existing){
+ if((await until(()=>q('#page'))).value!==text)return 'mismatch'
+ await capture('relaunch')
+ return 'reopened'
+}
+await until(()=>q('#title'))
+q('#title').value='月河来信'
 await click(d('create'))
 const page=await until(()=>q('#page'))
 page.value=text
 page.dispatchEvent(new Event('input',{bubbles:true}))
 await until(()=>q('#status').textContent==='已存本机')
+await capture('writing')
 return 'saved'

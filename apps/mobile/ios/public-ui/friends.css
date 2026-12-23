@@ -116,3 +116,79 @@ button:disabled{opacity:.6}
 .stickers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tileSticker{height:auto;padding:6px 0;border-radius:14px;background:#f2f6f3}.sticker{display:flex;align-items:center;flex-direction:column;max-width:100%;font-size:14px;font-weight:650;line-height:1.5}.sticker svg{width:88px;max-width:100%;height:auto}.thread .sticker{padding:4px 6px;color:#293f37;text-shadow:1px 1px 2px white,-1px -1px 2px white}#memo{min-height:100px;resize:vertical}
 
 .listen{padding:5px 8px;color:#484568;font-size:13px;background:#ffffffe6;border-radius:12px;margin-top:3px}@media(max-width:430px){.composer .row{flex-wrap:wrap;gap:2px}.composer .ic{width:36px;height:40px}.composer .primary,.composer .tint{padding:9px}.composer .row .fill{min-width:0}}
+
+.stamp{display:block;width:120px;max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;border-radius:14px;margin:0 auto}
+.stampLink{padding:0;background:transparent;max-width:124px}
+.tileSticker .stamp{width:76px;margin:0 auto 6px}
+.tileSticker small{display:block;overflow-wrap:anywhere;padding:0 4px}
+.autoOff{display:block;padding:6px 12px;background:#eeedf9;color:#494171;font-size:13px;border-radius:14px;margin:0 auto 6px}
+.marked .bubble{outline:3px solid #a08046;outline-offset:2px}
+#partial{overflow:auto;max-height:28vh;white-space:pre-wrap}
+
+/* Android runs inside an inset-aware WebView. Keep navigation and actions in reach. */
+:host(.handsetChat){--rose:#6547bd;--pink:#f2effe;--sub:#626879;--muted:#f2f2f7;font:15px/1.55 system-ui,sans-serif}
+:host(.handsetChat) .primary{background:#6547bd}
+:host(.handsetChat) .nav.active{background:var(--pink)}
+:host(.handsetChat) #app{height:100%;min-height:0}
+:host(.handsetChat) .ibhead h1{font-size:21px;font-family:inherit}
+:host(.handsetChat) .ic{min-width:44px;min-height:44px;flex-shrink:0}
+:host(.handsetChat) .search{min-height:46px}
+:host(.handsetChat) .filters button{min-height:42px}
+:host(.handsetChat) #app .actions button{min-height:46px}
+:host(.handsetChat) .footnote{padding:6px 18px;font-size:12px}
+:host(.handsetChat) .top{height:60px;gap:4px;padding:0 10px 0 4px}
+:host(.handsetChat) .top h2{font-family:inherit}
+:host(.handsetChat) .roomSettings{min-height:44px;min-width:48px;padding:0 6px;color:var(--rose)}
+:host(.handsetChat) .composer{padding:8px 12px;flex:none}
+:host(.handsetChat) .composer textarea{padding:10px 12px;line-height:24px;background:#f4f4f9;border-radius:16px;height:50px;font-size:16px;resize:none;border:1px solid var(--line)}
+:host(.handsetChat) .composer textarea:focus{outline:none;border-color:var(--rose)}
+:host(.handsetChat) .composer .row{padding-top:5px;gap:4px;flex-wrap:nowrap}
+:host(.handsetChat) #app .composer .tint,:host(.handsetChat) #app .composer .primary{min-height:44px;font-size:14px;padding:8px 14px;gap:4px}
+:host(.handsetChat) .composer .autoOff{min-height:40px}
+:host(.handsetChat) #overlay{position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;max-width:none;height:100%;max-height:none;padding:0 clamp(16px,5vw,24px) 28px;border:0;border-radius:0;overscroll-behavior:contain;scroll-padding-top:76px}
+:host(.handsetChat) #overlay::backdrop{background:var(--paper);backdrop-filter:none}
+:host(.handsetChat) .head{position:sticky;top:0;z-index:2;padding:6px 0;background:var(--paper);border-bottom:1px solid var(--line)}
+:host(.handsetChat) .head button{width:auto;color:var(--rose);gap:2px}
+:host(.handsetChat) .head h2{padding-right:clamp(0px,14vw,60px);text-align:center;font:600 19px/1.35 system-ui,sans-serif}
+:host(.handsetChat) #overlay .stack{max-width:600px;margin:auto;gap:15px}
+:host(.handsetChat) #overlay .stack button{min-height:44px}
+:host(.handsetChat) #overlay .row{flex-wrap:wrap;gap:8px}
+:host(.handsetChat) #overlay .option input[type=checkbox]{flex:0 0 22px;width:22px;height:22px}
+:host(.handsetChat) #overlay .option span{min-width:0}
+:host(.handsetChat) #overlay .field{display:block;min-height:46px;font-size:16px}
+:host(.handsetChat) .advanced{border-radius:14px;background:var(--pale);padding:0 14px}
+:host(.handsetChat) .advanced summary{padding:13px 0;color:var(--rose)}
+:host(.handsetChat) .advanced label{display:block;margin-bottom:16px}
+:host(.handsetChat) .advanced input{background:white}
+:host(.handsetChat) .advanced .pane{padding:8px 0}
+:host(.handsetChat) #suggest{margin:0}
+:host(.handsetChat) #source{margin-top:-8px}
+:host(.handsetChat) #toast{max-width:92vw;bottom:138px}
+@media(max-width:365px){
+ :host(.handsetChat) #app .composer .tint svg{display:none}
+ :host(.handsetChat) #app .composer .tint,:host(.handsetChat) #app .composer .primary{padding-inline:9px}
+ :host(.handsetChat) #app .composer .row{gap:2px}
+ :host(.handsetChat) .composer{padding-inline:8px}
+}
+@media(max-height:480px){
+ :host(.handsetChat) .top{height:50px}
+ :host(.handsetChat) .composer{padding-block:4px}
+ :host(.handsetChat) .composer textarea{height:44px}
+ :host(.handsetChat) .thread{padding:8px 12px}
+}
+
+@media(min-width:761px) and (max-height:520px){
+ :host(.handsetChat) #app{display:flex;flex-direction:column}
+ :host(.handsetChat) aside{flex-direction:row;order:3;flex:none;gap:0;background:white;justify-content:space-evenly;border:0;border-top:1px solid var(--line);padding:0 6px}
+ :host(.handsetChat) aside .fill,:host(.handsetChat) aside .vtag,:host(.handsetChat) .pc{display:none!important}
+ :host(.handsetChat) .phone{display:inline-flex}
+ :host(.handsetChat) .nav{height:46px;padding:2px 5px;width:19%;gap:6px;flex-direction:row}
+ :host(.handsetChat) #room,:host(.handsetChat) #inbox{flex:1;min-height:0;width:100%}
+ :host(.handsetChat) #app.read #inbox,:host(.handsetChat) #app.read aside,:host(.handsetChat) #app:not(.read) #room{display:none}
+}
+
+#app .unread{display:inline-block;padding:2px 7px;margin-right:6px;border-radius:12px;font-size:11px;font-weight:500;color:white;background:#ae3451}
+#app .composer [data-act=pace]{min-width:80px;white-space:nowrap}
+#app #incoming .say{background:#fff;border-radius:16px;padding:10px}
+#app #incoming .bubble{padding:4px 0}
+#overlay #sessionKey{width:100%}

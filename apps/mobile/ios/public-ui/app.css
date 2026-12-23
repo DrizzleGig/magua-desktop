@@ -75,3 +75,129 @@ summary{cursor:pointer}
 }
 
 #rememberOffline{appearance:auto;width:20px;height:20px;flex:none;accent-color:var(--accent)}
+
+/* The native activity already removes system bars and the IME from this viewport. */
+.handset{--serif:"Noto Serif CJK SC",serif;--gutter:clamp(14px,5vw,24px);--type:18px;--leading:1.9}
+.handset body{font-family:system-ui,sans-serif;letter-spacing:.01em}
+.handset button{min-height:46px;border-radius:14px;font-weight:500}
+.handset .primary{background:#6547bd}
+.handset #screen{padding:0 var(--gutter) 20px;max-width:640px}
+.handset .brand{padding:12px 0 0;font-size:21px;font-weight:700}
+.handset .brand img{width:38px;height:38px}
+.handset .brand button{margin-left:auto;padding-inline:8px}
+.handset .home{text-align:left}
+.handset .home h1{margin:clamp(14px,3.6dvh,36px) 0 18px;font:650 clamp(21px,6.2vw,27px)/1.35 system-ui,sans-serif}
+.handset .shortcuts,.handset .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.handset .shortcuts button{height:52px;font-size:16px}
+.handset .home h2{font-size:16px;font-weight:600;margin:clamp(18px,3.8dvh,32px) 0 12px}
+.handset .tiles{margin:0;max-width:none}
+.handset .tile{padding:clamp(12px,2.3dvh,20px) 14px;min-height:108px;gap:2px;box-shadow:0 3px 10px #28203506}
+.handset .tile>svg{width:23px;height:23px;color:var(--accent);margin-bottom:6px}
+.handset .tile span{font-size:17px;font-weight:600;margin:0}
+.handset .tile small{font-size:13px;margin:0;line-height:1.5}
+.handset .utility{margin-top:clamp(14px,3.2dvh,32px);background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.handset .utility button{gap:14px;margin:0;border:0;border-radius:0;padding:14px;background:transparent;box-shadow:none;font-size:16px}
+.handset .utility button+button{border-top:1px solid var(--line)}
+.handset .utility svg{color:var(--accent)}
+.handset .utility small,.handset dialog .listing small{margin-top:2px;font-weight:400;white-space:normal;font-size:13px}
+.handset nav{padding:6px 0;margin:0;gap:5px}
+.handset nav span{font-weight:600}
+.handset nav button{gap:2px;padding-inline:2px}
+.handset nav .flat{min-width:62px}
+.handset .shelf>.muted{margin:14px 0}
+.handset .shelf>.row{margin:16px 0 6px;justify-content:space-between}
+.handset .shelf .empty{display:flex;flex-direction:column;justify-content:center;margin:0;min-height:62dvh;align-items:center}
+.handset .shelf .empty h2{order:-1;font-weight:600;margin-bottom:10px}
+.handset .shelf .empty p{margin:0 0 4px}
+.handset .shelf .empty .row{display:grid;gap:6px;width:100%;max-width:225px;margin-top:22px}
+.handset .shelf .listing{padding:16px}
+.handset #screen.writing{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:6px}
+.handset .writing .stack{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
+.handset .writing nav{flex:none;border:none}
+.handset .writing .row{flex:none;flex-wrap:nowrap;gap:4px}
+.handset .writing .stack>.row:first-child{background:var(--surface);border-radius:12px}
+.handset .writing .fill[data-do="units"]{justify-content:flex-start;white-space:nowrap;overflow:hidden;display:block;text-overflow:ellipsis;background:none;text-align:left;color:var(--ink)}
+.handset .writing .source{flex:none;padding:8px 12px;max-height:22dvh}
+.handset .writing textarea.page{flex:1;min-height:80px;height:auto;width:100%;margin:0;resize:none;padding:10px 2px;font-size:var(--type);line-height:var(--leading);caret-color:var(--accent);scroll-padding:12px}
+.handset .writing textarea.page:focus{outline:none}
+.handset .metrics{border-top:1px solid var(--line)}
+.handset .metrics #status{padding-left:6px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.handset .writing .foot{padding-top:2px;border:0;gap:6px}
+.handset .writing .foot button{flex:1;gap:4px;padding:8px 2px;font-size:14px;white-space:nowrap}
+.handset .writing .foot svg{width:17px}
+.handset .writing .foot .primary{flex:1.2}
+.handset #sheet{position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:0 var(--gutter) 24px;overscroll-behavior:contain;scroll-padding-top:74px}
+.handset #sheet::backdrop{background:var(--paper)}
+.handset #sheet>.row{position:sticky;top:0;z-index:2;flex-wrap:nowrap;background:var(--paper);padding:6px 0;border-bottom:1px solid var(--line)}
+.handset #sheet>.row h2{font-size:19px;font-weight:600;line-height:1.35;text-align:center;padding-right:clamp(0px,14vw,60px)}
+.handset #sheet>.row button{padding:0 3px;gap:2px}
+.handset #sheet .stack{max-width:600px;margin:16px auto 0;gap:14px}
+.handset #sheet label{display:block;color:var(--ink);font-size:15px}
+.handset #sheet small{line-height:1.65}
+.handset #sheet .sectionLabel{margin:8px 0 -5px;font-size:14px;font-weight:600;color:var(--sub)}
+.handset #sheet .listing small:empty{display:none}
+.handset #sheet .listing{font-size:16px;margin-top:0;box-shadow:none}
+.handset #sheet .listing svg{color:var(--accent)}
+.handset #sheet.phonePage .stack{gap:10px;margin-top:12px}
+.handset #sheet.phonePage .listing{padding:10px 14px;border-radius:14px}
+.handset #sheet.phonePage .sectionLabel{margin:6px 0 -3px}
+.handset #sheet .excerpt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42dvh;overflow:auto}
+.handset #sheet input[type=date],.handset #sheet input[type=time]{min-width:0;width:100%;min-height:48px}
+.handset #sheet .stack>*{min-width:0}
+.handset #sheet .bad{scroll-margin-block:16px}
+.handset #sheet .choices{display:flex;gap:6px;background:var(--surface);border-radius:14px;padding:4px}
+.handset #sheet .choices label{flex:1;position:relative}
+.handset #sheet .choices input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0}
+.handset #sheet .choices span{display:block;border-radius:10px;text-align:center;line-height:46px}
+.handset .choices input:checked+span{background:#6547bd;color:white}
+.handset .choices input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.handset .sample{padding:20px 16px;border-radius:16px;background:var(--surface);font-family:var(--serif);font-size:var(--type);line-height:var(--leading)}
+[data-font="small"]{--type:16px}
+[data-font="large"]{--type:21px}
+[data-leading="compact"]{--leading:1.6}
+[data-leading="loose"]{--leading:2.2}
+@media(max-height:520px){
+ .handset .writing nav{padding:0}
+ .handset .writing .stack{gap:0}
+ .handset .writing .metrics button{min-height:42px}
+ .handset .writing .foot button{min-height:44px}
+ .handset .writing .source[open]{max-height:18dvh}
+ .handset #screen.writing{overflow:auto}
+}
+@media(max-width:350px){
+ .handset .tile{padding:12px 10px}
+ .handset .tile span{font-size:16px}
+ .handset .tile small{font-size:12px}
+ .handset .writing .foot svg{display:none}
+ .handset .writing .foot button{font-size:13px}
+ .handset .writing .metrics button{font-size:14px;padding-inline:4px}
+}
+
+@media(max-height:640px) and (orientation:portrait){
+ .handset .brand{padding-top:5px}
+ .handset .home h1{margin:10px 0 12px;font-size:21px}
+ .handset .shortcuts button{height:46px}
+ .handset .home h2{margin:15px 0 9px}
+ .handset .tiles{gap:9px}
+ .handset .tile{min-height:84px;padding:11px;display:grid;grid-template-columns:22px 1fr;column-gap:6px;align-content:center;align-items:center}
+ .handset .tile>svg{width:20px;height:20px;margin:0}
+ .handset .tile span{font-size:16px}
+ .handset .tile small{grid-column:1/-1;font-size:12px;line-height:1.6}
+ .handset .utility{margin-top:12px}
+ .handset .utility button{padding:9px 11px}
+}
+@media(max-height:425px) and (max-width:520px), (max-height:280px){
+ .handset .writing:has(#page:focus) .stack>.row:first-child{display:none}
+ .handset .writing:has(#page:focus) textarea.page{padding-block:4px}
+}
+@media(max-height:280px){
+ .handset .writing:has(#page:focus) nav{display:none}
+}
+
+@media(max-height:200px){
+ .handset .writing:has(#page:focus) .foot{display:none}
+}
+
+.handset #sheet .steps{margin:0;padding:0 0 0 26px}
+.handset #sheet .steps li{padding:12px 8px;border-bottom:1px solid var(--line);line-height:1.6}
+.handset #sheet .steps li::marker{color:var(--accent);font-weight:600}

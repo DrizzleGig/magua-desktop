@@ -1,5 +1,5 @@
 'use strict';(function(){
-window.maguaPlatform='2.0 · 公开测试'
+window.maguaPlatform='2.0 · 本机测试版'
 function portrait(){
  return new Promise((resolve,reject)=>{
    const file=document.createElement('input')
@@ -25,6 +25,9 @@ function portrait(){
 
 window.MaguaNative={
  isCompanion:()=>true,
+ apple:true,
+ phoneTools:()=>window.maguaHandset===true,
+ writingStyle:()=>window.maguaWritingStyle||'medium:normal',
  postMessage(json){
    const {id,op}=JSON.parse(json)
    if(op==='portrait'){
