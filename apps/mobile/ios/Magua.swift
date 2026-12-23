@@ -19,6 +19,12 @@ final class MaguaSceneDelegate: UIResponder, UIWindowSceneDelegate {
         window = main
         main.makeKeyAndVisible()
     }
+    func sceneWillResignActive(_ scene:UIScene) {
+        (window?.rootViewController as? LibraryScreen)?.foreground(false)
+    }
+    func sceneDidBecomeActive(_ scene:UIScene) {
+        (window?.rootViewController as? LibraryScreen)?.foreground(true)
+    }
 }
 
 // WebKit retains its handler. A disconnected scene must release its in-memory session.
@@ -109,6 +115,9 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             if let target=obj["target"] as? Int { tasks.removeValue(forKey:target)?.cancel() }
             result(id,true,"ok")
         case "model","modelStream":
+            if obj["natural"] as? Bool == true && view.window?.windowScene?.activationState != .foregroundActive {
+                result(id,false,"接话已暂停");return
+            }
             #if MAGUA_SMOKE
             guard op=="modelStream", obj["key"] as? String=="fixture-only",
                   text.contains("我有两张船票"),text.contains("明天去渡口") else {
@@ -134,6 +143,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                 }
             }
         }
+    }
+
+    func foreground(_ active:Bool) {
+        web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('maguaForeground',{detail:\(active)}))")
     }
 
     private static func validStyle(_ value:String) -> Bool {

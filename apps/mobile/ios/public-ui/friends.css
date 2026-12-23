@@ -192,3 +192,11 @@ button:disabled{opacity:.6}
 #app #incoming .say{background:#fff;border-radius:16px;padding:10px}
 #app #incoming .bubble{padding:4px 0}
 #overlay #sessionKey{width:100%}
+
+#overlay .paceOptions{display:flex;align-items:start;gap:12px}
+#overlay .paceOptions label{flex:1;min-width:0}
+#overlay .paceOptions select{width:100%;padding-inline:8px}
+#overlay .paceIntro{display:grid;gap:5px;padding:12px 14px;border-radius:16px;background:var(--pale)}
+#overlay .paceIntro small{line-height:1.55}
+#overlay .paceIntro b{overflow-wrap:anywhere}
+#overlay [data-act=enableNatural]{position:sticky;bottom:0;z-index:1;box-shadow:0 10px 0 var(--paper)}

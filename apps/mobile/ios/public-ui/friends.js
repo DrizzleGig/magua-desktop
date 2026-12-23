@@ -1980,6 +1980,7 @@
     let imported;
     let newPicture, fromPreferences = false;
     const natural = new NaturalChat(deliver);
+    let foreground = true;
     const names = { self: state.nickname || "\u6211" };
     const recents = () => Object.entries(rooms).sort((a, b) => b[1].changed - a[1].changed);
     let selected = recents()[0]?.[0], tab = "chat", filter = "all", expanded = false, onlyHere = false;
@@ -2222,10 +2223,11 @@
       else if (mobile && rooms[selected].messages.length === 1) notice("\u6D88\u606F\u5DF2\u4FDD\u5B58\uFF0C\u5F00\u542F\u63A5\u8BDD\u540E\u4F1A\u81EA\u52A8\u56DE\u590D");
     }
     function available(id) {
-      return !closed && id === selected && !document.hidden && !modal.open && tab === "chat" && !busy && !replyControl;
+      return !closed && foreground && id === selected && !document.hidden && !modal.open && tab === "chat" && !busy && !replyControl;
     }
     async function deliver(job) {
       const { id, kind } = job, room = rooms[id];
+      let appended = false;
       const valid2 = () => available(id) && natural.current(job, room) && room === rooms[id] && !!apiKey;
       if (!valid2()) return;
       if (kind === "hello" && (drafts[id]?.trim() || $("#search")?.value)) return;
@@ -2249,10 +2251,11 @@
           const node = $("#incoming #partial");
           if (node) node.textContent = value;
         });
-        const response = await call("modelStream", { key: apiKey, text }, stream.push, signal);
+        const response = await call("modelStream", { key: apiKey, text, natural: true }, stream.push, signal);
         if (!valid2() || signal.aborted || prompt(state, id, who, replay(room, provenance(room)), kind) !== text) return;
         checkSize(response);
         append(room, who, response, stream);
+        appended = true;
         room.evidence[room.messages.at(-1)[2]] = range;
         const auth = natural.settings(id);
         auth.unread = mobile && !expanded;
@@ -2268,7 +2271,10 @@
           $("#incoming")?.remove();
           natural.disable(id);
           notice("\u63A5\u8BDD\u5DF2\u6682\u505C\u3002\u4F60\u7684\u6D88\u606F\u4ECD\u5728\uFF0C\u68C0\u67E5\u7F51\u7EDC\u548C\u5BC6\u94A5\u540E\u53EF\u91CD\u65B0\u5F00\u542F\u3002");
-        } else if (!closed && room.messages.at(-1)?.[2] !== job.last && room.messages.at(-1)?.[0] !== "self" && !natural.running) notice("\u8BF7\u68C0\u67E5\u672C\u673A\u4FDD\u5B58\u72B6\u6001");
+        } else if (!closed && appended) {
+          natural.disable(id);
+          notice("\u672C\u673A\u4FDD\u5B58\u5931\u8D25\uFF0C\u5DF2\u6682\u505C\u63A5\u8BDD\uFF0C\u8BF7\u5148\u4FDD\u7559\u5F53\u524D\u8BB0\u5F55");
+        }
       } finally {
         if (natural.current(job, room)) {
           natural.finish(job);
@@ -2277,12 +2283,16 @@
         if (!closed) setPaceLabel();
       }
     }
+    function onForeground(event) {
+      foreground = event.detail === true;
+      onVisibility();
+    }
     function onVisibility() {
-      if (document.hidden) {
+      if (!foreground || document.hidden) {
         interrupt();
         return;
       }
-      if (available(selected)) natural.visit(selected, rooms[selected]);
+      if (selected && available(selected)) natural.visit(selected, rooms[selected]);
     }
     function replyOptions(forRoom = false) {
       const here = forRoom && !!selected && !!rooms[selected];
@@ -2294,9 +2304,11 @@
       const pending = r.messages.at(-1)?.[0] === "self" && !r.forgotten?.includes(r.messages.at(-1)[2]);
       const multi = group(selected);
       const choice = (value, label) => '<option value="' + value + '" ' + (auth?.minutes === value ? "selected" : "") + ">" + label + "</option>";
-      const note = multi ? "\u7FA4\u91CC\u6BCF\u6B21\u4E00\u4F4D\u597D\u53CB\u63A5\u8BDD\uFF0C\u4F18\u5148\u56DE\u5E94\u4F60\u70B9\u540D\u7684\u4EBA\u3002\u53EA\u5E26\u5165\u7FA4\u5185\u6D88\u606F\uFF0C\u4E0D\u5E26\u79C1\u804A\u8BB0\u5FC6\u3002" : "\u53EA\u5E26\u5165\u8FD9\u6BB5\u79C1\u804A\u7684\u8FD1\u671F\u6D88\u606F\u3001\u5DF2\u8BFB\u539F\u8457\u6458\u5F55\u4E0E\u8FD9\u4F4D\u597D\u53CB\u7684\u8BB0\u5FC6\u3002";
+      const note = multi ? "\u7FA4\u5185\u6D88\u606F\u4F1A\u53D1\u7ED9\u6A21\u578B\u3002\u6BCF\u6B21\u4E00\u4EBA\u63A5\u8BDD\uFF0C\u4F18\u5148\u9009\u4F60\u70B9\u540D\u7684\u597D\u53CB\u3002" : "\u6A21\u578B\u53EA\u4F1A\u6536\u5230\u672C\u6BB5\u8FD1\u671F\u6D88\u606F\u3001\u5DF2\u8BFB\u539F\u8457\u6458\u5F55\u548C\u8FD9\u4F4D\u597D\u53CB\u7684\u8BB0\u5FC6\u3002";
       const previewText = prompt(state, selected, nextSpeaker(state, r), replay(r, provenance(r)));
-      sheet("\u81EA\u7136\u63A5\u8BDD", '<div class="pane"><b>' + safe(nickname(selected)) + "</b><p>\u53D1\u5B8C\u5C31\u80FD\u804A\uFF0C\u8FDE\u7EED\u51E0\u53E5\u5408\u5728\u4E00\u8D77\u56DE\u3002" + note + "</p></div>" + (auth ? btn("endAuto", "\u5173\u95ED\u8FD9\u6BB5\u804A\u5929\u7684\u81EA\u52A8\u63A5\u8BDD", "wide tint") : "") + keyField + keep + '<label>\u672C\u6B21\u6700\u591A\u8BF7\u6C42<select id="replyLimit" class="field"><option value="5">5 \u6B21</option><option value="20" selected>20 \u6B21</option><option value="50">50 \u6B21</option></select></label>' + (multi ? "" : '<label>\u5BF9\u65B9\u4E3B\u52A8\u627E\u6211<select class="field" id="helloDelay">' + choice(0, "\u5173\u95ED") + choice(5, "\u804A\u5B8C 5 \u5206\u949F\u540E") + choice(20, "\u804A\u5B8C 20 \u5206\u949F\u540E") + choice(60, "\u804A\u5B8C 1 \u5C0F\u65F6\u540E") + "</select></label><small>\u4EC5\u5728\u8FD9\u6BB5\u79C1\u804A\u6216\u804A\u5929\u5217\u8868\u505C\u7559\u65F6\u751F\u6548\u3002\u4E3B\u52A8\u6765\u4FE1\u4E5F\u5360\u4E00\u6B21\uFF0C\u7B49\u4F60\u56DE\u590D\u540E\u624D\u4F1A\u518D\u6765\u3002\u5207\u5230\u540E\u53F0\u4F1A\u6682\u505C\u3002</small>") + '<details class="advanced"><summary>\u67E5\u770B\u5F53\u524D\u4F1A\u5E26\u5165\u7684\u5185\u5BB9</summary><pre>' + safe(previewText) + "</pre></details><small>\u4EC5\u6388\u6743\u8FD9\u6BB5\u804A\u5929\u3002\u5185\u5BB9\u4F1A\u968F\u65B0\u6D88\u606F\u3001\u9605\u8BFB\u8FDB\u5EA6\u548C\u8BB0\u5FC6\u66F4\u65B0\u3002\u8FD4\u56DE\u9996\u9875\u3001\u6E05\u9664\u5BC6\u94A5\u6216\u8FBE\u5230\u4E0A\u9650\u540E\u7ED3\u675F\u3002\u5DF2\u53D1\u9001\u7684\u8BF7\u6C42\u5373\u4F7F\u505C\u6B62\u4E5F\u53EF\u80FD\u8BA1\u8D39\u3002</small>" + btn("enableNatural", pending ? "\u5F00\u542F\u5E76\u63A5\u4E0A\u6700\u540E\u4E00\u53E5" : "\u5F00\u542F\u81EA\u7136\u63A5\u8BDD", "wide primary") + (r.messages.length ? btn("reply", "\u53EA\u9884\u89C8\u8FD9\u4E00\u6B21\u56DE\u590D", "wide lite") : "") + (apiKey ? btn("clearSession", "\u6E05\u9664\u5BC6\u94A5\u5E76\u505C\u6B62\u5168\u90E8\u63A5\u8BDD", "wide lite") : ""));
+      const interval = multi ? "" : '<label>\u5BF9\u65B9\u4E3B\u52A8\u627E\u6211<select class="field" id="helloDelay">' + choice(0, "\u5173\u95ED") + choice(5, "5 \u5206\u949F\u540E") + choice(20, "20 \u5206\u949F\u540E") + choice(60, "1 \u5C0F\u65F6\u540E") + "</select></label>";
+      const options = '<div class="paceOptions"><label>\u672C\u6B21\u6700\u591A\u63A5\u8BDD<select id="replyLimit" class="field"><option value="5">5 \u6B21</option><option value="20" selected>20 \u6B21</option><option value="50">50 \u6B21</option></select></label>' + interval + "</div>";
+      sheet("\u81EA\u7136\u63A5\u8BDD", '<div class="paceIntro"><b>' + safe(nickname(selected)) + "</b><small>\u8FDE\u53D1\u51E0\u53E5\uFF0C\u4E00\u8D77\u56DE\u590D\u3002" + note + "</small></div>" + (auth ? btn("endAuto", "\u5173\u95ED\u8FD9\u6BB5\u804A\u5929\u7684\u81EA\u52A8\u63A5\u8BDD", "wide tint") : "") + keyField + options + (multi ? "" : "<small>\u4E3B\u52A8\u6765\u4FE1\u4E5F\u5360\u4E00\u6B21\uFF0C\u7B49\u4F60\u56DE\u5E94\u624D\u4F1A\u518D\u6765\u3002\u4EC5\u5728\u8FD9\u6BB5\u79C1\u804A\u6216\u804A\u5929\u5217\u8868\u6253\u5F00\u65F6\u751F\u6548\u3002</small>") + '<details class="advanced"><summary>\u67E5\u770B\u4F1A\u53D1\u7ED9\u6A21\u578B\u7684\u5185\u5BB9</summary><small>\u5185\u5BB9\u968F\u65B0\u6D88\u606F\u3001\u9605\u8BFB\u8FDB\u5EA6\u548C\u8BB0\u5FC6\u66F4\u65B0\u3002\u5DF2\u53D1\u51FA\u7684\u8BF7\u6C42\u5373\u4F7F\u505C\u6B62\u4E5F\u53EF\u80FD\u8BA1\u8D39\u3002</small><pre>' + safe(previewText) + "</pre></details><small>DeepSeek \u6309\u7528\u91CF\u8BA1\u8D39\u3002\u6388\u6743\u4EC5\u9650\u6B64\u804A\u5929\uFF0C\u8FD4\u56DE\u9996\u9875\u6E05\u9664\u5BC6\u94A5\u548C\u6388\u6743\u3002</small>" + btn("enableNatural", pending ? "\u5F00\u542F\u5E76\u63A5\u4E0A\u6700\u540E\u4E00\u53E5" : "\u5F00\u542F\u81EA\u7136\u63A5\u8BDD", "wide primary") + (r.messages.length ? btn("reply", "\u53EA\u9884\u89C8\u8FD9\u4E00\u6B21\u56DE\u590D", "wide lite") : "") + (apiKey ? btn("clearSession", "\u6E05\u9664\u5BC6\u94A5\u5E76\u505C\u6B62\u5168\u90E8\u63A5\u8BDD", "wide lite") : ""));
     }
     function enableNatural() {
       const key = $("#sessionKey").value.trim() || apiKey;
@@ -2863,7 +2875,8 @@
         return;
       }
       if (busy) return;
-      if (!["back", "chat", "open", "filter"].includes(args[0]) || natural.running) interrupt();
+      const sameChat = ["back", "chat", "filter"].includes(args[0]) || args[0] === "open" && args[1] === selected;
+      if (!sameChat) interrupt();
       busy = true;
       const button = args[0] === "generate" ? modal.querySelector('[data-act="generate"]') : null;
       if (button) {
@@ -2884,7 +2897,7 @@
         else notice(e.message);
       } finally {
         busy = false;
-        if (!closed && selected && !modal.open && tab === "chat" && expanded && !document.hidden) natural.visit(selected, rooms[selected]);
+        if (!closed && selected && !modal.open && tab === "chat" && expanded && foreground && !document.hidden) natural.visit(selected, rooms[selected]);
       }
     }
     root.addEventListener("input", (e) => {
@@ -2908,6 +2921,7 @@
       if (control2) void run(...control2.dataset.act.split(":"));
     });
     document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("maguaForeground", onForeground);
     modal.addEventListener("cancel", (e) => {
       e.preventDefault();
       void run("close");
@@ -2952,6 +2966,7 @@
         closed = true;
         natural.destroy();
         document.removeEventListener("visibilitychange", onVisibility);
+        window.removeEventListener("maguaForeground", onForeground);
         replyControl?.abort();
         apiKey = "";
         clearInterval(clock);

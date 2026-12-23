@@ -36,13 +36,18 @@ xcrun simctl install "$device" "$app"
 home=$(xcrun simctl get_app_container "$device" "$bundle" data)
 for expected in saved reopened; do
   xcrun simctl launch "$device" "$bundle"
-  for attempt in {1..60}; do
+  echo "Testing $expected"
+  for attempt in {1..100}; do
     if [[ "$(cat "$home/tmp/result.txt" 2>/dev/null || true)" == "$expected" ]]; then break; fi
+    if grep -Eq '^(failed|[a-z-]*mismatch|[a-z-]*missing)$' "$home/tmp/result.txt" 2>/dev/null; then break; fi
     sleep 1
   done
   xcrun simctl io "$device" screenshot "$work/$expected.png"
   if ! grep -qx "$expected" "$home/tmp/result.txt"; then
     grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true
+    for stage in home settings style tools pace chat writing relaunch; do
+      if test -s "$home/tmp/$stage.png"; then echo "Finished $stage"; fi
+    done
     exit 1
   fi
   xcrun simctl terminate "$device" "$bundle"
