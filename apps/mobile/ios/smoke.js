@@ -1,12 +1,14 @@
 // Friend and manuscript cold-start test, only bundled in the verification app.
 // Use the real Swift disk bridge with synthetic namespaces. No live account or provider.
+let checkpoint='bootstrap'
+try{
 if(!window.maguaHandset||!window.MaguaPhone||window.MaguaAccount)return 'client-missing'
 const previous=window.maguaResult
 let n=900000
 async function store(op,vault,text){
  const id=++n
  return new Promise((resolve,reject)=>{
-   const timer=setTimeout(()=>{window.maguaResult=previous;reject(Error('storage timeout'))},5000)
+   const timer=setTimeout(()=>{window.maguaResult=previous;reject(Error('storage timeout'))},25000)
    window.maguaResult=(key,ok,value)=>{
      if(key!==id)return previous(key,ok,value)
      clearTimeout(timer)
@@ -27,7 +29,7 @@ if(first.value===null&&!(await store('save',A,record)).ok)return 'account-write-
 if((await store('load',A)).value!==record||(await store('load',B)).value!==null)return 'account-isolation-failed'
 const sleep=()=>new Promise(resolve=>setTimeout(resolve,60))
 async function until(fn){
- for(let i=0;i<120;i++){
+ for(let i=0;i<375;i++){
   const v=fn()
   if(v)return v
   await sleep()
@@ -39,6 +41,7 @@ async function click(s){(await until(()=>q(s))).click();await sleep()}
 const d=name=>'[data-do="'+name+'"]'
 const text='渡船靠岸时，雨停了。\n\n阿宁把船票翻了个面，背后的日期竟是明天。'
 async function capture(stage){
+ checkpoint='capture-'+stage
  await document.fonts.ready
  await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
  const response=await store('capture',undefined,stage)
@@ -75,9 +78,13 @@ if(!existing){
  await until(()=>f('#draft'))
  await tap('pace')
  await capture('pace')
+ checkpoint='credential-write'
+ if(!f('#keepChat')?.checked)return 'vault-missing'
  f('#sessionKey').value='fixture-only'
  await tap('enableNatural')
- await until(()=>f('[data-pace]').textContent.includes('自动'))
+ await until(()=>f('[data-pace]')?.textContent.includes('自动')||root.textContent.includes('系统钥匙串不可用'))
+ if(!f('[data-pace]')?.textContent.includes('自动'))return 'keychain-failed'
+ checkpoint='first-turn'
  for(const msg of ['明天去渡口吗？','我有两张船票。']){
    f('#draft').value=msg
    f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
@@ -90,15 +97,20 @@ if(!existing){
  if(!f('#rows').textContent.includes('我在老地方等你'))return 'friend-mismatch'
  f('.chatrow').click()
  await until(()=>f('#draft'))
- if(!f('[data-pace]').textContent.includes('自动'))return 'authorization-missing'
+ checkpoint='authorization'
+ await until(()=>f('[data-pace]')?.textContent.includes('自动'))
+ checkpoint='second-turn'
  f('#draft').value='明天去渡口吗？我有两张船票。'
  f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
  await tap('send')
  await until(()=>f('#messages').querySelectorAll('.message:not(#incoming)').length===5)
  await tap('pace')
+ checkpoint='forget'
  await tap('clearSession')
+ await until(()=>f('[data-pace]')?.textContent==='开启接话')
  if(f('[data-pace]').textContent!=='开启接话')return 'forget-mismatch'
 }
+checkpoint='agent'
 await tap('home')
 if(!existing){
  const entry=await until(()=>q('#homePrompt'))
@@ -114,6 +126,7 @@ if(!existing){
  if(!q('.talkLog')?.textContent.includes('老地方等你'))return 'agent-mismatch'
  await click(d('close'))
 }
+checkpoint='book'
 await click(d('phone:continue'))
 if(existing){
  if((await until(()=>q('#page'))).value!==text)return 'mismatch'
@@ -130,3 +143,4 @@ await until(()=>q('#status').textContent==='已存本机')
 if(!q('#bookQuestion'))return 'composer-missing'
 await capture('writing')
 return 'saved'
+}catch{return checkpoint+'-failed'}

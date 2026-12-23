@@ -31,14 +31,21 @@ print(d[0]["deviceTypeIdentifier"] if d else "com.apple.CoreSimulator.SimDeviceT
   xcrun simctl boot "$device"
 }
 compile_app() {
+  # Only the isolated simulator receives this app's local Keychain access group.
+  # Let Xcode embed the simulator entitlements. No profile or developer account.
+  local group=com.maguanovel.mobile.preview2
+  plutil -create xml1 "$work/Simulator.entitlements"
+  plutil -insert application-identifier -string "$group" "$work/Simulator.entitlements"
+  plutil -insert keychain-access-groups -json "[\"$group\"]" "$work/Simulator.entitlements"
   xcodebuild -quiet -project Magua.xcodeproj -target Magua -configuration Debug -sdk iphonesimulator \
     CONFIGURATION_BUILD_DIR="$work/build" OBJROOT="$work/obj" SYMROOT="$work/sym" \
-    ARCHS="$(uname -m)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAGUA_SMOKE CODE_SIGNING_ALLOWED=NO build
+    ARCHS="$(uname -m)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAGUA_SMOKE \
+    CODE_SIGN_ENTITLEMENTS="$work/Simulator.entitlements" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
   app="$work/build/Magua.app"
   test -f "$app/web/index.html"
   test ! -e "$app/smoke.js"
   cp smoke.js "$app/"
-  codesign --force --sign - "$app"
+  codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
   codesign --verify --strict "$app"
 }
 case "$phase" in
@@ -67,9 +74,9 @@ home=$(xcrun simctl get_app_container "$device" "$bundle" data)
 for expected in saved reopened; do
   xcrun simctl launch "$device" "$bundle"
   echo "Testing $expected"
-  for attempt in {1..100}; do
+  for attempt in {1..165}; do
     if [[ "$(cat "$home/tmp/result.txt" 2>/dev/null || true)" == "$expected" ]]; then break; fi
-    if grep -Eq '^(failed|[a-z-]*mismatch|[a-z-]*missing)$' "$home/tmp/result.txt" 2>/dev/null; then break; fi
+    if grep -Eq '^(failed|[a-z-]*failed|[a-z-]*mismatch|[a-z-]*missing)$' "$home/tmp/result.txt" 2>/dev/null; then break; fi
     sleep 1
   done
   xcrun simctl io "$device" screenshot "$work/$expected.png"

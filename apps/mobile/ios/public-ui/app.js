@@ -775,7 +775,7 @@ function phonePreferences(){
 }
 function phoneHome(){
   const tiles=modes.map((m,i)=>button('enter',icon(m)+'<span>'+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')
-  const status=identity?'已登录':'资料存于本机'
+  const status=identity?(accountAPI?scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / '):'已登录'):'资料存于本机'
   screenRoot.className='landing'
   screenRoot.innerHTML='<header class="brand"><img alt="" src="magua.png">麻瓜'+
     button('agent:history',icon('history')+'记录','flat')+button('phone:settings',icon('settings')+'设置','flat')+'</header>'+
