@@ -11,8 +11,8 @@ permissions:
 jobs:
   verify:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/iphone-agent-alpha9'
-    runs-on: macos-26
-    timeout-minutes: 36
+    runs-on: macos-26-intel
+    timeout-minutes: 42
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -26,9 +26,20 @@ jobs:
           xcodebuild -version
           xcrun simctl list runtimes available
           python3 apps/mobile/ios/prepare_device.py "$RUNNER_TEMP/phone"
+      - name: Compile the simulator test app
+        timeout-minutes: 14
+        run: bash "$RUNNER_TEMP/phone/verify-simulator.sh" compile
       - name: Start an isolated iPhone simulator
         timeout-minutes: 4
         run: bash "$RUNNER_TEMP/phone/verify-simulator.sh" start
+      - name: Wait for iOS to finish booting
+        timeout-minutes: 9
+        run: xcrun simctl bootstatus "$MAGUA_FRESH_SIM" -b
+      - name: Verify offline settings, two messages and a cold launch on iOS
+        timeout-minutes: 8
+        run: |
+          export MAGUA_SCREENS="$RUNNER_TEMP/output/screens"
+          bash "$RUNNER_TEMP/phone/verify-simulator.sh" verify
       - name: Compile an unsigned iPhone app
         run: |
           cd "$RUNNER_TEMP/phone"
@@ -41,17 +52,6 @@ jobs:
           if grep -aq 'fixture-only' "$app/Magua"; then exit 1; fi
           mkdir -p "$RUNNER_TEMP/output"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/output/Magua-iPhone-unsigned-20009.zip"
-      - name: Compile the simulator test app
-        timeout-minutes: 12
-        run: bash "$RUNNER_TEMP/phone/verify-simulator.sh" compile
-      - name: Wait for iOS to finish booting
-        timeout-minutes: 9
-        run: xcrun simctl bootstatus "$MAGUA_FRESH_SIM" -b
-      - name: Verify offline settings, two messages and a cold launch on iOS
-        timeout-minutes: 8
-        run: |
-          export MAGUA_SCREENS="$RUNNER_TEMP/output/screens"
-          bash "$RUNNER_TEMP/phone/verify-simulator.sh" verify
           cd "$RUNNER_TEMP/output"
           echo "$GITHUB_SHA" > SOURCE.txt
           shasum -a 256 *.zip screens/*.png > SHA256SUMS.txt
