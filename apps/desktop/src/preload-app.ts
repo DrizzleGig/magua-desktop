@@ -82,6 +82,7 @@ function createProductApi(): DshDesktopProductApi {
       channels: {
         get: () => ipcRenderer.invoke(DESKTOP_IPC.updatesChannelGet) as Promise<DesktopChannelState>,
         set: channel => ipcRenderer.invoke(DESKTOP_IPC.updatesChannelSet, channel) as Promise<DesktopChannelChangeResult>,
+        unlockNightly: () => ipcRenderer.invoke(DESKTOP_IPC.updatesChannelUnlock) as Promise<DesktopChannelChangeResult>,
         subscribe(listener) {
           const handle = (_event: Electron.IpcRendererEvent, state: DesktopChannelState): void => { listener(state) }
           ipcRenderer.on(DESKTOP_IPC.updatesChannelChanged, handle)
@@ -116,6 +117,21 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     if (previous === null) body.removeAttribute('tabindex')
     else body.setAttribute('tabindex', previous)
   })
+  if (process.platform === 'darwin') {
+    // Command shortcuts consumed by the native menu cannot reach DOM keydown.
+    ipcRenderer.on(DESKTOP_IPC.windowsMenu, (_event, command: unknown) => {
+      if (command === 'author-settings' || command === 'author-shortcuts' || command === 'author-new'
+        || command === 'author-recent' || command === 'author-open') window.dispatchEvent(new Event('magua:' + command))
+    })
+    // Preserve the input method's default handling while suppressing app shortcuts.
+    let marked: EventTarget | null = null
+    window.addEventListener('compositionstart', e => { marked = e.target }, true)
+    window.addEventListener('compositionend', () => { marked = null }, true)
+    window.addEventListener('blur', () => { marked = null }, true)
+    window.addEventListener('keydown', e => {
+      if (e.isComposing || e.keyCode === 229 || (marked !== null && marked === e.target)) e.stopImmediatePropagation()
+    }, true)
+  }
   syncWindowsAppearance()
   if (process.platform === 'win32' && process.argv.includes('--magua-mandatory-overlay')) installMandatoryUpdateOverlay()
   contextBridge.exposeInMainWorld('__DSH_DIRECTORY_PICKER__', {
@@ -143,13 +159,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     deliverTrial: (copy: unknown) => ipcRenderer.invoke(DESKTOP_IPC.workspaceSwitchMode, 'creative', 'deliver-copy', copy),
     claimTrial: () => ipcRenderer.invoke(DESKTOP_IPC.trialClaim),
     switchMode: (mode: string, action?: string) => ipcRenderer.invoke(DESKTOP_IPC.workspaceSwitchMode, mode, ...(action === 'tool' ? ['tool'] : [])) as Promise<boolean>,
-    isolationStatus: () => ipcRenderer.invoke(DESKTOP_IPC.workspaceIsolationStatus) as Promise<{
-      isolated: boolean
-      mode?: string
-      switched?: boolean
-      tool?: boolean
-      selectCopy?: boolean
-    }>,
+    isolationStatus: () => ipcRenderer.invoke(DESKTOP_IPC.workspaceIsolationStatus) as Promise<{ isolated: boolean; mode?: string; switched?: boolean; tool?: boolean; selectCopy?: boolean }>,
     enableIsolation: () => ipcRenderer.invoke(DESKTOP_IPC.workspaceEnableIsolation) as Promise<boolean>,
   })
   contextBridge.exposeInMainWorld('dshPlatform', {

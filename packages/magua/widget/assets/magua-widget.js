@@ -13901,6 +13901,8 @@ bubbleBox.addEventListener('click', function (e) {
 //   而麻瓜与泡泡的相对位置**完全不变**（比"泡泡自己下移"更干净）。
 var DESKTOP_TITLEBAR_FALLBACK = 44 // 主进程 titleBarOverlay.height = 40，+4 余量
 function desktopTitlebarBottom() {
+  // Electron's hiddenInset has no visible windowControlsOverlay on macOS.
+  if (document.documentElement.dataset.platform === 'darwin' && !document.documentElement.dataset.fullscreen) return 48
   var wco = null
   try { wco = navigator.windowControlsOverlay } catch (err) { wco = null }
   // 没有叠层对象（普通浏览器 / 手机浏览器）或叠层不可见 ⇒ 不需要排除

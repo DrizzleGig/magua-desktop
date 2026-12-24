@@ -10,6 +10,8 @@ kind: "package-library"
 
 发布保留的 Desktop 安装包、调整已发布版本的放量比例，以及刷新官网安装包。手动 GitHub 工作流选择原始打包机器，并要求通过配置的环境审批。此私有 workspace 共用仓库锁文件，通过 Node 24 和 tsx 直接执行 TypeScript 源码。
 
+Magua 的 Mac 预览版使用 `com.maguanovel.desktop.preview` 和独立的 `magua-mac-preview` 更新目录。签名构建的生产更新配置要求显式设置 `DOWNLOAD_PROD_ORIGIN`。原有生产灰度发布流程绑定上游固定域名，无法用于这个预览版。
+
 ## 目录
 
 - [使用此包](#use-this-package)
@@ -19,6 +21,8 @@ kind: "package-library"
 ## 使用此包
 
 首次发布使用 [Publish Desktop](../../.github/workflows/desktop-publish.yml)，已发布版本使用 [Rollout & Website](../../.github/workflows/desktop-rollout.yml)。工作流负责操作输入、运行器路由、凭据和审批步骤。放量仅安装此 workspace 的生产依赖，并禁用生命周期脚本；从此包目录使用 Node 调用入口，避免 pnpm 自动修复依赖。
+
+Linux x64 发布、放量与回滚使用 test 环境的 nightly 频道。首次发布先上传保留的 AppImage，再上传 `nightly-linux.yml`。选择 production、其他频道或官网安装包会拒绝整个 Linux 请求。
 
 无依赖预检在安装之前运行，其可执行回归检查为：
 

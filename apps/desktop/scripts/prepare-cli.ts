@@ -8,12 +8,10 @@ import { join } from 'node:path'
  * @param destination - Physical runtime/cli directory prepared for the application.
  * @param platform - Target Desktop operating system.
  */
-export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32'): void {
-  const names = platform === 'win32' ? ['magua.cmd', 'dsh.cmd'] : ['magua', 'dsh']
+export function prepareDesktopCli(destination: string, platform: 'darwin' | 'win32' | 'linux'): void {
+  const name = platform === 'win32' ? 'dsh.cmd' : 'dsh'
+  const command = join(destination, 'bin', name)
   mkdirSync(join(destination, 'bin'), { recursive: true })
-  for (const name of names) {
-    const command = join(destination, 'bin', name)
-    copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
-    if (platform === 'darwin') chmodSync(command, 0o755)
-  }
+  copyFileSync(join(import.meta.dirname, '..', 'cli', name), command)
+  if (platform !== 'win32') chmodSync(command, 0o755)
 }

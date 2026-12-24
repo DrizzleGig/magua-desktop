@@ -214,7 +214,7 @@ export interface DesktopHostProcessOptions {
   /** Windows restricted-token launcher configuration; absent runs the Host directly. */
   readonly isolation?: DesktopHostIsolation | undefined
   /** Registry protected by the macOS Host launcher in the packaged preview. */
-  readonly macRegistry?: string
+  readonly macRegistry?: { readonly root: string, readonly appData: string }
   /** Workspace identity the Host must find in its profile and match on argv. */
   readonly workspaceIdentity?: DesktopHostWorkspaceIdentity
 }
@@ -315,7 +315,7 @@ export class DesktopHostProcess {
       throw new Error('Magua: invalid Mac Host identity')
     }
     const command = macRegistry && workspaceIdentity
-      ? macWorkspaceCommand(macRegistry, workspaceIdentity.workspaceId, this.node, args)
+      ? macWorkspaceCommand(macRegistry.root, workspaceIdentity.workspaceId, this.node, args, macRegistry.appData)
       : { executable: this.node, args }
     const child = spawn(command.executable, command.args, {
       cwd: this.projectDir,

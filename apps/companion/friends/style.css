@@ -1,0 +1,311 @@
+*{box-sizing:border-box}
+:host{--ink:#202840;--sub:#70798b;--pale:#f6f6fb;--muted:#f1f1f7;--rose:#bd4169;--pink:#fcf0f3;--line:#e7e7f0;--soft:#f3edf7;--paper:#fff;--rail:86px;--list:308px;--serif:"Songti SC","Noto Serif SC",SimSun,serif}
+:host{display:block;position:fixed;inset:0;z-index:31;margin:0;color:var(--ink);font:15px/1.6 "Microsoft YaHei UI","PingFang SC",sans-serif;background:var(--paper);overflow:hidden;overflow-wrap:anywhere}
+button,input,textarea,select{font:inherit;color:inherit;max-width:100%;border:none;background:none}
+button{cursor:pointer;display:inline-flex;gap:8px;justify-content:center;align-items:center;border-radius:11px;padding:9px 12px;line-height:1.5;text-align:left;flex:none}
+button:hover{background:#e9e8f483}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid #af7096;outline-offset:2px}
+h1,h2,h3,p{margin:0}h1{font:700 24px/1.4 var(--serif)}h2{font-size:18px;line-height:1.5}h3{font-size:15px}p{line-height:1.75}
+small,.sub{color:var(--sub);font-size:13px;font-weight:400}b,strong{font-weight:600}
+svg{width:20px;height:20px;flex-shrink:0}
+input,textarea,select{min-width:0;outline:none}
+input[type=file]{font-size:13px}
+input[type=checkbox]{width:19px;height:19px;accent-color:var(--rose)}
+.field{background:#f6f6fa;border:1px solid var(--line);width:100%;padding:10px 12px;border-radius:12px;margin-top:5px}
+label{display:block}textarea{resize:none}textarea.field{min-height:85px}
+.stack{display:flex;flex-direction:column;gap:16px}.row{display:flex;align-items:center;gap:10px;min-width:0}.fill{flex:1;min-width:0}
+.ic{width:39px;height:39px;padding:0;color:#596179}
+.primary{color:white;background:#b83e69;font-weight:500}
+.primary:hover{background:#a42f5b}.tint,.active{color:var(--rose);background:var(--pink)}
+.wide{width:100%;padding:12px}.phone{display:none}.lite{background:var(--muted)}
+#app{height:100dvh;display:grid;grid-template-columns:var(--rail) var(--list) minmax(0,1fr)}
+aside{background:var(--pale);border-right:1px solid var(--line);display:flex;align-items:center;flex-direction:column;gap:9px;padding:18px 9px 12px}
+.logo{background:url(magua.png) center/contain no-repeat;width:46px;height:46px;margin-bottom:16px}
+.nav{flex-direction:column;gap:4px;width:66px;font-size:12px;padding:11px 2px;color:#69738a}
+.nav svg{width:23px;height:23px}.nav.active{color:var(--rose);background:#fae8ef;font-weight:600}
+.vtag{font-size:11px;color:#747b91;letter-spacing:1px;padding-bottom:5px}
+#inbox{min-width:0;display:flex;flex-direction:column;min-height:0;border-right:1px solid var(--line)}
+.ibhead{padding:22px 16px 12px 19px}.ibhead h1{white-space:nowrap}
+.search{border-radius:12px;background:#f5f6fa;display:flex;align-items:center;gap:8px;color:#788198;padding:9px 12px;margin-top:16px}
+.search svg{width:17px}.search input{width:100%;color:var(--ink);font-size:14px}
+.filters{margin:0 16px 10px;gap:6px}.filters button{font-size:13px;padding:6px 13px}
+.scroll{overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#d3d6df transparent}
+#rows{padding:0 9px 16px}.chatrow{display:flex;align-items:center;width:100%;gap:12px;padding:15px 12px;margin:2px 0}
+.chatrow.sel{background:#f6f0f5}.chatrow b{display:block;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.chatrow .preview{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;margin-top:2px;color:#737b90;font-size:13px}
+.when{font-size:11px;color:#82899d}.smallpin{width:13px;height:13px;color:#b58196}
+.avatar{display:inline-flex;align-items:center;justify-content:center;flex:none;position:relative;overflow:hidden;background-color:#d6e6ef;background-repeat:no-repeat;background-position:center;background-size:cover;width:44px;height:44px;border-radius:14px;font:600 18px var(--serif);color:white}
+.pei{background-image:url(roleplay-scene.png);background-size:405%;background-position:95% 39%}
+.lan{background-image:url(launcher-atlas.png);background-size:355%;background-position:15% 92%}
+.shen{background-image:url(ferry.png);background-size:185%;background-position:44% 55%}
+.self{background:linear-gradient(147deg,#f4c78f,#b6737d 52%,#68425d)}.mm{background-image:url(magua.png);background-color:#fbecf3;background-size:94%}
+button.avatar{padding:0;background:none}
+.group{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:#e3e0eb;padding:3px}
+.group .avatar{width:100%;height:100%;border-radius:5px;font-size:10px}
+#room{min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--paper)}
+.top{height:86px;flex-shrink:0;padding:0 28px;border-bottom:1px solid var(--line);gap:12px}
+.top h2{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.top small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.online{font-size:12px;display:inline-flex;align-items:center;gap:7px;color:#72637a;background:#f8f3f7;padding:5px 11px;border-radius:20px}
+.online svg{width:15px;height:15px}
+.thread{padding:24px clamp(18px,4vw,62px) 20px;background:#f5f6fa;overflow-x:hidden}
+.thread.mist{background:linear-gradient(#f4f5fae0,#f7f5f8c7),url(ferry.png) center 43%/cover}
+.thread.night{background:linear-gradient(#18172765,#181727a8),url(roleplay-scene.png) center/cover}
+.thread.night .date,.thread.night .sender{color:white}
+.thread.rose{background:linear-gradient(#fff6f7,#f3edf6)}
+.date{text-align:center;color:#848699;font-size:12px;margin:0 0 24px}
+.message{display:flex;gap:13px;align-items:flex-start;margin:0 0 22px}
+.message.mine{flex-direction:row-reverse}.message>.avatar{width:40px;height:40px;border-radius:13px}
+.say{max-width:min(77%,530px)}.sender{color:#6d7284;font-size:13px;margin-bottom:5px}
+.bubble{white-space:pre-wrap;background:white;border:1px solid #e4dfeb69;border-radius:4px 17px 17px;padding:12px 17px;box-shadow:0 3px 9px #43344e04;line-height:1.85}
+.mine .bubble{background:#f8dfea;border-radius:17px 4px 17px 17px}
+.highlight .bubble{box-shadow:0 0 0 3px #d8966e}
+.composer{border-top:1px solid var(--line);padding:10px 25px 15px}
+.composer textarea{width:100%;height:62px;padding:7px 4px;display:block;line-height:1.6}.composer .row{gap:4px}
+.composer .primary{padding:8px 21px}.composer small{font-size:12px}
+.empty{padding:36px 18px;text-align:center;color:var(--sub)}
+dialog{border:none;border-radius:24px;width:min(465px,94vw);padding:23px;max-height:91dvh;overflow:auto;color:inherit;background:white;box-shadow:0 20px 100px #1d193d33}
+dialog::backdrop{background:#21243748;backdrop-filter:blur(2px)}
+dialog .head{margin-bottom:15px}dialog .avatar.lg{width:59px;height:59px;border-radius:19px}
+dialog .option{padding:12px;border-radius:13px;background:#f7f7fb;display:flex;gap:12px;align-items:center}
+dialog .option small{display:block}
+.pane{padding:16px;background:var(--pale);border-radius:16px}
+.pane small,.learn small{display:block;margin-top:6px}
+.pane p+small{margin-top:10px}
+progress{display:block;width:100%;height:8px;accent-color:var(--rose);margin:13px 0}
+.learn{background:#fff;border:1px solid #e6e0eb;border-radius:17px;padding:17px;max-width:490px;line-height:1.8;display:grid;gap:10px}
+.learn h3{color:var(--rose);display:flex;align-items:center;gap:7px}
+.learn .quote{border-left:3px solid #edc3cd;padding-left:12px;font-family:var(--serif);font-size:17px}
+.learn button{font-size:14px}.learn .row{flex-wrap:wrap}
+#toast{display:none;position:fixed;bottom:110px;left:50%;transform:translateX(-50%);background:#242942;color:white;border-radius:30px;padding:10px 20px;font-size:14px;z-index:10;width:max-content;max-width:88%}
+#toast.show{display:block}
+@media(max-width:940px){:host{--rail:70px;--list:268px}.top{padding:0 16px}.online{display:none}.thread{padding-inline:21px}.composer{padding:8px 14px}.ibhead{padding:18px 12px 12px}.ibhead h1{font-size:21px}.nav{width:58px}.chatrow{padding-inline:8px}}
+@media(max-width:760px){
+#app{display:flex;flex-direction:column}aside{flex-direction:row;order:3;flex:none;gap:0;background:white;justify-content:space-evenly;border:0;border-top:1px solid var(--line);padding:5px 6px max(5px,env(safe-area-inset-bottom))}
+aside .fill,aside .vtag,.pc{display:none!important}.phone{display:inline-flex}.nav{height:58px;padding:6px 1px;width:19%;gap:2px}.nav.active{background:none}
+#room,#inbox{flex:1;min-height:0}#inbox{border:0}
+#app.read #inbox,#app.read aside,#app:not(.read) #room{display:none}
+.ibhead{padding:17px 17px 12px}.ibhead h1{font-size:23px}
+.top{height:70px;gap:6px;padding:0 10px}.top h2{font-size:16px}.top small{font-size:12px}.top>.avatar{display:none}
+.ic{width:36px;height:38px}.thread{padding:20px 14px}.message{gap:9px;margin-bottom:18px}
+.message>.avatar{height:36px;width:36px;border-radius:11px}.say{max-width:79%}.bubble{padding:9px 13px;font-size:15px}
+.composer{padding:8px 11px max(10px,env(safe-area-inset-bottom))}.composer textarea{height:45px}.composer .primary{padding:7px 16px}
+.composer small{font-size:11px}.date{margin-bottom:17px}.tiles{grid-template-columns:repeat(2,1fr)}
+.home{padding:22px 17px}.home h1{font-size:24px}.tiles button{padding-bottom:11px}.tiles b,.tiles small{margin-inline:10px}
+dialog{padding:18px}.scene{padding-inline:20px}.learn{padding:13px}.learn .row{gap:6px}.learn button{padding:9px}
+}
+
+.avatar img{width:100%;height:100%;object-fit:cover}
+.footnote{padding:14px 20px}
+.actions{margin:12px 5px;flex-wrap:wrap}
+.start{margin:auto;max-width:355px;text-align:center;padding:30px}
+.start .logo{margin:auto auto 20px}
+.stack pre{white-space:pre-wrap;max-height:32vh;overflow:auto;font:inherit;font-size:13px}
+#issue{color:#a93252}
+#partial{white-space:pre-wrap;max-height:45vh;overflow:auto;line-height:1.8}
+button:disabled{opacity:.6}
+#app #sync{padding:7px 10px;font-size:13px}
+.sender{overflow-wrap:anywhere}
+#app .bubble{white-space:pre-wrap}
+#app .actions button{flex:1;white-space:nowrap}
+#app .footer{padding:8px 13px 12px;border-top:1px solid var(--line)}
+#app .date{width:fit-content;margin-inline:auto}
+#app .composer .tint{font-size:13px;padding:7px 10px}
+@media(max-width:360px){#app .composer .primary{padding:8px} #app .composer .row{gap:4px}}
+
+.stickers{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.tileSticker{height:auto;padding:6px 0;border-radius:14px;background:#f2f6f3}.sticker{display:flex;align-items:center;flex-direction:column;max-width:100%;font-size:14px;font-weight:650;line-height:1.5}.sticker svg{width:88px;max-width:100%;height:auto}.thread .sticker{padding:4px 6px;color:#293f37;text-shadow:1px 1px 2px white,-1px -1px 2px white}#memo{min-height:100px;resize:vertical}
+
+.listen{padding:5px 8px;color:#484568;font-size:13px;background:#ffffffe6;border-radius:12px;margin-top:3px}@media(max-width:430px){.composer .row{flex-wrap:wrap;gap:2px}.composer .ic{width:36px;height:40px}.composer .primary,.composer .tint{padding:9px}.composer .row .fill{min-width:0}}
+
+.stamp{display:block;width:120px;max-width:100%;height:auto;aspect-ratio:1;object-fit:contain;border-radius:14px;margin:0 auto}
+.stampLink{padding:0;background:transparent;max-width:124px}
+.tileSticker .stamp{width:76px;margin:0 auto 6px}
+.tileSticker small{display:block;overflow-wrap:anywhere;padding:0 4px}
+.autoOff{display:block;padding:6px 12px;background:#eeedf9;color:#494171;font-size:13px;border-radius:14px;margin:0 auto 6px}
+.marked .bubble{outline:3px solid #a08046;outline-offset:2px}
+#partial{overflow:auto;max-height:28vh;white-space:pre-wrap}
+
+/* Android runs inside an inset-aware WebView. Keep navigation and actions in reach. */
+:host(.handsetChat){--rose:#6547bd;--pink:#f2effe;--sub:#626879;--muted:#f2f2f7;font:15px/1.55 system-ui,sans-serif}
+:host(.handsetChat) .primary{background:#6547bd}
+:host(.handsetChat) .nav.active{background:var(--pink)}
+:host(.handsetChat) #app{height:100%;min-height:0}
+:host(.handsetChat) .ibhead h1{font-size:21px;font-family:inherit}
+:host(.handsetChat) .ic{min-width:44px;min-height:44px;flex-shrink:0}
+:host(.handsetChat) .search{min-height:46px}
+:host(.handsetChat) .filters button{min-height:42px}
+:host(.handsetChat) #app .actions button{min-height:46px}
+:host(.handsetChat) .footnote{padding:6px 18px;font-size:12px}
+:host(.handsetChat) .top{height:60px;gap:4px;padding:0 10px 0 4px}
+:host(.handsetChat) .top h2{font-family:inherit}
+:host(.handsetChat) .roomSettings{min-height:44px;min-width:48px;padding:0 6px;color:var(--rose)}
+:host(.handsetChat) .composer{padding:8px 12px;flex:none}
+:host(.handsetChat) .composer textarea{padding:10px 12px;line-height:24px;background:#f4f4f9;border-radius:16px;height:50px;font-size:16px;resize:none;border:1px solid var(--line)}
+:host(.handsetChat) .composer textarea:focus{outline:none;border-color:var(--rose)}
+:host(.handsetChat) .composer .row{padding-top:5px;gap:4px;flex-wrap:nowrap}
+:host(.handsetChat) #app .composer .tint,:host(.handsetChat) #app .composer .primary{min-height:44px;font-size:14px;padding:8px 14px;gap:4px}
+:host(.handsetChat) .composer .autoOff{min-height:40px}
+:host(.handsetChat) #overlay{position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;max-width:none;height:100%;max-height:none;padding:0 clamp(16px,5vw,24px) 28px;border:0;border-radius:0;overscroll-behavior:contain;scroll-padding-top:76px}
+:host(.handsetChat) #overlay::backdrop{background:var(--paper);backdrop-filter:none}
+:host(.handsetChat) .head{position:sticky;top:0;z-index:2;padding:6px 0;background:var(--paper);border-bottom:1px solid var(--line)}
+:host(.handsetChat) .head button{width:auto;color:var(--rose);gap:2px}
+:host(.handsetChat) .head h2{padding-right:clamp(0px,14vw,60px);text-align:center;font:600 19px/1.35 system-ui,sans-serif}
+:host(.handsetChat) #overlay .stack{max-width:600px;margin:auto;gap:15px}
+:host(.handsetChat) #overlay .stack button{min-height:44px}
+:host(.handsetChat) #overlay .row{flex-wrap:wrap;gap:8px}
+:host(.handsetChat) #overlay .option input[type=checkbox]{flex:0 0 22px;width:22px;height:22px}
+:host(.handsetChat) #overlay .option span{min-width:0}
+:host(.handsetChat) #overlay .field{display:block;min-height:46px;font-size:16px}
+:host(.handsetChat) .advanced{border-radius:14px;background:var(--pale);padding:0 14px}
+:host(.handsetChat) .advanced summary{padding:13px 0;color:var(--rose)}
+:host(.handsetChat) .advanced label{display:block;margin-bottom:16px}
+:host(.handsetChat) .advanced input{background:white}
+:host(.handsetChat) .advanced .pane{padding:8px 0}
+:host(.handsetChat) #suggest{margin:0}
+:host(.handsetChat) #source{margin-top:-8px}
+:host(.handsetChat) #toast{max-width:92vw;bottom:138px}
+@media(max-width:365px){
+ :host(.handsetChat) #app .composer .tint svg{display:none}
+ :host(.handsetChat) #app .composer .tint,:host(.handsetChat) #app .composer .primary{padding-inline:9px}
+ :host(.handsetChat) #app .composer .row{gap:2px}
+ :host(.handsetChat) .composer{padding-inline:8px}
+}
+@media(max-height:480px){
+ :host(.handsetChat) .top{height:50px}
+ :host(.handsetChat) .composer{padding-block:4px}
+ :host(.handsetChat) .composer textarea{height:44px}
+ :host(.handsetChat) .thread{padding:8px 12px}
+}
+
+@media(min-width:761px) and (max-height:520px){
+ :host(.handsetChat) #app{display:flex;flex-direction:column}
+ :host(.handsetChat) aside{flex-direction:row;order:3;flex:none;gap:0;background:white;justify-content:space-evenly;border:0;border-top:1px solid var(--line);padding:0 6px}
+ :host(.handsetChat) aside .fill,:host(.handsetChat) aside .vtag,:host(.handsetChat) .pc{display:none!important}
+ :host(.handsetChat) .phone{display:inline-flex}
+ :host(.handsetChat) .nav{height:46px;padding:2px 5px;width:19%;gap:6px;flex-direction:row}
+ :host(.handsetChat) #room,:host(.handsetChat) #inbox{flex:1;min-height:0;width:100%}
+ :host(.handsetChat) #app.read #inbox,:host(.handsetChat) #app.read aside,:host(.handsetChat) #app:not(.read) #room{display:none}
+}
+
+#app .unread{display:inline-block;padding:2px 7px;margin-right:6px;border-radius:12px;font-size:11px;font-weight:500;color:white;background:#ae3451}
+#app .composer [data-act=pace]{min-width:80px;white-space:nowrap}
+#app #incoming .say{background:#fff;border-radius:16px;padding:10px}
+#app #incoming .bubble{padding:4px 0}
+#overlay #sessionKey{width:100%}
+
+#overlay .paceOptions{display:flex;align-items:start;gap:12px}
+#overlay .paceOptions label{flex:1;min-width:0}
+#overlay .paceOptions select{width:100%;padding-inline:8px}
+#overlay .paceIntro{display:grid;gap:5px;padding:12px 14px;border-radius:16px;background:var(--pale)}
+#overlay .paceIntro small{line-height:1.55}
+#overlay .paceIntro b{overflow-wrap:anywhere}
+#overlay [data-act=enableNatural]{position:sticky;bottom:0;z-index:1;box-shadow:0 10px 0 var(--paper)}
+
+:host(.handsetChat) #room .top{gap:3px;padding-inline:6px}
+:host(.handsetChat) #room .top [data-act=pace]{padding:4px 8px;font-size:12px;min-height:40px;white-space:nowrap}
+:host(.handsetChat) #room .composer{display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px auto;align-items:end;gap:4px;padding:9px 8px max(9px,env(safe-area-inset-bottom));background:var(--paper,#fff)}
+:host(.handsetChat) .composer .row{display:contents}
+:host(.handsetChat) .composer .row .fill{display:none}
+:host(.handsetChat) #room .composer textarea{grid-column:2;grid-row:1;padding:9px 11px;min-height:44px;height:44px;max-height:112px;min-width:0}
+:host(.handsetChat) #room .composer button{grid-row:1;min-width:40px;min-height:44px;padding:0}
+:host(.handsetChat) #room .composer [data-act=stickers]{grid-column:1}
+:host(.handsetChat) #room .composer [data-act=send]{grid-column:5;padding:0 12px}
+:host(.handsetChat) #overlay .vaultToggle{display:flex;align-items:center;gap:9px;min-height:42px;font-size:14px}
+:host(.handsetChat) #overlay .vaultToggle input{width:20px;height:20px;min-height:20px;flex:none;accent-color:var(--rose)}
+
+:host(.handsetChat) #room .composer .expandDraft{grid-column:3}
+:host(.handsetChat) #room .composer .draftQuote{grid-column:1/-1;grid-row:1;display:flex;align-items:center;min-width:0;background:var(--pale);border-radius:12px}
+:host(.handsetChat) #room .composer .clip{flex:1;min-width:0;text-align:left;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 12px;color:var(--sub);font-size:14px}
+:host(.handsetChat) #room .draftQuote~textarea,:host(.handsetChat) #room .draftQuote~.row button{grid-row:2}
+:host(.handsetChat) #room .bubble{display:block;max-width:100%;text-align:left;font-size:16px;line-height:1.6;overflow-wrap:anywhere;user-select:none;min-height:44px}
+:host(.handsetChat) #room .mine .bubble{background:#e7dfff;margin-left:auto}
+:host(.handsetChat) .message{gap:9px;margin-bottom:14px}
+:host(.handsetChat) .say{min-width:0}
+:host(.handsetChat) .quoteLink{display:block;margin-top:5px;padding:8px 11px;line-height:1.5;font-size:13px;background:#f3f2f9;color:#575168;border-left:3px solid var(--rose);max-width:100%;text-align:left;overflow-wrap:anywhere;min-height:40px}
+:host(.handsetChat) #overlay.messageMenu{inset:auto 0 0;max-width:560px;margin:0 auto;height:auto;max-height:94%;padding-bottom:max(16px,env(safe-area-inset-bottom));border-radius:22px 22px 0 0}
+:host(.handsetChat) #overlay.messageMenu::backdrop{background:#18152959}
+:host(.handsetChat) #overlay.messageMenu .stack{gap:8px}
+:host(.handsetChat) .messageExcerpt{white-space:pre-wrap;overflow:auto;max-height:15dvh;line-height:1.6;color:var(--sub)}
+:host(.handsetChat) #overlay.longDraft[open]{display:flex;flex-direction:column;padding-bottom:8px}
+:host(.handsetChat) #overlay.longDraft .stack{flex:1;min-height:0;gap:8px;width:100%}
+:host(.handsetChat) #overlay #longText{flex:1;min-height:64px;margin:0;line-height:1.65}
+:host(.handsetChat) .when{flex:none}
+:host(.handsetChat) .top .fill{overflow:hidden}
+:host(.handsetChat) .thread.night .say>small{color:white}
+:host(.handsetChat) #inbox .filters{flex:none}
+:host(.handsetChat) .ibhead{padding:10px 14px}
+:host(.handsetChat) .search{margin-top:8px}
+:host(.handsetChat) #room .top [data-act=pace]{min-height:44px}
+:host(.handsetChat) .ic{color:var(--sub)}
+:host(.handsetChat) #app .nav.active{color:var(--rose)}
+:host(.handsetChat) #app .nav{min-width:44px}
+@media(max-width:360px){
+ :host(.handsetChat) #room .composer{gap:1px;padding-inline:5px}
+ :host(.handsetChat) #room .composer [data-act=send]{padding-inline:10px}
+ :host(.handsetChat) #room .top{gap:0;padding-inline:2px}
+ :host(.handsetChat) #room .top h2{font-size:15px}
+ :host(.handsetChat) #room .top [data-act=pace]{padding:4px}
+}
+@media(max-height:410px){
+ :host(.handsetChat) #room .composer{padding-block:4px}
+ :host(.handsetChat) #room .composer textarea{max-height:max(44px,23dvh)}
+ :host(.handsetChat) #inbox .footnote{display:none}
+ :host(.handsetChat) .ibhead{display:flex;align-items:center;gap:6px;padding:4px 8px}
+ :host(.handsetChat) .ibhead h1{display:none}
+ :host(.handsetChat) #inbox .search{flex:1;margin:0;min-width:0}
+ :host(.handsetChat) #inbox .filters{margin-bottom:0}
+ :host(.handsetChat) #overlay.longDraft small{display:none}
+}
+@media(max-height:240px){
+ :host(.handsetChat) #inbox .filters,:host(.handsetChat) #room .top small{display:none}
+ :host(.handsetChat) #room .top{height:44px}
+ :host(.handsetChat) #overlay.longDraft .stack{gap:2px}
+ :host(.handsetChat) #overlay.longDraft .head{padding:0}
+ :host(.handsetChat) #overlay #longText{min-height:44px}
+ :host(.handsetChat) #room .composer{padding-block:2px}
+}
+@media(prefers-color-scheme:dark){
+ :host(.handsetChat){--paper:#1d1e26;--ink:#efedf6;--pale:#302d42;--sub:#c1bed2;--muted:#353443;--line:#434251;--rose:#c8b5ff;--pink:#3c3259;color-scheme:dark}
+ :host(.handsetChat) aside,:host(.handsetChat) .top,:host(.handsetChat) #inbox,:host(.handsetChat) .composer,:host(.handsetChat) #overlay{color:var(--ink);background:var(--paper)}
+ :host(.handsetChat) .thread{background-color:#171720}
+ :host(.handsetChat) .thread.mist{background-image:linear-gradient(#1e202ce6,#212336db),url(ferry.png)}
+ :host(.handsetChat) .thread.rose{background:linear-gradient(#36252f,#271f30)}
+ :host(.handsetChat) #room .bubble,:host(.handsetChat) .quoteLink,:host(.handsetChat) #app #incoming .say,:host(.handsetChat) .field,:host(.handsetChat) .advanced input,:host(.handsetChat) .search,:host(.handsetChat) .composer textarea,:host(.handsetChat) .tileSticker,:host(.handsetChat) .pane,:host(.handsetChat) .chatrow.sel{color:var(--ink);background:var(--muted)}
+ :host(.handsetChat) #room .mine .bubble{background:#513c80}
+ :host(.handsetChat) .date,:host(.handsetChat) .sender,:host(.handsetChat) .nav,:host(.handsetChat) .when,:host(.handsetChat) .preview{color:var(--sub)}
+ :host(.handsetChat) .stampLink,:host(.handsetChat) .sticker{color:var(--ink);text-shadow:none}
+}
+:host(.handsetChat) .walkHint{display:flex;align-items:center;gap:6px;position:fixed;left:4%;right:4%;bottom:8px;padding:8px 10px;background:#33274c;color:white;z-index:90;border-radius:16px;font-size:14px}
+:host(.handsetChat) .walkHint.atTop{bottom:auto;top:6px}
+:host(.handsetChat) .walkHint span{flex:1}
+:host(.handsetChat) .walkHint button{background:white;color:#33274c;min-height:44px;padding:6px 10px}
+:host(.handsetChat) .walkMark{outline:3px solid var(--rose)!important;outline-offset:-3px}
+/* AOSP's landscape keyboard can leave only 134 CSS px for the entire room. */
+@media(max-height:210px) and (min-width:480px){
+ :host(.handsetChat) #room .composer.quoting{grid-template-columns:44px minmax(98px,.72fr) minmax(110px,1fr) 44px 44px auto}
+ :host(.handsetChat) #room .composer.quoting .draftQuote{grid-column:2;grid-row:1}
+ :host(.handsetChat) #room .composer.quoting textarea{grid-column:3;grid-row:1}
+ :host(.handsetChat) #room .composer.quoting .row button{grid-row:1}
+ :host(.handsetChat) #room .composer.quoting .expandDraft{grid-column:4}
+ :host(.handsetChat) #room .composer.quoting [data-act=send]{grid-column:6}
+ :host(.handsetChat) #room .composer.quoting .clip{padding:0 5px}
+ :host(.handsetChat) #room .mine .quotedLine{display:flex;align-items:flex-end;flex-direction:row-reverse;gap:6px}
+ :host(.handsetChat) #room .quotedLine .bubble{min-width:0}
+ :host(.handsetChat) #room .mine .quoteLink{margin-top:0;max-width:32vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex-shrink:0}
+}
+@media(max-height:172px){
+ :host(.handsetChat) #room .thread{padding:0 10px}
+ :host(.handsetChat) #room .date{display:none}
+ :host(.handsetChat) #room .message{margin:0 0 4px}
+ :host(.handsetChat) #room .bubble{padding:5px 10px;min-height:39px}
+ :host(.handsetChat) #overlay.longDraft{padding:0 12px}
+ :host(.handsetChat) #overlay.longDraft .stack{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:6px}
+ :host(.handsetChat) #overlay #longText{height:100%}
+ :host(.handsetChat) #overlay.longDraft .primary{width:auto}
+ :host(.handsetChat) #app.read .top{height:42px}
+ :host(.handsetChat) #room .composer{padding-block:1px}
+}
+@media(max-height:162px) and (max-width:479px){
+ :host(.handsetChat) #app.read .top{display:none}
+}
+:host(.handsetChat) .composer textarea::placeholder{color:var(--sub);opacity:1}

@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { desktopArtifactFilename } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { maguaIdentity, type MaguaIdentity } from '../src/release.ts'
 
 /** Validate all selected engine inputs against the desktop's pin before building. */
@@ -19,7 +18,7 @@ export function releaseInputs(appRoot: string, root = resolve(appRoot, '../..'))
 
 /** Identify a completed Windows download for manual distribution. Does not write or publish. */
 export async function manualDownload(root: string, product: MaguaIdentity, unsigned: boolean) {
-  const filename = desktopArtifactFilename(product.version, 'win-x64', 'exe', unsigned ? '-unsigned' : '')
+  const filename = `magua-${product.version}-win-x64${unsigned ? '-unsigned' : ''}.exe`
   const hash = createHash('sha256')
   let size = 0
   for await (const chunk of createReadStream(join(root, filename))) {

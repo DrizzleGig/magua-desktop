@@ -19,6 +19,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const [epoch,refresh]=useState(0)
   const [show,dialog]=useState(false)
   const active=useRef(false)
+  const queued=useRef(false)
   const alive=useRef(true)
   const canApply=useRef(true)
   canApply.current=starting||page==='home'
@@ -29,8 +30,14 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     return answer as Awaited<ReturnType<Exchange>>
   },[bridge])
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
-  const run=useCallback(async()=>{
-    if(!name||api.mode!=='novel'||active.current)return
+  const run=useCallback(async(background=false)=>{
+    if(!alive.current||!name||api.mode!=='novel')return
+    // Keep one trailing save, reconnect or return home. A slow poll alone must not keep us in a loop.
+    if(active.current){
+      if(!background)queued.current=true
+      return
+    }
+    queued.current=false
     active.current=true
     let retry=false
     try{
@@ -53,7 +60,11 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       active.current=false
       if(alive.current){
         start(false)
-        if(retry)timer.current=setTimeout(()=>void run(),200)
+        if(retry||queued.current){
+          clearTimeout(timer.current)
+          label(w.syncPending)
+          timer.current=setTimeout(()=>void run(),200)
+        }
       }
     }
   },[name,api,exchange,w])
@@ -73,8 +84,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       clearTimeout(timer.current)
       timer.current=setTimeout(sync,1300)
     }
-    sync()
-    const poll=setInterval(()=>{if(!document.hidden)sync()},15000)
+    const poll=setInterval(()=>{if(!document.hidden)void run(true)},15000)
     window.addEventListener('online',sync)
     window.addEventListener('focus',sync)
     window.addEventListener('magua:chapter-saved',pending)
@@ -86,7 +96,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       window.removeEventListener('magua:chapter-saved',pending)
     }
   },[linked,run,w])
-  useEffect(()=>{if(linked&&page==='home')void run()},[page,linked,run])
+  useEffect(()=>{if(linked&&canApply.current)void run()},[page,linked,run])
   return {
     waiting:checking||(linked&&starting),
     bridge:name===undefined?undefined:bridge,

@@ -1,6 +1,6 @@
 ﻿/** Validate the assembled application, including native Office conversion outside ASAR. */
 import { releaseInputs } from './magua-release.ts'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { desktopArtifactOutput, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
 import { verifyDesktopRuntime } from '../src/runtime-tree.ts'
@@ -20,5 +20,5 @@ const product = releaseInputs(join(import.meta.dirname, '..'))
 const executable = windows ? join(application, product.product === 'magua.windows.desktop' ? 'Magua Desktop.exe' : 'Magua Preview.exe') : join(application, 'MacOS', 'Magua')
 const descriptor = await verifyDesktopRuntime(paths.dsh, product.runtime,
   resolveDesktopPackageTarget(target))
-if (windows && !values.unsigned) await verifyWindowsCode(application)
+if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
 await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)

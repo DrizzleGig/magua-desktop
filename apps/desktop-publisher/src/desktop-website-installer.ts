@@ -4,7 +4,7 @@ import { open, lstat, type FileHandle } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { DesktopRetainedManifest } from './desktop-release-store.ts'
 import type { DesktopPublishRoute } from './desktop-publish-route.ts'
-import { desktopArtifactFilename, desktopLatestInstallerFilename, desktopWebsiteInstallerUrl } from './desktop-auto-update-environment.mjs'
+import { desktopLatestInstallerFilename, desktopWebsiteInstallerUrl } from './desktop-auto-update-environment.mjs'
 import { createDesktopCos, DESKTOP_COS_REGION, type DesktopCosCredentials } from './desktop-cos.ts'
 import { cosOperation } from './cos-operation.ts'
 import type { DesktopObjectDigest, DesktopPublishTransport } from './desktop-publish.ts'
@@ -32,9 +32,7 @@ export interface DesktopWebsiteInstaller {
 export async function prepareWebsiteInstaller(directory: string, manifest: DesktopRetainedManifest,
   route: DesktopPublishRoute, repository: string, bucket: string): Promise<DesktopWebsiteInstaller> {
   const source = manifest.source
-  // TODO(#9204): Require source.channel === 'stable' after retained nightly-marked packages retire;
-  // keep website installer upload independent of channel feed publication.
-  if (route.preset !== 'production' || source.preset !== 'production'
+  if (route.target === 'linux-x64' || source.channel !== 'stable' || route.preset !== 'production' || source.preset !== 'production'
     || source.repository !== repository || source.runId !== route.runId || source.attempt !== route.attempt
     || source.commit !== route.commit || source.runnerName !== route.runnerName || source.target !== route.target
     || source.sourceRef !== route.sourceRef || source.channel !== route.channel
@@ -43,7 +41,7 @@ export async function prepareWebsiteInstaller(directory: string, manifest: Deskt
     throw new Error('website installer: build identity or production qualification mismatch')
   }
   const windows = route.target === 'win-x64'
-  const filename = desktopArtifactFilename(source.version, route.target, windows ? 'exe' : 'dmg')
+  const filename = `deepseek-harness-${source.version}-${route.target}.${windows ? 'exe' : 'dmg'}`
   const file = manifest.files.find(item => item.name === filename)
   if (!file) throw new Error('website installer: selected installer is absent from build manifest')
   const path = join(directory, file.name)

@@ -1,0 +1,18 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Bind each consumer to the matching System.Text.Json assembly identity. -->
+    <TargetFrameworks>net48;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPublishable>false</IsPublishable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Condition="'$(TargetFramework)' == 'net48'" Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="JsonSchema.Net" Version="9.4.0" />
+    <PackageReference Include="System.Text.Json" Version="11.0.1" />
+    <EmbeddedResource Include="../protocol.schema.json" LogicalName="DeepSeek.Cua.NativeRequestSchema.json" />
+  </ItemGroup>
+
+</Project>

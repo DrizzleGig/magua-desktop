@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DESKTOP_ARTIFACT_PREFIX,
-  desktopArtifactFilename,
-  desktopArtifactNameTemplate,
-  desktopArtifactStem,
-  desktopArtifactVersionFromFilename,
   desktopBuildRecordFilename,
   desktopWebsiteInstallerUrl,
   desktopUpdateMetadataFilename,
@@ -17,25 +12,6 @@ import {
 const RELEASE_ID = '0123456789abcdef0123456789abcdef'
 
 describe('desktop auto-update environment', () => {
-  it('builds every packaged artifact name from the Magua grammar', () => {
-    expect(DESKTOP_ARTIFACT_PREFIX).toBe('magua')
-    expect(desktopArtifactStem('1.2.3', 'win-x64')).toBe('magua-1.2.3-win-x64')
-    expect(desktopArtifactFilename('1.2.3', 'win-x64', 'exe', '-unsigned'))
-      .toBe('magua-1.2.3-win-x64-unsigned.exe')
-    expect(desktopArtifactFilename('1.2.3-alpha.4', 'mac-arm64', 'zip'))
-      .toBe('magua-1.2.3-alpha.4-mac-arm64.zip')
-    expect(desktopArtifactFilename('1.2.3-alpha.4', 'mac-x64', 'zip.blockmap', '-unnotarized'))
-      .toBe('magua-1.2.3-alpha.4-mac-x64-unnotarized.zip.blockmap')
-    expect(desktopArtifactNameTemplate()).toBe('magua-${version}-${os}-${arch}.${ext}')
-    expect(desktopArtifactNameTemplate('-unsigned')).toBe('magua-${version}-${os}-${arch}-unsigned.${ext}')
-    expect(desktopArtifactVersionFromFilename('magua-1.2.3-alpha.4-mac-arm64.zip')).toBe('1.2.3-alpha.4')
-    expect(desktopArtifactVersionFromFilename('dsh-desk/bin/win-x64/stable/magua-1.2.3-win-x64-unsigned.exe'))
-      .toBe('1.2.3')
-    expect(desktopArtifactVersionFromFilename('deepseek-harness-1.2.3-win-x64.exe')).toBeUndefined()
-    expect(() => desktopArtifactStem('not-semver', 'win-x64')).toThrow(/invalid Desktop version/u)
-    expect(() => desktopArtifactStem('1.2.3', 'linux-x64' as 'win-x64')).toThrow(/unsupported target/u)
-  })
-
   it.each([undefined, 'test'])('requires a release ID for deployment %s', (deployment) => {
     const environment = { DSH_DESKTOP_AUTO_UPDATE_ENV: deployment, DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com',
       DOWNLOAD_TEST_COS_BUCKET: 'test-bucket' }
@@ -134,8 +110,9 @@ describe('desktop auto-update environment', () => {
     expect(() => resolveDesktopAutoUpdateEnvironment({
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'staging',
     })).toThrow(/test.*production/u)
-    expect(() => resolveDesktopAutoUpdateTarget('linux', 'x64')).toThrow(/unsupported target/u)
-    expect(() => desktopBuildRecordFilename('linux-x64' as 'mac-arm64')).toThrow(/unsupported target/u)
+    expect(resolveDesktopAutoUpdateTarget('linux', 'x64')).toBe('linux-x64')
+    expect(() => resolveDesktopUploadConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production' }, 'linux', 'x64')).toThrow(/unsupported target/u)
+    expect(desktopBuildRecordFilename('linux-x64')).toBe('linux-x64-release.json')
   })
 
   it('uses stable metadata by default and nightly metadata when explicitly selected', () => {
@@ -152,7 +129,9 @@ describe('desktop auto-update environment', () => {
       binaryKeyPrefix: 'dsh-desk/bin/win-x64',
     })
     expect(() => desktopUpdateMetadataFilename('not-semver', 'darwin')).toThrow(/invalid Desktop version/u)
-    expect(() => desktopUpdateMetadataFilename('1.2.3', 'linux')).toThrow(/unsupported metadata platform/u)
+    for (const channel of ['develop', 'nightly', 'stable'] as const) {
+      expect(desktopUpdateMetadataFilename('1.2.3', 'linux', channel)).toBe(`${channel}-linux.yml`)
+    }
   })
 })
 
@@ -172,4 +151,16 @@ it.each([['darwin', 'arm64', 'mac-arm64', 'stable-mac.yml'], ['darwin', 'x64', '
   expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}/stable`)
   expect(desktopUpdateMetadataFilename('1.0.0', platform, config.channel)).toBe(filename)
   expect(() => resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_UPDATE_CHANNEL: 'latest' }, platform, arch)).toThrow(/channel/u)
+})
+
+
+it.each(['stable', 'develop', 'nightly'] as const)('isolates %s binaries while preserving feed paths', (channel) => {
+  for (const [platform, arch, target] of [['darwin', 'arm64', 'mac-arm64'], ['win32', 'x64', 'win-x64']] as const) {
+    const config = resolveDesktopAutoUpdateConfig({ DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      DSH_DESKTOP_UPDATE_CHANNEL: channel }, platform, arch)
+    expect(config.keyPrefix).toBe(`dsh-desk/feeds/${target}`)
+    expect(config.binaryKeyPrefix).toBe(`dsh-desk/bin/${target}${channel === 'nightly' ? '' : `/${channel}`}`)
+    expect(desktopUpdateMetadataFilename('1.2.3-rc.5', platform, channel))
+      .toBe(`${channel}${platform === 'darwin' ? '-mac' : ''}.yml`)
+  }
 })

@@ -301,6 +301,7 @@ export function createDesktopWorkspaceRuntimeFactory(
         environment: {
           ...options.environment,
           DSH_HOME: paths.dshHome,
+          MAGUA_DESKTOP_CUA: manifest.modeId === 'creative' ? 'creative' : 'off',
           APPDATA: paths.appData,
           ...(isolation === undefined ? {} : { TEMP: temp, TMP: temp, TMPDIR: temp }),
           DSH_CLIENT_VERSION: options.clientVersion,

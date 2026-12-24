@@ -10,6 +10,8 @@ English | [中文](README.zh.md)
 
 Publish retained Desktop packages, change an existing release's rollout percentage, and refresh website installers. The manual GitHub workflows select the original packaging machine and require the configured environment approvals. This private workspace shares the repository lockfile and runs TypeScript source directly with Node 24 and tsx.
 
+The Magua Mac preview uses `com.maguanovel.desktop.preview` and a separate `magua-mac-preview` update directory. A signed production build requires an explicit `DOWNLOAD_PROD_ORIGIN`. The legacy production rollout workflow requires the upstream origin and cannot publish this preview.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -19,6 +21,8 @@ Publish retained Desktop packages, change an existing release's rollout percenta
 ## Use this package
 
 Use [Publish Desktop](../../.github/workflows/desktop-publish.yml) for initial publication and [Rollout & Website](../../.github/workflows/desktop-rollout.yml) for an already published version. The workflows own operator inputs, runner routing, credentials, and approval steps. Rollout installs only this workspace's production dependencies with lifecycle scripts disabled; invoke its entrypoints with Node from this package directory to avoid pnpm's automatic dependency repair.
+
+Linux x64 publication, rollout and rollback use the test nightly feed. Initial publication uploads the retained AppImage before `nightly-linux.yml`. Selecting production, another channel or a website installer rejects the entire Linux request.
 
 The dependency-free preflights run before installation. Their executable regression check is:
 

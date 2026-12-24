@@ -2,7 +2,7 @@
 
 import type { DesktopPackageTargetName } from './package-target.ts'
 import type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-desktop-publisher/desktop-upload-types.ts'
-import { maguaIdentity } from '../src/release.ts'
+import { maguaIdentity, MAGUA_MAC_PREVIEW } from '../src/release.ts'
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
@@ -23,13 +23,13 @@ export type { DesktopUploadArtifact, DesktopUploadPlan } from '@deepseek-ai/dsh-
 const APP_ROOT = resolve(import.meta.dirname, '..')
 const REPOSITORY_ROOT = resolve(APP_ROOT, '..', '..')
 const TARGETS = {
-  'mac-arm64': { platform: 'darwin', arch: 'arm64', os: 'mac' },
-  'mac-x64': { platform: 'darwin', arch: 'x64', os: 'mac' },
-  'win-x64': { platform: 'win32', arch: 'x64', os: 'win' },
+  'mac-arm64': { platform: 'darwin', arch: 'arm64' },
+  'mac-x64': { platform: 'darwin', arch: 'x64' },
+  'linux-x64': { platform: 'linux', arch: 'x64' },
+  'win-x64': { platform: 'win32', arch: 'x64' },
 } as const satisfies Record<DesktopPackageTargetName, {
   readonly platform: NodeJS.Platform
   readonly arch: string
-  readonly os: string
 }>
 
 /** Filesystem and environment inputs used to validate one upload. */
@@ -45,7 +45,7 @@ export interface DesktopUploadPlanOptions {
   /** Original product version from a verified retained build; absent reads the checkout manifests. */
   readonly packagedProductVersion?: string
   /** Channel marker embedded during packaging when target publication channels are selected independently. */
-  readonly packagedChannel?: 'nightly' | 'stable'
+  readonly packagedChannel?: 'nightly' | 'stable' | 'develop'
 }
 
 interface UpdateFileInfo {
@@ -167,11 +167,28 @@ export async function createDesktopUploadPlan(
   if (target === undefined) {
     throw new Error(`desktop upload: unsupported target ${String(targetName)}`)
   }
+  const update = resolveDesktopUploadConfig(options.environment ?? process.env, target.platform, target.arch)
+  const release = await validateDesktopUploadFiles(targetName, options)
+  return { ...release, bucket: update.bucket, secretIdEnvName: update.secretIdEnvName, secretKeyEnvName: update.secretKeyEnvName }
+}
+
+/**
+ * Validate the local release inventory using only public packaging settings.
+ * @param targetName Packaged platform and architecture.
+ * @param options Artifact directory and original release settings.
+ * @returns Verified artifacts and build identity.
+ */
+export async function validateDesktopUploadFiles(targetName: DesktopPackageTargetName, options: DesktopUploadPlanOptions) {
+  const target = TARGETS[targetName]
   const environment = options.environment ?? process.env
   const repositoryRoot = options.repositoryRoot ?? REPOSITORY_ROOT
   const appRoot = options.appRoot ?? APP_ROOT
   const artifactsRoot = options.artifactsRoot ?? desktopTargetBuildPaths(targetName).artifacts
   const identity = maguaIdentity(await jsonFile(join(appRoot, 'package.json'), 'Magua desktop package'))
+  const product = target.platform === 'darwin' ? MAGUA_MAC_PREVIEW : identity.product
+  if (target.platform === 'darwin' && environment.DSH_DESKTOP_APP_ID !== product) {
+    throw new Error('Magua: mismatched macOS update identity')
+  }
   const desktopVersion = options.packagedProductVersion ?? identity.version
   const engine = await manifestVersion(join(repositoryRoot, 'package.json'), 'dsh package')
   if (identity.runtime !== engine) throw Error('Magua: upload runtime does not match the desktop pin')
@@ -193,7 +210,7 @@ export async function createDesktopUploadPlan(
       error instanceof Error ? error.message : String(error)}`)
   }
   const expectedPackagedChannel = options.packagedChannel ?? update.channel
-  if (buildRecord.product !== identity.product || buildRecord.productVersion !== desktopVersion ||
+  if (buildRecord.product !== product || buildRecord.productVersion !== desktopVersion ||
       buildRecord.runtimeVersion !== identity.runtime) throw Error('Magua: inconsistent product or runtime in build record')
   if (buildRecord.schemaVersion !== 1
     || buildRecord.target !== targetName
@@ -201,6 +218,10 @@ export async function createDesktopUploadPlan(
     || buildRecord.environment !== update.environment
     || buildRecord.publicUrl !== update.publicUrl) {
     throw new Error(`desktop upload: ${targetName} package completion record for ${buildVersion} does not match the ${update.environment} update destination`)
+  }
+
+  if (options.latest && expectedPackagedChannel !== 'stable') {
+    throw new Error('desktop upload: fixed installer must be built for stable')
   }
 
   const metadataFilename = desktopUpdateMetadataFilename(buildVersion, target.platform, expectedPackagedChannel)
@@ -240,6 +261,10 @@ export async function createDesktopUploadPlan(
       uploadArtifact(blockmapPath, binaryPrefix, 'application/octet-stream'),
     )
   }
+  else if (target.platform === 'linux') {
+    installerArtifact = uploadArtifact(updaterPath, binaryPrefix, 'application/octet-stream')
+    artifacts.push(installerArtifact)
+  }
   else {
     const blockmapPath = await requireArtifact(artifactsRoot, `${base}.exe.blockmap`)
     installerArtifact = uploadArtifact(
@@ -252,9 +277,10 @@ export async function createDesktopUploadPlan(
   }
 
   const payloadUrl = `${update.origin}/${binaryPrefix}/${updaterInfo.filename}`
+  if (target.platform === 'linux') delete metadata.packages
   const published = {
     ...metadata,
-    maguaProduct: identity.product,
+    maguaProduct: product,
     maguaChannel: update.channel,
     maguaPlatform: target.platform,
     maguaArch: target.arch,
@@ -272,16 +298,13 @@ export async function createDesktopUploadPlan(
     contents: dump(published),
   }
   artifacts.push(channelArtifact)
-  const latestFilename = desktopLatestInstallerFilename(targetName)
+  const latestFilename = options.latest ? desktopLatestInstallerFilename(targetName) : ''
   const latestKey = `desktop/${latestFilename}`
   return {
     environment: update.environment,
     target: targetName,
     version: buildVersion,
     publicUrl: options.latest ? `${update.origin}/${latestKey}` : update.publicUrl,
-    bucket: update.bucket,
-    secretIdEnvName: update.secretIdEnvName,
-    secretKeyEnvName: update.secretKeyEnvName,
     artifacts: options.latest ? [{ ...installerArtifact, filename: latestFilename, key: latestKey,
       contentDisposition: `attachment; filename="${installerArtifact.filename}"` }] : artifacts,
     ...typeof buildRecord.commit === 'string' ? { commit: buildRecord.commit } : {},

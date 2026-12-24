@@ -23,7 +23,7 @@ async function start(){
  const state=await call('state')
  const db=Book.open('roleplay',await call('load'))
  let dirty=0,saving,timer,closed=false,requesting=false,ui
- let version=0
+ let version=0,suspended=false
  const schedule=(ms=650)=>{
    clearTimeout(timer)
    if(state.name&&!closed)timer=setTimeout(cycle,ms)
@@ -50,7 +50,7 @@ async function start(){
    return flight
  }
  async function exchange(leaving){
-   if(closed||!state.name)return
+   if(closed||suspended||!state.name)return
    if(requesting||(!leaving&&ui.editing())){schedule(1800);return}
    requesting=true
    let delay=12000
@@ -58,7 +58,7 @@ async function start(){
      await flush()
      const stamp=version
      const result=await call('sync',{payload:db})
-     if(closed)return
+     if(closed||suspended)return
      if(stamp!==version||ui.editing()){delay=900;return}
      if(result){
        if(result.updated)ui.refresh(result.next.friends)
@@ -72,7 +72,57 @@ async function start(){
    }catch{if(!closed)ui.progress('本机保留 · 等待重试')}
    finally{requesting=false;schedule(delay)}
  }
- ui=window.MaguaFriends({db,call,save,flush,authenticated:false,automatic:state.name?'正在同步':'仅在本机',
+ if(window.MaguaNative.macOS){
+   let composing=false
+   // Cmd+Q drains this child separately from the author window. A network
+   // round trip is not required to preserve an offline draft.
+   window.__maguaMacQuit=async freeze=>{
+     if(!freeze){
+       document.body.inert=false
+       suspended=false
+       schedule()
+       return true
+     }
+     const panel=document.activeElement?.shadowRoot
+     if(composing||panel?.querySelector('dialog[open]')||(ui.editing()&&panel?.activeElement?.id!=='draft')){
+       ui.fault('请先完成输入、关闭设置或停止回复，再退出麻瓜')
+       return false
+     }
+     document.body.inert=true
+     suspended=true
+     clearTimeout(timer)
+     try{
+       await flush()
+       return true
+     }catch(error){
+       suspended=false
+       document.body.inert=false
+       ui.fault('聊天尚未保存，请保留窗口并重试')
+       return false
+     }
+   }
+   window.addEventListener('compositionstart',()=>{composing=true},true)
+   window.addEventListener('compositionend',()=>{composing=false},true)
+   window.addEventListener('blur',()=>{composing=false})
+   window.addEventListener('keydown',e=>{
+     // On a candidate commit the browser can report keyCode 229 after compositionend.
+     if(composing||e.isComposing||e.keyCode===229){
+       e.stopImmediatePropagation()
+       return
+     }
+     if(e.metaKey&&!e.altKey&&!e.ctrlKey&&!e.shiftKey&&e.code==='BracketLeft'){
+       e.preventDefault()
+       if(!e.repeat)ui.back()
+     }
+     if(e.key==='Enter'&&(e.repeat||e.altKey||e.ctrlKey)&&e.composedPath()[0]?.id==='draft'){
+       e.stopImmediatePropagation()
+       if(e.repeat)e.preventDefault()
+     }
+   },true)
+ }
+ const device=window.MaguaDeviceModel(call)
+ await device.load().catch(()=>device.reset())
+ ui=window.MaguaFriends({db,call,device,save,flush,authenticated:false,automatic:state.name?'正在同步':'',
    makeId:Book.id,leave:to=>{
      void flush().then(async()=>{
        if(state.name){

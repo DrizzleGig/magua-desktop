@@ -1,30 +1,77 @@
-# Magua 麻瓜
+# DeepSeek Harness
 
 English | [中文](README.zh.md)
 
-开源小说创作 Agent · [下载 Windows x64 安装包](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [官网](https://maguanovel.com)
+DeepSeek Harness (`dsh`) is an open-source agent harness developed by [DeepSeek AI](https://deepseek.com).
 
-Magua is an open-source writing app for Windows. Select a passage, discuss how a scene could unfold, compare two drafts and ask readers with different preferences for feedback. You choose what goes into the manuscript and can undo an accepted change.
+It is built on an **everything-is-a-plugin** architecture and powered by [Cordis](https://github.com/cordiverse/cordis), whose design is described in [_A Programming Paradigm for Spatiotemporal Composability_](https://arxiv.org/abs/2608.25512).
 
-## Four workspaces
+Documentation: [https://deepseek-harness.github.io/deepseek-harness/](https://deepseek-harness.github.io/deepseek-harness/)
 
-- **Novel** — Write chapters, keep notes and compare alternative scenes against the current text.
-- **Fan fiction** — Keep the original text alongside a separate branch and track where the stories diverge.
-- **Character chat** — Start a standalone conversation, write either side and revisit earlier branches.
-- **Create** — Build plugins and Skills. Run supported JavaScript projects against samples in an isolated environment, then try or roll back a tool.
+## Developer preview
 
-## Install on Windows
+DeepSeek Harness is in _developer preview_ and iterating rapidly. **THERE WILL BE COMPATIBILITY-BREAKING CHANGES.**
 
-[Windows x64 installer](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe) · [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v1.0.1/magua-1.0.1-win-x64-unsigned.exe.sha256) · [v1.0.1 release notes](https://github.com/DrizzleGig/magua-desktop/releases/tag/v1.0.1)
+Review the [safety notice](SAFETY.md) before running the project.
 
-The installer is **unsigned**. Windows may display a warning. Check the download against the published SHA-256 before running it. Updates are manual.
+## Run
 
-Workspaces keep separate data on this PC. Export a snapshot in each workspace before changing versions. Backups are plain text. To bring work from a development build, import a snapshot as a copy in the matching workspace.
+### Run from `npm`
 
-You can write without a model. Model features require your own provider and may send the selected text and context to that provider and incur charges. Community requests and marketplace entries are local in this release.
+Install `Node.js`, then run:
 
-## Source
+```sh
+npx @deepseek-ai/dsh web
+```
 
-See the [build guide](MAGUA.md), [desktop](apps/desktop), [writing modules](packages/magua) and [safety notes](SAFETY.md).
+The command starts the Web UI at `http://127.0.0.1:3080` by default and opens it in the default browser for a local launch. An SSH launch only prints the host URL because the SSH client or editor owns the local forwarded address. Pass `--no-open` to run the server without opening a browser. See [Web UI guide](docs/user/guide/index.md).
 
-Magua builds on [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Magua v1.0.1 uses engine version 0.2.3-alpha.3. The root package version tracks the engine. See the [MIT license](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+### Run from source
+
+To run from a repository checkout:
+
+```sh
+git clone https://github.com/deepseek-ai/deepseek-harness.git
+cd deepseek-harness
+pnpm install
+pnpm run build
+pnpm dsh web
+```
+
+`pnpm run build` prepares the repository artifacts. `pnpm dsh web` uses those built artifacts without rebuilding.
+
+## Community and support
+
+- Submit feedback or bug reports through [GitHub Discussions](https://github.com/deepseek-ai/deepseek-harness/discussions).
+- Add the [`dsh-plugin`](https://github.com/topics/dsh-plugin) topic to your plugin repository for discoverability.
+- Join <a href="https://discord.gg/4MrtZUhpxg">DeepSeek Harness Discord community</a>.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Development
+
+Start with the [development guide](docs/development.md) and [architecture documentation](docs/architecture.md).
+
+`pnpm run dev:web` builds, serves, and rebuilds client bundles on source edits in one terminal, and `make help` lists the matching Make targets for Web and Desktop; the guide's application commands section owns the full table.
+
+For agents, follow [AGENTS.md](AGENTS.md).
+
+## Citation
+
+```bibtex
+@misc{deepseek-harness2026,
+  title={DeepSeek Harness: Everything is a Plugin},
+  author={DeepSeek-AI},
+  year={2026},
+  publisher={GitHub},
+  howpublished={\url{https://github.com/deepseek-ai/deepseek-harness}},
+}
+```
+
+## License
+
+[MIT](LICENSE)
+
+Third-party dependencies and their licenses are disclosed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Editor save ordering: stale responses and chapter switches must not discard prose. */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Book, CanonEntry, CanonException, CanonIssue, Chapter, ChapterMeta, Draft, DraftReviewSnapshot, Material, OriginSnapshot, RecordCanonExceptionInput } from '@magua/novel-core/types'
 import type { FanficBranch, FanficBranchFile } from '@magua/api-novel/types'
 import { recordCanonException as recordCanonExceptionRecord } from '@magua/novel-core'
@@ -13,6 +13,13 @@ import { zh } from '../src/client/locales.ts'
 import { DraftReviews } from '../src/client/writing/draftReviews.ts'
 import { NovelDraftRow, type NovelDraftRowProps } from '../src/client/NovelDraftRow.tsx'
 import { RemoteCallError } from '../src/client/remote-error.ts'
+
+// A desktop product and its embedded engine have independent versions.
+vi.hoisted(() => {
+  vi.stubGlobal('__MAGUA_VERSION__', '2.0.0-alpha.6')
+  vi.stubGlobal('__MAGUA_RUNTIME__', '0.3.0-rc.4')
+})
+afterAll(() => { vi.unstubAllGlobals() })
 
 beforeEach(() => {
   localStorage.setItem('magua.assistantOpen.none', '1')
@@ -1620,7 +1627,7 @@ describe('home editor saves', () => {
       issues: Array<{ message: string }>
     }
     expect(payload.schemaVersion).toBe(1)
-    expect(payload.generator).toEqual({ name: 'magua', version: '0.2.3-alpha.3' })
+    expect(payload.generator).toEqual({ name: 'magua', version: '2.0.0-alpha.6' })
     expect(payload.scope).toBe('chapter')
     expect(payload.bookId).toBe('b1')
     expect(payload.chapterId).toBe('c1')
@@ -2012,7 +2019,7 @@ describe('home editor saves', () => {
       issues: Array<{ message: string; chapterTitle?: string }>
     }
     expect(payload.schemaVersion).toBe(1)
-    expect(payload.generator).toEqual({ name: 'magua', version: '0.2.3-alpha.3' })
+    expect(payload.generator).toEqual({ name: 'magua', version: '2.0.0-alpha.6' })
     expect(payload.generatedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/u)
     expect(payload.scope).toBe('book')
     expect('chapterId' in payload).toBe(false)

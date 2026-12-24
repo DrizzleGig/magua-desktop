@@ -60,6 +60,7 @@ const installFixture = installDesktopShortcuts as (
   getWindow: () => WindowFixture | undefined, userData: string,
   platform: Parameters<typeof installDesktopShortcuts>[2], updateMenu: () => void,
   overlayInput: (window: WindowFixture) => { readonly revision: number; readonly blocked: boolean },
+  authorWindow?: () => boolean,
 ) => KeyboardFixture
 type GuestsFixture = {
   acquire(owner: ContentsFixture, workspace: unknown): DesktopBrowserReservation
@@ -81,7 +82,7 @@ function browserGuest(reservation: DesktopBrowserReservation) {
   return { frame, guest }
 }
 
-async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
+async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos', author = false) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-keyboard-'))
   onTestFinished(async () => { await rm(root, { recursive: true, force: true }) })
   const frame: FrameFixture = { url: 'dsh-app://app/', name: '', parent: null }
@@ -93,7 +94,7 @@ async function fixture(platform: 'macos' | 'windows' | 'linux' = 'macos') {
   let current: WindowFixture | undefined = window
   const updateMenu = vi.fn()
   const updateOverlays = new DesktopUpdateOverlays()
-  const keyboard = installFixture(() => current, root, platform, updateMenu, window => updateOverlays.input(window))
+  const keyboard = installFixture(() => current, root, platform, updateMenu, window => updateOverlays.input(window), () => author)
   keyboard.attach(current)
   onTestFinished(() => { keyboard.dispose() })
   const handlers = new Map<string, (event: InvokeFixture, ...args: unknown[]) => unknown>(
@@ -924,4 +925,22 @@ it.each([
 
   await f.call<ShortcutConfigSnapshot>(DESKTOP_IPC.shortcutsGet, f.definitions)
   expect(f.keyboard.settingsMenuItem('Settings…').enabled).toBe(false)
+})
+
+it('routes a Mac author command once, leaving marked text to the input method', async () => {
+  const f = await fixture('macos', true)
+  await f.call<ShortcutConfigSnapshot>(DESKTOP_IPC.shortcutsGet, [
+    { id: 'session.new', defaults: desktopDefaults({ code: 'KeyN', modifiers: ['primary'] }) },
+  ])
+  f.contents.send.mockClear()
+  const input = (isComposing: boolean, isAutoRepeat = false) =>
+    f.contents.emit('before-input-event', { preventDefault: vi.fn() }, {
+      type: 'keyDown', modifiers: [], code: 'KeyN', key: 'n', meta: true, control: false, alt: false, shift: false,
+      isComposing, isAutoRepeat,
+    })
+  input(true)
+  expect(f.contents.send).not.toHaveBeenCalled()
+  input(false)
+  input(false, true)
+  expect(f.contents.send).toHaveBeenCalledExactlyOnceWith(DESKTOP_IPC.windowsMenu, 'author-new')
 })

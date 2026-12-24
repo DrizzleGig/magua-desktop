@@ -74,7 +74,8 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
   }
   // Neither an archive nor a failed/partial scan is permission to erase phone data.
   for(const key of Object.keys(index.online?.hashes??{})){
-    if(key!=='resume'&&!titles.has(key)&&!units.has(key))throw Error('missing-projection')
+    const id=key.split(':',1)[0]!
+    if(id!=='resume'&&!titles.has(id)&&!units.has(id))throw Error('missing-projection')
   }
   const payload:RecordSet={ mode:'novel',records,resume,...(index.online?{ online:index.online }:{}) }
   if(new TextEncoder().encode(JSON.stringify(payload)).length>8*1024*1024)throw Error('limit')

@@ -1,0 +1,317 @@
+*{box-sizing:border-box}
+:root{color-scheme:light dark;--paper:#fff;--ink:#20283b;--sub:#657083;--accent:#7051cc;--line:#e6e6f0;--pale:#f6f4fc;--surface:#faf9fd;--serif:"Songti SC","Noto Serif SC",serif}
+@media(prefers-color-scheme:dark){:root{--paper:#1d1e26;--ink:#ecebf1;--sub:#b5b3c6;--accent:#c4adff;--line:#3e3d4c;--pale:#302d42;--surface:#23232e}}
+body{margin:0;color:var(--ink);background:var(--paper);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;overflow-wrap:anywhere}
+body:has(dialog[open]){overflow:hidden}
+body:has(#screen[inert]){overflow:hidden}
+main{max-width:660px;margin:auto;padding:0 20px max(24px,env(safe-area-inset-bottom))}
+nav,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+nav{padding:9px 0;position:sticky;top:0;background:var(--paper);z-index:1;border-bottom:1px solid var(--line);margin-bottom:20px;flex-wrap:nowrap}
+nav span,.fill,.listing span{flex:1;min-width:0}
+nav span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+button,input,textarea,select{font:inherit;color:inherit;max-width:100%;min-width:0;border-radius:12px;appearance:none}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:var(--pale);border:0;min-height:44px;padding:9px 14px;color:var(--accent);cursor:pointer;font-size:15px}
+button:active{filter:brightness(.93)}
+button:disabled{opacity:.48}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.primary{color:white;background:#7051cc}
+.flat{padding-inline:6px;background:none}
+svg{width:20px;height:20px;flex:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.7;fill:none}
+h1,h2,h3,p{margin:0 0 12px;font-weight:400}
+h1{font-size:26px;letter-spacing:.02em;font-family:var(--serif)}
+h2{font-size:21px}
+small,.muted,summary,label{color:var(--sub);font-size:14px}
+small{display:block}
+.brand{display:flex;align-items:center;gap:8px;padding:24px 0 7vh;letter-spacing:.04em;font-size:20px}
+.brand img{width:42px;height:42px;object-fit:contain;transform:scaleX(-1)}
+.brand small{margin-left:auto;font-size:12px}
+.home{text-align:center}
+.tiles{margin:30px auto 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;text-align:left}
+.tile,.listing{background:var(--paper);border:1px solid var(--line);box-shadow:0 8px 20px #47307c09;color:var(--ink);text-align:left;overflow:hidden;border-radius:18px}
+.tile{padding:21px 0;display:flex;flex-direction:column;align-items:stretch;justify-content:center;gap:5px}
+.tile span svg:last-child{margin-left:auto;flex:none;width:15px;height:15px}
+.tile span{display:flex;align-items:center;gap:7px;margin:0 12px 4px;font-size:17px}
+.tile small{margin-inline:12px;font-size:13px}
+.listing{width:100%;margin-top:12px;padding:15px 16px;justify-content:space-between;font-size:17px}
+.listing small{margin-top:6px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.hero{width:120px;border-radius:15px;float:right;margin:0 0 12px 10px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px;clear:both}
+.empty{text-align:center;margin:12vh auto;max-width:280px}
+input,textarea,select{display:block;width:100%;border:1px solid var(--line);background:var(--surface);padding:12px;margin-top:5px;color:var(--ink);font-size:16px}
+#recipe{appearance:auto}
+textarea{min-height:120px;line-height:1.8;resize:vertical}
+textarea.page{font:18px/2 var(--serif);border:0;background:transparent;padding:4px 2px;min-height:270px;height:46vh;outline-offset:1px}
+.foot{border-top:1px solid var(--line);padding:10px 0 0}
+dialog{color:inherit;background:var(--paper);border:1px solid var(--line);padding:20px;width:min(94vw,570px);max-height:88vh;border-radius:22px}
+dialog::backdrop{background:#14132973}
+dialog h2{margin:0}
+.account{margin:18px 0 8px;justify-content:space-between}
+.paircode{display:flex;justify-content:center;background:#fff;border-radius:12px}
+.paircode svg{width:172px;height:172px;fill:#000;stroke:none}
+#createdCode,#rescueCode{font-family:monospace;font-size:13px}
+#response small{margin-block:14px 8px}
+dialog .listing{margin-top:0}
+dialog .listing span{overflow-wrap:anywhere}
+dialog .block{overflow-wrap:anywhere}
+#tasks:empty{display:none}
+dialog .stack{margin-top:16px}
+.block,.bubble,details{white-space:pre-wrap;margin:0;background:var(--surface);padding:14px;border-radius:14px;max-height:32vh;overflow:auto}
+.bubble{max-width:88%;max-height:none}
+.mine{margin-left:auto;background:var(--pale)}
+summary{cursor:pointer}
+#error{position:fixed;z-index:4;inset:auto 12px max(12px,env(safe-area-inset-bottom));background:#922d3d;color:white;padding:12px;border-radius:14px}
+.bad{color:#bf4e56}
+#status{font-size:12px}
+@media(max-width:350px){main{padding-inline:13px}.tiles{gap:10px}.tile span{font-size:15px}.tile small{font-size:12px}.brand{padding-bottom:22px}}
+@media(max-height:660px){.brand{padding-bottom:18px}.tiles{margin-top:16px}}
+@media(max-width:300px),(max-height:560px) and (orientation:portrait){
+  .brand{padding:7px 0;font-size:18px}.brand img{width:30px;height:30px}
+  .home h1{font-size:19px;margin-bottom:3px}.home>p,.home>small{font-size:12px;margin-bottom:4px}
+  .tiles{max-width:236px;gap:8px;margin:8px auto}.tile{padding:10px 0;border-radius:12px}
+  .tile span{font-size:14px;margin:0 8px 1px;gap:4px}
+  .tile span svg{width:16px;height:16px}.tile small{font-size:11px;margin-inline:8px}
+  nav{padding-block:4px;margin-bottom:10px}.stack{gap:9px}
+  textarea.page{min-height:144px;height:40vh}.hero{width:86px}
+}
+
+#rememberOffline{appearance:auto;width:20px;height:20px;flex:none;accent-color:var(--accent)}
+
+/* The native activity already removes system bars and the IME from this viewport. */
+.handset{--serif:"Noto Serif CJK SC",serif;--gutter:clamp(14px,5vw,24px);--type:18px;--leading:1.9}
+.handset body{font-family:system-ui,sans-serif;letter-spacing:.01em}
+.handset button{min-height:46px;border-radius:14px;font-weight:500}
+.handset .primary{background:#6547bd}
+.handset #screen{padding:0 var(--gutter) 20px;max-width:640px}
+.handset .brand{padding:12px 0 0;font-size:21px;font-weight:700}
+.handset .brand img{width:38px;height:38px}
+.handset .brand button{margin-left:auto;padding-inline:8px}
+.handset .home{text-align:left}
+.handset .home h1{margin:clamp(14px,3.6dvh,36px) 0 18px;font:650 clamp(21px,6.2vw,27px)/1.35 system-ui,sans-serif}
+.handset .shortcuts,.handset .tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.handset .shortcuts button{height:52px;font-size:16px}
+.handset .home h2{font-size:16px;font-weight:600;margin:clamp(18px,3.8dvh,32px) 0 12px}
+.handset .tiles{margin:0;max-width:none}
+.handset .tile{padding:clamp(12px,2.3dvh,20px) 14px;min-height:108px;gap:2px;box-shadow:0 3px 10px #28203506}
+.handset .tile>svg{width:23px;height:23px;color:var(--accent);margin-bottom:6px}
+.handset .tile span{font-size:17px;font-weight:600;margin:0}
+.handset .tile small{font-size:13px;margin:0;line-height:1.5}
+.handset .utility{margin-top:clamp(14px,3.2dvh,32px);background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.handset .utility button{gap:14px;margin:0;border:0;border-radius:0;padding:14px;background:transparent;box-shadow:none;font-size:16px}
+.handset .utility button+button{border-top:1px solid var(--line)}
+.handset .utility svg{color:var(--accent)}
+.handset .utility small,.handset dialog .listing small{margin-top:2px;font-weight:400;white-space:normal;font-size:13px}
+.handset nav{padding:6px 0;margin:0;gap:5px}
+.handset nav span{font-weight:600}
+.handset nav button{gap:2px;padding-inline:2px}
+.handset nav .flat{min-width:62px}
+.handset .shelf>.muted{margin:14px 0}
+.handset .shelf>.row{margin:16px 0 6px;justify-content:space-between}
+.handset .shelf .empty{display:flex;flex-direction:column;justify-content:center;margin:0;min-height:62dvh;align-items:center}
+.handset .shelf .empty h2{order:-1;font-weight:600;margin-bottom:10px}
+.handset .shelf .empty p{margin:0 0 4px}
+.handset .shelf .empty .row{display:grid;gap:6px;width:100%;max-width:225px;margin-top:22px}
+.handset .shelf .listing{padding:16px}
+.handset #screen.writing{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:6px}
+.handset .writing .stack{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
+.handset .writing nav{flex:none;border:none}
+.handset .writing .row{flex:none;flex-wrap:nowrap;gap:4px}
+.handset .writing .stack>.row:first-child{background:var(--surface);border-radius:12px}
+.handset .writing .fill[data-do="units"]{justify-content:flex-start;white-space:nowrap;overflow:hidden;display:block;text-overflow:ellipsis;background:none;text-align:left;color:var(--ink)}
+.handset .writing .source{flex:none;padding:8px 12px;max-height:22dvh}
+.handset .writing textarea.page{flex:1;min-height:80px;height:auto;width:100%;margin:0;resize:none;padding:10px 2px;font-size:var(--type);line-height:var(--leading);caret-color:var(--accent);scroll-padding:12px}
+.handset .writing textarea.page:focus{outline:none}
+.handset .metrics{border-top:1px solid var(--line)}
+.handset .metrics #status{padding-left:6px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.handset .writing .foot{padding-top:2px;border:0;gap:6px}
+.handset .writing .foot button{flex:1;gap:4px;padding:8px 2px;font-size:14px;white-space:nowrap}
+.handset .writing .foot svg{width:17px}
+.handset .writing .foot .primary{flex:1.2}
+.handset #sheet{position:fixed;inset:0;box-sizing:border-box;margin:0;width:100%;max-width:none;height:100%;max-height:none;border:0;border-radius:0;padding:0 var(--gutter) 24px;overscroll-behavior:contain;scroll-padding-top:74px}
+.handset #sheet::backdrop{background:var(--paper)}
+.handset #sheet>.row{position:sticky;top:0;z-index:2;flex-wrap:nowrap;background:var(--paper);padding:6px 0;border-bottom:1px solid var(--line)}
+.handset #sheet>.row h2{font-size:19px;font-weight:600;line-height:1.35;text-align:center;padding-right:clamp(0px,14vw,60px)}
+.handset #sheet>.row button{padding:0 3px;gap:2px}
+.handset #sheet .stack{max-width:600px;margin:16px auto 0;gap:14px}
+.handset #sheet label{display:block;color:var(--ink);font-size:15px}
+.handset #sheet small{line-height:1.65}
+.handset #sheet .sectionLabel{margin:8px 0 -5px;font-size:14px;font-weight:600;color:var(--sub)}
+.handset #sheet .listing small:empty{display:none}
+.handset #sheet .listing{font-size:16px;margin-top:0;box-shadow:none}
+.handset #sheet .listing svg{color:var(--accent)}
+.handset #sheet.phonePage .stack{gap:10px;margin-top:12px}
+.handset #sheet.phonePage .listing{padding:10px 14px;border-radius:14px}
+.handset #sheet.phonePage .sectionLabel{margin:6px 0 -3px}
+.handset #sheet .excerpt{white-space:pre-wrap;overflow-wrap:anywhere;max-height:42dvh;overflow:auto}
+.handset #sheet input[type=date],.handset #sheet input[type=time]{min-width:0;width:100%;min-height:48px}
+.handset #sheet .stack>*{min-width:0}
+.handset #sheet .bad{scroll-margin-block:16px}
+.handset #sheet .choices{display:flex;gap:6px;background:var(--surface);border-radius:14px;padding:4px}
+.handset #sheet .choices label{flex:1;position:relative}
+.handset #sheet .choices input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0}
+.handset #sheet .choices span{display:block;border-radius:10px;text-align:center;line-height:46px}
+.handset .choices input:checked+span{background:#6547bd;color:white}
+.handset .choices input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.handset .sample{padding:20px 16px;border-radius:16px;background:var(--surface);font-family:var(--serif);font-size:var(--type);line-height:var(--leading)}
+[data-font="small"]{--type:16px}
+[data-font="large"]{--type:21px}
+[data-leading="compact"]{--leading:1.6}
+[data-leading="loose"]{--leading:2.2}
+@media(max-height:520px){
+ .handset .writing nav{padding:0}
+ .handset .writing .stack{gap:0}
+ .handset .writing .metrics button{min-height:42px}
+ .handset .writing .foot button{min-height:44px}
+ .handset .writing .source[open]{max-height:18dvh}
+ .handset #screen.writing{overflow:auto}
+}
+@media(max-width:350px){
+ .handset .tile{padding:12px 10px}
+ .handset .tile span{font-size:16px}
+ .handset .tile small{font-size:12px}
+ .handset .writing .foot svg{display:none}
+ .handset .writing .foot button{font-size:13px}
+ .handset .writing .metrics button{font-size:14px;padding-inline:4px}
+}
+
+@media(max-height:640px) and (orientation:portrait){
+ .handset .brand{padding-top:5px}
+ .handset .home h1{margin:10px 0 12px;font-size:21px}
+ .handset .shortcuts button{height:46px}
+ .handset .home h2{margin:15px 0 9px}
+ .handset .tiles{gap:9px}
+ .handset .tile{min-height:84px;padding:11px;display:grid;grid-template-columns:22px 1fr;column-gap:6px;align-content:center;align-items:center}
+ .handset .tile>svg{width:20px;height:20px;margin:0}
+ .handset .tile span{font-size:16px}
+ .handset .tile small{grid-column:1/-1;font-size:12px;line-height:1.6}
+ .handset .utility{margin-top:12px}
+ .handset .utility button{padding:9px 11px}
+}
+
+.handset #sheet .steps{margin:0;padding:0 0 0 26px}
+.handset #sheet .steps li{padding:12px 8px;border-bottom:1px solid var(--line);line-height:1.6}
+.handset #sheet .steps li::marker{color:var(--accent);font-weight:600}
+
+/* A persistent composer, with a single scroll owner above the system keyboard. */
+.handset #screen.landing{display:flex;flex-direction:column;height:100vh;height:100dvh;padding:0 var(--gutter)}
+.handset .landing header{flex:none;padding:6px 0;gap:7px}
+.handset .landing header button+button{margin-left:0}
+.handset .landing .home{flex:1;min-height:0;overflow:auto;padding:0 1px 12px;margin:0;scrollbar-width:thin;overscroll-behavior:contain}
+.handset .welcome h1{font-size:clamp(22px,6vw,28px);letter-spacing:-.02em;margin:clamp(14px,4dvh,42px) 0 5px}
+.handset .welcome p{font-size:14px;margin:0 0 22px;color:var(--sub)}
+.handset .landing .tile{min-height:84px;padding:12px 14px}
+.handset .landing .tile svg{margin:0 0 3px}
+.handset .landing .home h2{margin:20px 0 10px;color:var(--sub);font-size:14px}
+.handset .landing .utility{margin-top:16px}
+.handset .landing .utility button{padding:10px 14px;min-height:54px}
+.handset .landing .homeTalk{padding:10px 0 max(12px,env(safe-area-inset-bottom));background:var(--paper);border-top:1px solid var(--line);flex:none}
+.handset .agentBar{display:flex;align-items:flex-end;gap:3px;min-height:54px;flex:none;width:100%;padding:5px;border:1px solid var(--line);border-radius:24px;background:var(--surface);box-shadow:0 2px 10px #33255409}
+.handset .agentBar:focus-within{border-color:var(--accent)}
+.handset #screen .agentBar textarea,.handset #sheet .agentBar textarea{flex:1;width:0;min-width:0;height:44px;min-height:44px;max-height:106px;line-height:24px;background:transparent;resize:none;padding:10px 5px;margin:0;font-size:16px;border:0;outline:0;color:var(--ink);border-radius:0}
+.handset .agentBar button{height:44px;min-height:44px;min-width:44px;padding:0 9px;border-radius:22px;flex:none}
+.handset .agentBar .talkIcon{border:0;color:var(--accent);background:transparent;box-shadow:none}
+.handset .agentBar svg{width:22px;height:22px;flex:none}
+.handset #screen .agentBar .talkSend,.handset #sheet .agentBar .talkSend{padding:0;width:44px}
+.handset #screen.writing .foot{padding:0;display:flex}
+.handset #screen.writing .foot button{min-height:40px;padding:5px 0}
+.handset #screen.writing .metrics{min-height:36px}
+.handset #screen.writing .metrics button{min-height:40px}
+.handset #screen.writing .source{max-height:18dvh;overflow:auto}
+.handset #screen.writing .source summary{position:sticky;top:0;background:var(--surface)}
+.handset #sheet.talkPage[open]{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden;padding-bottom:max(8px,env(safe-area-inset-bottom))}
+.handset #sheet.talkPage>.row{flex:none}
+.handset #sheet.talkPage .stack{display:flex;flex-direction:column;gap:5px;min-height:0;flex:1;width:100%;margin-top:4px}
+.handset .talkLog{flex:1;min-height:0;overflow:auto;scroll-padding:12px;overscroll-behavior:contain;padding-bottom:12px}
+.handset .talkActions{display:flex;justify-content:space-between;gap:6px}
+.handset #sheet .talkActions button{flex:1;white-space:nowrap;padding:3px 4px;font-size:14px;min-height:42px}
+.handset .talkLine{margin:16px 0;display:flex;flex-direction:column;align-items:flex-start;gap:5px}
+.handset .talkLine.sent{align-items:flex-end}
+.handset .talkLine div,.handset #liveReply{padding:10px 14px;line-height:1.7;max-width:95%;border-radius:5px 16px 16px;background:var(--surface);white-space:pre-wrap;overflow-wrap:anywhere}
+.handset .talkLine.sent div{background:var(--pale);border-radius:16px 5px 16px 16px}
+.handset .talkHint,.handset .talkBlank{text-align:center;color:var(--sub)}
+.handset .talkBlank{padding:clamp(18px,13vh,140px) 12px 0;line-height:1.7;font-size:14px}
+.handset .talkBlank b{font-size:19px;color:var(--ink)}
+.handset #sheet .vaultToggle{display:flex;align-items:center;gap:9px;min-height:44px}
+.handset #sheet .vaultToggle input{width:20px;height:20px;min-height:20px;margin:0;accent-color:var(--accent)}
+@media(max-height:670px){
+ .handset .landing .welcome p,.handset .landing h2,.handset .landing .tile small{display:none}
+ .handset .landing .tiles{margin-top:12px}
+ .handset .landing .tile{min-height:65px;display:flex;align-items:center;flex-direction:row;gap:6px;justify-content:flex-start}
+ .handset .landing .tile span{font-size:15px}
+ .handset .landing .welcome h1{margin:12px 0}
+}
+@media(max-height:505px){
+ .handset #screen.writing .foot,.handset #screen.writing .source,.handset #screen.writing .stack>.row:first-child{display:none}
+ .handset #screen.writing .compactTools{display:inline-flex;min-width:64px;white-space:nowrap}
+ .handset #screen .agentBar textarea,.handset #sheet .agentBar textarea{max-height:max(44px,22dvh)}
+ .handset #screen.writing textarea.page{min-height:48px}
+ .handset #screen.writing .stack{gap:0}
+ .handset .talkBlank{padding-top:8px}
+}
+@media(max-height:350px){
+ .handset #screen.writing .metrics{display:none}
+ .handset #sheet.talkPage .talkHint{display:none}
+}
+
+.handset .talkLine:not(.sent){display:grid;grid-template-columns:32px minmax(0,1fr);align-items:start;gap:9px}
+.handset .talkLine img{border-radius:10px;object-fit:cover}
+.handset .talkLine:not(.sent) div{justify-self:start;background:transparent;padding:3px 0;max-width:100%;overflow-wrap:anywhere}
+.handset .talkLine.sent div{max-width:86%;overflow-wrap:anywhere}
+.handset .talkLog #liveReply{background:transparent;padding:3px 0 3px 41px;overflow-wrap:anywhere}
+.handset .stepTools{display:flex;flex-wrap:wrap;gap:8px}
+.handset .stepTools button{flex:1;min-height:44px}
+
+.handset .walkMark{outline:3px solid #8763c2;outline-offset:-3px;box-shadow:0 0 0 3px #b694f436}
+.walkHint{position:fixed;z-index:80;bottom:calc(10px + env(safe-area-inset-bottom));left:5%;right:5%;display:flex;align-items:center;gap:12px;background:#33274c;color:#fff;padding:10px 12px;border-radius:15px;box-shadow:0 4px 22px #2f164543;font-size:14px;line-height:1.45}
+.walkHint.atTop{top:calc(10px + env(safe-area-inset-top));bottom:auto}
+.walkHint button{margin-left:auto;white-space:nowrap;background:#fff;color:#392959;min-height:44px}
+.handset .compactTools{display:none}
+.handset #screen.writing .compactTools{font-size:14px}
+.handset .todoClear summary{min-height:44px;padding:11px 2px;color:var(--accent);cursor:pointer}
+.handset .todoClear[open]{background:var(--pale);border-radius:14px;padding:0 12px 6px}
+.handset .todoItem{width:100%;justify-content:start;text-align:left;overflow-wrap:anywhere}
+.handset .todoItem::before{content:"";width:18px;height:18px;border:2px solid currentColor;border-radius:50%;flex:none}
+.handset .todoItem.done{text-decoration:line-through;color:var(--sub)}
+.handset .todoItem.done::before{background:var(--accent);box-shadow:inset 0 0 0 3px var(--pale)}
+.handset #talkMatches{display:grid;gap:10px}
+.handset #sheet .talkWarning{display:block;color:var(--ink);background:var(--pale);border-radius:10px;padding:4px;max-height:20dvh;overflow:auto}
+.handset .walkHint{gap:6px;left:3%;right:3%;padding:8px 10px}
+.handset .walkHint span{flex:1}
+.handset .walkHint button{margin:0;min-height:44px;padding:6px 10px}
+.handset #sheet .stack input,.handset #sheet .stack textarea{scroll-margin-block:12px}
+@media(max-height:700px){
+ .handset .landing .home h1{margin:10px 0 12px}
+ .handset .landing .home h2,.handset .landing .welcome p{display:none}
+ .handset .landing .tile{min-height:68px;padding:10px}
+ .handset .landing .tiles{gap:10px;margin-top:12px}
+ .handset .landing .utility{margin-top:12px}
+ .handset .landing .utility button{padding:8px 12px}
+ .handset .landing .homeTalk{padding-block:7px}
+}
+@media(max-height:520px) and (min-width:600px){
+ .handset .landing .home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px;align-content:start}
+ .handset .landing .utility{grid-column:2;grid-row:1/4;margin:0}
+ .handset .landing .welcome,.handset .landing .shortcuts,.handset .landing .tiles{grid-column:1}
+ .handset .landing .shortcuts button{height:44px;padding:3px 6px}
+ .handset .landing .tile{min-height:50px;padding:4px 6px}
+ .handset .landing .home h1{font-size:19px;margin:4px 0 8px}
+}
+@media(max-height:275px){
+ .handset .landing header,.handset #screen.writing nav,.handset #sheet>.row{padding:0}
+ .handset #sheet.talkPage .talkActions{display:none}
+ .handset #screen.writing nav button,.handset #sheet>.row button{min-height:42px}
+ .handset #screen.writing textarea.page{min-height:32px;padding:0 2px;line-height:1.55}
+ .handset .agentBar{min-height:46px;padding:1px}
+ .handset #sheet.talkPage .talkLog{padding:0}
+ .handset .walkHint{font-size:12px;line-height:1.3}
+ .handset .landing .homeTalk{padding-block:3px}
+}
+@media(max-height:168px){
+ .handset #screen.writing{padding-bottom:0}
+ .handset #screen.writing nav{min-height:40px}
+ .handset #screen.writing nav button{min-height:40px;padding-block:2px}
+ .handset #screen.writing .stack{overflow:hidden}
+ .handset #screen.writing textarea.page{min-height:0}
+ .handset #sheet.talkPage[open]{padding-bottom:0}
+ .handset #sheet.talkPage .stack{gap:0;margin-top:0}
+ .handset .landing header{min-height:42px}
+}

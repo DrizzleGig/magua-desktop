@@ -1,0 +1,94 @@
+import {localTicket} from './ticket.mjs'
+import {bytes,encode,digest,fingerprints,project,restore,merge} from './projection.mjs'
+export {project,restore,merge} from './projection.mjs'
+
+const pack=(mode,rev,uid)=>bytes(JSON.stringify(['magua-1',uid,mode,rev]))
+/** Probe only on an explicit account action. A server can never replace the built-in origin. */
+export async function availability(url){
+ const response=await fetch(url,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'availability'}),signal:AbortSignal.timeout(5500)})
+ if(!response.ok)throw Error('账号服务暂时不可用')
+ const reply=await response.json()
+ if(reply?.protocol!=='magua-account-v1'||typeof reply.signup!=='boolean')throw Error('账号服务版本不符')
+ return {signup:reply.signup}
+}
+export async function login(url,name,password,register=false,{offline=false,remember=false,cache=localTicket}={}){
+ const post=async fields=>{
+   const response=await fetch(url,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
+     headers:{'Content-Type':'application/json'},body:JSON.stringify(fields),signal:AbortSignal.timeout(20000)})
+   if(!response.ok)throw Error(({401:'账号或密码不正确，或登录已过期',403:'注册暂未开放',409:'账号已存在或云端版本不符',413:'书架超过大小限制',429:'请求过多，请稍后重试'})[response.status]||'服务暂不可用')
+   return response.json()
+ }
+ name=name.trim().toLowerCase()
+ if(!/^[a-z0-9_]{4,32}$/.test(name)||password.length<12||password.length>128)throw Error('账号需 4 至 32 位英文、数字或下划线，密码需 12 至 128 位')
+ if(offline&&!cache)throw Error('此设备未提供离线解锁存储')
+ const accountKey=await digest([url,name])
+ const record=offline?await cache(accountKey):await post({action:register?'register':'login',name,password})
+ if(!record&&offline)throw Error('这台设备尚未开启离线解锁，请联网登录后勾选')
+ const {uid,salt}=record
+ if(!/^[a-f0-9-]{36}$/.test(uid)||typeof salt!=='string'||salt.length!==43)throw Error('无法验证服务')
+ const material=await crypto.subtle.importKey('raw',bytes(password),'PBKDF2',false,['deriveKey'])
+ password=''
+ const key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:bytes('magua-shelf-1:'+salt),iterations:600000},material,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])
+ async function seal(mode,rev,value){
+   const iv=crypto.getRandomValues(new Uint8Array(12))
+   const cipher=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:pack(mode,rev,uid)},key,bytes(JSON.stringify(value)))
+   return encode(iv)+encode(new Uint8Array(cipher))
+ }
+ async function unseal(mode,rev,value){
+   const data=Uint8Array.from(atob(value),x=>x.charCodeAt(0))
+   const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData:pack(mode,rev,uid)},key,data.slice(12))
+   return JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw))
+ }
+ let ticket=record.token
+ let cacheWarning=false
+ if(offline){
+   try{
+     const opened=await unseal('ticket:'+accountKey,1,record.cipher)
+     if(!(opened.expires>Date.now()))throw Error()
+     ticket=opened.token
+   }catch{throw Error('无法离线解锁，请检查密码或联网后重新登录')}
+ }
+ if(!/^[a-zA-Z0-9_-]{43}$/.test(ticket))throw Error('登录状态异常')
+ const token=ticket
+ if(!offline&&cache){
+   try{
+     // Never cache a password or raw session. Explicit sign-out deletes this device's shortcut.
+     const cipher=remember?await seal('ticket:'+accountKey,1,{token,expires:Date.now()+7*86400000}):null
+     await cache(accountKey,remember?{uid,salt,cipher}:null)
+   }catch{cacheWarning=true}
+ }
+ return {uid,id:name,offline,cacheWarning,async revokeOthers(){
+   await post({action:'revokeOthers',token})
+ },async logout(){
+   const removal=cache?cache(accountKey,null):Promise.resolve()
+   const revoked=post({action:'logout',token}).catch(()=>null)
+   await removal
+   return revoked
+ },async sync(db,makeId){
+   const mode=db.mode
+   const local=project(db),base=db.online||{rev:0,hashes:{}}
+     const hashes=await fingerprints(local)
+     const dirty=JSON.stringify(hashes)!==JSON.stringify(base.hashes)
+     const body={action:'sync',token,mode,base:base.rev}
+     if(dirty)body.data=await seal(mode,base.rev+1,local)
+     const reply=await post(body)
+     if(!reply.data){
+       if(reply.rev!==base.rev+(dirty?1:0))throw Error('服务返回版本错误')
+       if(!dirty)return null
+       const next=restore(db,local,makeId)
+       next.online={rev:reply.rev,hashes}
+       return {next,conflict:false,updated:false}
+     }
+     if(!Number.isSafeInteger(reply.rev)||reply.rev<=base.rev)throw Error('版本异常，原稿已保留')
+     const cloud=await unseal(mode,reply.rev,reply.data)
+     const remote=project(restore(db,cloud,makeId))
+     const other=await fingerprints(remote)
+     const merged=merge(local,remote,base.hashes,hashes,other,makeId)
+     // Persist merged data before attempting any network write. A stale UI cannot publish a fork.
+     const next=restore(db,merged.value,makeId)
+     next.online={rev:reply.rev,hashes:other}
+     const retry=JSON.stringify(await fingerprints(project(next)))!==JSON.stringify(other)
+     return {next,updated:true,conflict:merged.conflict,retry}
+ }}
+}

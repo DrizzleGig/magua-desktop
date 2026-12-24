@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-magua-market",
-  "version": "0.2.3-alpha.3",
+  "version": "0.3.0-rc.4",
   "description": "Magua 官方插件市场：浏览、搜索、安装为 Magua 开发的插件。",
   "icon": "vendor/assets/logo.svg",
   "type": "module",
@@ -24,7 +24,7 @@
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "4.2.0-alpha.2",
-    "@deepseek-ai/dsh-settings": "0.2.3-alpha.3",
+    "@deepseek-ai/dsh-settings": "workspace:*",
     "@deepseek-ai/schemastery": "3.20.0-alpha.2"
   },
   "dsh": {

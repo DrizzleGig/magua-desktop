@@ -34,6 +34,8 @@ export interface CreativePluginRisk {
 const CORE_BUNDLES = new Set([
   '@deepseek-ai/dsh-base',
   '@deepseek-ai/dsh-web-app',
+  // rc.4 adds its packaged host to every managed Desktop profile.
+  '@deepseek-ai/dsh-desktop-host',
   '@deepseek-ai/dsh-magua-market',
 ])
 

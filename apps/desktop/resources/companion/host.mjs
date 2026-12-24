@@ -1,9 +1,10 @@
 // This view belongs to the active roleplay workspace and has no novel or profile selector.
-import {WebContentsView,ipcMain,dialog,nativeImage} from 'electron'
+import {WebContentsView,ipcMain,dialog,nativeImage,safeStorage} from 'electron'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {mkdirSync,readFileSync,writeFileSync,existsSync,renameSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
+import {modelStore,readSelectedFile} from './device-files.mjs'
 import {readCompletion} from './stream.mjs'
 const base=fileURLToPath(new URL('.',import.meta.url))
 const index=pathToFileURL(join(base,'web','index.html')).href
@@ -16,12 +17,13 @@ function store(dir,{op,text,base:expected}){
   if(!Number.isSafeInteger(expected)||(raw===null?0:JSON.parse(raw).generation)!==expected||next.generation!==expected+1||next.mode!=='roleplay'||Buffer.byteLength(text)>8388608)throw Error()
   mkdirSync(dir,{recursive:true})
   const temp=file+'.'+randomUUID()
-  writeFileSync(temp,text,{flag:'wx',flush:true})
+  writeFileSync(temp,text,{flag:'wx',mode:0o600,flush:true})
   renameSync(temp,file)
   return 'ok'
 }
 
-export async function open(parent,dir,access,active){
+export async function open(parent,dir,access,active,onQuitGuard){
+  const model=modelStore(dir,safeStorage)
   if(!active())throw Error('请先进入角色对话')
   const view=new WebContentsView({webPreferences:{partition:'friends-'+randomUUID(),preload:join(base,'preload.cjs'),contextIsolation:true,sandbox:true,nodeIntegration:false,devTools:false}})
   const wc=view.webContents
@@ -30,7 +32,7 @@ export async function open(parent,dir,access,active){
   const layout=()=>{
     if(parent.isDestroyed())return
     const {width,height}=parent.getContentBounds()
-    const top=process.platform==='win32'?36:0
+    const top=process.platform==='darwin'?48:process.platform==='win32'?36:0
     view.setBounds({x:0,y:top,width,height:Math.max(1,height-top)})
   }
   const finish=(target='home')=>{
@@ -43,6 +45,7 @@ export async function open(parent,dir,access,active){
     if(!parent.isDestroyed()){
       parent.webContents.off('did-start-navigation',navigate)
       parent.contentView.removeChildView(view)
+      if(process.platform==='darwin'&&parent.isFocused()&&!parent.webContents.isDestroyed())parent.webContents.focus()
     }
     if(!wc.isDestroyed())wc.close()
     done(target)
@@ -61,6 +64,9 @@ export async function open(parent,dir,access,active){
     if(finished||!active()||e.sender!==wc||e.senderFrame!==wc.mainFrame||e.senderFrame.url!==index)throw Error()
     switch(m.op){
       case 'load':case 'save':return store(dir,m)
+      case 'modelStatus':return model.status()
+      case 'rememberModel':return model.save(m.key,m.prefs)
+      case 'forgetModel':return model.forget()
       case 'state':return access('state')
       case 'sync':{
         if(m.payload?.mode!=='roleplay')throw Error()
@@ -77,9 +83,12 @@ export async function open(parent,dir,access,active){
         const controller=new AbortController(),stream=m.op==='modelStream'
         generating={id:m.id,controller}
         try{
+        const credential=await model.key(m.key)
+        if(!credential||finished||!active())throw Error()
+        controller.signal.throwIfAborted()
         const reply=await fetch('https://api.deepseek.com/chat/completions',{
           method:'POST',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(90000),controller.signal]),
-          headers:{Authorization:'Bearer '+m.key,'Content-Type':'application/json'},
+          headers:{Authorization:'Bearer '+credential,'Content-Type':'application/json'},
           body:JSON.stringify({model:'deepseek-flash',stream,messages:[{role:'user',content:m.text}],max_tokens:2048})})
         if(!reply.ok)throw Error()
         if(stream){
@@ -99,8 +108,8 @@ export async function open(parent,dir,access,active){
       case 'portrait':{
         const choice=await dialog.showOpenDialog(parent,{properties:['openFile'],filters:[{name:'头像',extensions:['png','jpg','jpeg','webp']}]})
         if(choice.canceled)return null
-        const file=readFileSync(choice.filePaths[0])
-        if(file.length>8388608)throw Error()
+        if(finished||!active())throw Error()
+        const file=readSelectedFile(choice.filePaths[0])
         const image=nativeImage.createFromBuffer(file)
         if(image.isEmpty())throw Error()
         const {width,height}=image.getSize(),size=Math.min(width,height)
@@ -110,14 +119,15 @@ export async function open(parent,dir,access,active){
       case 'pick':{
         const pick=await dialog.showOpenDialog(parent,{properties:['openFile'],filters:[{name:'稿件',extensions:['json','md','txt']}]})
         if(pick.canceled)return null
-        const file=pick.filePaths[0],raw=readFileSync(file)
-        if(raw.length>8388608)throw Error()
+        if(finished||!active())throw Error()
+        const file=pick.filePaths[0],raw=readSelectedFile(file)
         return JSON.stringify({name:file.split(/[\\/]/).pop(),text:new TextDecoder('utf-8',{fatal:true}).decode(raw)})
       }
       case 'export':{
         const target=await dialog.showSaveDialog(parent,{defaultPath:typeof m.name==='string'&&/^Magua-[a-z]+-\d+\.json$/.test(m.name)?m.name:'Magua-test.'+(m.name.endsWith('.json')?'json':'md')})
         if(target.canceled)return null
-        writeFileSync(target.filePath,m.text,{flag:'wx'})
+        if(finished||!active()||typeof m.text!=='string')throw Error()
+        writeFileSync(target.filePath,m.text,{flag:'wx',mode:0o600,flush:true})
         return 'ok'
       }
       default:throw Error()
@@ -127,6 +137,10 @@ export async function open(parent,dir,access,active){
     parent.contentView.addChildView(view)
     layout()
     await wc.loadURL(index)
+    if(process.platform==='darwin'&&onQuitGuard)onQuitGuard(async freeze=>{
+      if(finished||wc.isDestroyed()||wc.getURL()!==index||!active())return false
+      return await wc.executeJavaScript('window.__maguaMacQuit?.('+(freeze?'true':'false')+')')===true
+    })
     wc.focus()
     if(process.env.GITHUB_ACTIONS==='true'&&process.env.MAGUA_PANEL_SMOKE==='1'){
       await wc.executeJavaScript(`(async()=>{

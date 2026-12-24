@@ -1,4 +1,7 @@
+import {privateCard} from './persona.mjs'
 import {conversation} from '../friend-record.mjs'
+import {albumEntries,importAlbum,matchMedia} from './album.mjs'
+import {privateSettings} from './growth.mjs'
 import {empty,newRoom,snapshot,today} from './library.mjs'
 
 const format='magua-friends-1'
@@ -22,7 +25,11 @@ export function backup(state){
   const rooms=Object.entries(state.rooms).map(([id,r])=>{
     const value=snapshot(state,id)
     const result={rid:id,value,bg:r.bg,changed:r.changed,time:r.time||''}
+    if(r.media?.length)result.media=r.media
     if(r.members.length===1){
+      if(r.card)result.card=privateCard(r.card)
+      if(r.learning)result.learning=r.learning
+      if(r.forgotten?.length)result.forgotten=r.forgotten
       result.photo=picture(state.pics[id])
       result.limit=state.people[id].limit
       result.pins=r.pins||[]
@@ -31,8 +38,9 @@ export function backup(state){
     }
     return result
   })
-  const data=JSON.stringify({format,owner,rooms})
-  if(new TextEncoder().encode(data).length>8388608)throw Error('备份超过 8 MB，请先减小头像')
+  const album=albumEntries(state.album)
+  const data=JSON.stringify({format,owner,rooms,...(album.length&&{album})})
+  if(new TextEncoder().encode(data).length>8388608)throw Error('备份超过 8 MB，请先减小图片')
   return data
 }
 /** Parse into an isolated set of new identities before showing the import confirmation. */
@@ -40,6 +48,8 @@ export function openBackup(text,makeId,stable=false){
   const raw=JSON.parse(text)
   check(raw?.format===format && Array.isArray(raw.rooms) && raw.rooms.length<=10000)
   const state=empty(),mapping=new Map()
+  const media=importAlbum(raw.album,makeId,stable)
+  if(media.mapping.size)state.album=media.catalog
   const owner=profile(raw.owner?.name,raw.owner?.avatar)
   state.nickname=owner.name
   if(owner.avatar)state.pics.self=owner.avatar
@@ -74,6 +84,7 @@ export function openBackup(text,makeId,stable=false){
     const key=group?(stable?entry.rid:makeId()):members[0]
     if(stable)check(typeof key==='string'&&/^[a-f0-9]{32}$/.test(key)&&!state.rooms[key]&&key===entry.rid&&(!group||!state.people[key]))
     const r=newRoom(doc.name,members)
+    if(!group&&entry.card)r.card=privateCard(entry.card)
     if(typeof entry.time==='string'&&/^\d\d:\d\d$/.test(entry.time))r.time=entry.time
     if(backgrounds.has(entry.bg))r.bg=entry.bg
     if(Number.isSafeInteger(entry.changed)&&entry.changed>0)r.changed=Math.min(entry.changed,Date.now())
@@ -84,6 +95,8 @@ export function openBackup(text,makeId,stable=false){
       if(entry[key])r[key]=entry[key]
     }
     if(!group&&Array.isArray(entry.pins))r.pins=r.messages.filter(m=>entry.pins.includes(m[2])).map(m=>m[2]).slice(-12)
+    privateSettings(r,entry)
+    matchMedia(r,entry.media,media.mapping,media.catalog)
     state.rooms[key]=r
   }
   return state

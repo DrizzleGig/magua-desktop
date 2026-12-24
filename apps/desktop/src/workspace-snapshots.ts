@@ -1,5 +1,6 @@
 /** Local author snapshots. Only Desktop can access the vault under the shared renderer fence.
- * A copy receives a new workspace, profile, renderer partition and Windows fence.
+ * Copies get separate workspaces, profiles and renderer partitions. Windows applies
+ * ACLs to every root. On macOS each Host is restricted to its own workspace.
  * No workspace, profile, script approval or provider configuration comes from an archive.
  */
 import { createHash, randomUUID } from 'node:crypto'
@@ -7,7 +8,9 @@ import { lstat, mkdir, open, readdir, realpath, rename, statfs, unlink, writeFil
 import type { FileHandle } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import type { WorkspaceManifest, WorkspaceRegistry } from '@magua/workspace-core'
-import { assertWorkspaceDataRootCoverage } from './workspace-data-roots.ts'
+import { macWorkspaceCommand } from './mac-workspace-command.ts'
+import { workspaceRendererStorageRoot } from './renderer-storage.ts'
+import { assertRendererStorageRoot, assertWorkspaceDataRootCoverage } from './workspace-data-roots.ts'
 import { assertCompleteFenceAudit, type WorkspaceFenceModule } from './workspace-read-fence.ts'
 
 const MB = 1024 ** 2
@@ -46,7 +49,7 @@ async function directory(base: string, path: string, create = false) {
   let at = base
   for (const part of ['',...parts]) {
     at = join(at, part)
-    if (create && part) await mkdir(at).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e })
+    if (create && part) await mkdir(at,{mode:0o700}).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'EEXIST') throw e })
     const stat = await lstat(at)
     if (!stat.isDirectory() || stat.isSymbolicLink() || relative(at,await realpath(at))) return reject()
   }
@@ -70,8 +73,11 @@ async function outsideRegistry(src: Source, file: string) {
   if (!isAbsolute(file) || !/\.mgs$/i.test(file) || /^[/\\]{2}/.test(file)
     || /[\\/:*?"<>|\x00-\x1f]/.test(basename(file))) return reject()
   const folder = await directory(parse(file).root,dirname(file))
-  const rel = relative(await realpath(src.root),resolve(file))
-  if (!isAbsolute(rel) && !rel.startsWith('..'+sep)) return reject()
+  const blocked = [await realpath(src.root),...(src.protectedRoots ?? [])]
+  for (const root of blocked) {
+    const rel = relative(root,resolve(file))
+    if (!isAbsolute(rel) && !rel.startsWith('..'+sep)) return reject()
+  }
   return folder
 }
 
@@ -80,10 +86,28 @@ const envelopeSize = envelope('0'.repeat(13)+'-'+'0'.repeat(64)+'.mgs').length
 
 interface Item { file: string; size: number }
 interface Snapshot { id: string; at: number; size: number }
-interface Source { root: string; current: WorkspaceManifest; vault: string }
+interface Source { root: string; current: WorkspaceManifest; vault: string; protectedRoots?: readonly string[] }
 interface Recovery extends Source {
   registry: WorkspaceRegistry
-  fence: WorkspaceFenceModule
+  fence: WorkspaceFenceModule | { readonly macAppData: string }
+}
+
+/**
+ * Require the same canonical registry, vault and workspace used at Host launch.
+ * The Host sandbox denies all siblings, including future copies, plus the vault.
+ * @param root Active profile registry.
+ * @param current Active workspace.
+ * @param vault Electron storage for this profile.
+ * @param appData Parent of the preview's guest and account directories.
+ * @returns A source and the isolation settings required to restore a copy.
+ */
+export async function macSnapshotSource(root: string, current: WorkspaceManifest, vault: string, appData: string) {
+  if (vault !== workspaceRendererStorageRoot(root)) return reject()
+  await directory(root,vault)
+  if (assertRendererStorageRoot([current],root) !== vault) return reject()
+  macWorkspaceCommand(root,current.workspaceId,process.execPath,[],appData)
+  const protectedRoots = [join(appData,'Magua Mac 2 Preview'),join(appData,'Magua Mac 2 Preview Accounts')]
+  return {root,current,vault,protectedRoots,fence:{macAppData:appData}}
 }
 const vaultPath = (src: Source, id = src.current.workspaceId) => join(src.vault,'magua-snapshots',id)
 
@@ -187,7 +211,7 @@ export async function takeSnapshot(src: Source, read: ()=>Promise<unknown>) {
   prefix.writeUInt32LE(header.length)
   const tmp = join(dir,randomUUID()+'.partial')
   const hash = createHash('sha256')
-  const out = await open(tmp,'wx')
+  const out = await open(tmp,'wx',0o600)
   const record = async (bytes: Buffer) => { hash.update(bytes); await out.writeFile(bytes) }
   try {
     try {
@@ -261,7 +285,7 @@ async function inspect(src: Source, path: string, id: string, target?: Source, p
       if (total > maxSize) return reject()
       const dest = locate(target ?? src,file)
       if (target) await directory(join(target.root,'workspaces',target.current.workspaceId),dirname(dest),true)
-      const output = target ? await open(dest,'wx') : undefined
+      const output = target ? await open(dest,'wx',0o600) : undefined
       try {
         await streamFile(input,size,async bytes=>{ hash.update(bytes); await output?.writeFile(bytes) })
         await output?.sync()
@@ -289,7 +313,7 @@ export async function exportSnapshot(src: Source, id: string, file: string) {
   await ensureSpace(folder,stat.size+envelopeSize)
   const input = await open(path,'r')
   try {
-    const out = await open(file,'wx')
+    const out = await open(file,'wx',0o600)
     const created = await out.stat()
     try {
       try {
@@ -356,24 +380,34 @@ async function materialize(src: Recovery, id: string, file: string, portable: bo
     dataRoots:{library:join(base,'library'),tasks:join(base,'tasks'),backups:join(base,'backups')},
   }
   const existing = await src.registry.load()
-  await mkdir(base)
+  await mkdir(base,{mode:0o700})
   assertWorkspaceDataRootCoverage([...existing,current],src.root)
   await directory(parent,base)
-  const sid = src.fence.workspaceFenceSid(await realpath(base))
-  const deny = await Promise.all(existing.map(async m=>src.fence.workspaceFenceSid(await realpath(join(parent,m.workspaceId)))))
-  if (deny.includes(sid)) return reject()
-  src.fence.applyWorkspaceFence(base,deny,sid)
-  const check = () => assertCompleteFenceAudit(src.fence.verifyWorkspaceFence(base,sid,deny,{repair:false,maxObjects:100_000,deadlineMs:20_000}),base)
+  const fence = src.fence
+  let check: () => void
+  if ('macAppData' in fence) {
+    // Resolve the existing and new roots before writing, then again before registration.
+    await macSnapshotSource(src.root,src.current,src.vault,fence.macAppData)
+    check = () => {
+      macWorkspaceCommand(src.root,workspaceId,process.execPath,[],fence.macAppData)
+    }
+  } else {
+    const sid = fence.workspaceFenceSid(await realpath(base))
+    const deny = await Promise.all(existing.map(async m=>fence.workspaceFenceSid(await realpath(join(parent,m.workspaceId)))))
+    if (deny.includes(sid)) return reject()
+    fence.applyWorkspaceFence(base,deny,sid)
+    check = () => assertCompleteFenceAudit(fence.verifyWorkspaceFence(base,sid,deny,{repair:false,maxObjects:100_000,deadlineMs:20_000}),base)
+  }
   check()
   const target = {...src,current}
   const data = await inspect(src,file,id,target,portable)
   check()
   const path = await directory(src.vault,vaultPath(target),true)
   const serialized = JSON.stringify(data)
-  await writeFile(join(path,'seed.json'),serialized,{flag:'wx',flush:true})
-  await writeFile(join(path,'seed.sha256'),createHash('sha256').update(serialized).digest('hex'),{flag:'wx',flush:true})
-  // Only register a completed copy. No Host for it until the next full bootstrap
-  // has denied its new SID on every other workspace and the renderer vault.
+  await writeFile(join(path,'seed.json'),serialized,{flag:'wx',flush:true,mode:0o600})
+  await writeFile(join(path,'seed.sha256'),createHash('sha256').update(serialized).digest('hex'),{flag:'wx',flush:true,mode:0o600})
+  // Only register a complete, validated copy. Its Host starts after a full restart.
+  check()
   await src.registry.save(current)
   return workspaceId
 }

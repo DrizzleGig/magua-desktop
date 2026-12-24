@@ -6,11 +6,15 @@ import { spawnSync } from 'node:child_process'
 import { macWorkspaceCommand } from '../src/mac-workspace-command.ts'
 
 assert.equal(process.platform, 'darwin')
-const registry = mkdtempSync(join(tmpdir(), 'Magua preview '))
+const base = mkdtempSync(join(tmpdir(), 'Magua preview '))
+const accounts = join(base,'Magua Mac 2 Preview Accounts')
+const registry = join(accounts,'sample','registry')
+const guest = join(base,'Magua Mac 2 Preview','registry')
+const other = join(accounts,'second','registry')
 const own = join(registry, 'workspaces', 'ws-novel')
 const peer = join(registry, 'workspaces', 'ws-fanfic')
 const partitions = join(registry, 'renderer-storage')
-for (const path of [own,peer,partitions]) {
+for (const path of [own,peer,partitions,guest,other,accounts]) {
   mkdirSync(path,{recursive:true})
   writeFileSync(join(path,'sample'),'sample')
 }
@@ -26,7 +30,7 @@ const probe = `
     assert.throws(()=>fs.writeFileSync(join(dir,'other'),'outside'), {code:/^E(PERM|ACCES)$/})
   }
 `
-const cmd = macWorkspaceCommand(registry, 'ws-novel', process.execPath, ['-e',probe,own,peer,partitions,join(own,'link')])
+const cmd = macWorkspaceCommand(registry, 'ws-novel', process.execPath, ['-e',probe,own,peer,partitions,guest,other,accounts,join(own,'link')],base)
 const child = spawnSync(cmd.executable,cmd.args,{encoding:'utf8'})
 assert.equal(child.status,0,child.stderr)
-console.log('Own files usable. Sibling, symlink and partition access denied.')
+console.log('Own files usable. Guest, sibling account, account selector, sibling workspace, symlink and partition access denied.')

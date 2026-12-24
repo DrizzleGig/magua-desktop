@@ -3,7 +3,7 @@ const {contextBridge,ipcRenderer}=require('electron')
 ipcRenderer.on('magua:chunk',(_event,id,text,done)=>contextBridge.executeInMainWorld({
   func:(id,text,done)=>done?window.maguaResult(id,true,text):window.maguaChunk(id,text),args:[id,text,done]}))
 contextBridge.exposeInMainWorld('MaguaNative',{
-  embedded:process.argv.includes('--desktop-link'),windows:!process.argv.includes('--phone-ui'),simulated:process.argv.includes('--phone-ui'),isCompanion:()=>true,
+  embedded:process.argv.includes('--desktop-link'),macOS:process.platform==='darwin',windows:process.platform==='win32'&&!process.argv.includes('--phone-ui'),simulated:process.argv.includes('--phone-ui'),isCompanion:()=>true,deviceCredentials:()=>true,
   postMessage:raw=>{
     const request=JSON.parse(raw)
     const respond=(ok,result)=>contextBridge.executeInMainWorld({func:(id,success,data)=>window.maguaResult(id,success,data),args:[request.id,ok,result??null]})

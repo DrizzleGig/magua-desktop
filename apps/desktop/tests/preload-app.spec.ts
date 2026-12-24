@@ -173,14 +173,19 @@ it('moves welcome-entry focus to the document without changing keyboard tab orde
   } finally { dom.window.close() }
 })
 
-it.each(['win32', 'darwin'] as const)('installs the embedded mandatory UI only in the Windows app document (%s)', async (platform) => {
-  vi.stubGlobal('process', { ...process, platform })
+it.each([
+  { platform:'win32', enabled:true },
+  { platform:'win32', enabled:false },
+  { platform:'darwin', enabled:true },
+  { platform:'darwin', enabled:false },
+])('requires both Windows and the explicit update overlay flag ($platform, $enabled)', async ({ platform,enabled }) => {
+  vi.stubGlobal('process', { ...process, platform, argv:enabled?['--magua-mandatory-overlay']:[] })
   for (const url of ['dsh-app://app/', 'dsh-app://shell/mandatory-update.html', 'https://example.com/']) {
     vi.resetModules()
     vi.mocked(installMandatoryUpdateOverlay).mockClear()
     vi.stubGlobal('location', new URL(url))
     await import('../src/preload-app.ts')
-    expect(installMandatoryUpdateOverlay).toHaveBeenCalledTimes(platform === 'win32' && url === 'dsh-app://app/' ? 1 : 0)
+    expect(installMandatoryUpdateOverlay).toHaveBeenCalledTimes(enabled && platform === 'win32' && url === 'dsh-app://app/' ? 1 : 0)
   }
 })
 
@@ -330,4 +335,40 @@ it('exposes channel choices and scoped subscriptions without exposing updater ob
   expect(listener).toHaveBeenCalledWith(state)
   dispose()
   expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.updatesChannelChanged, handler)
+})
+
+
+it('exposes nightly confirmation separately from public channel selection', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'dshDesktop')?.[1] as DshDesktopProductApi
+  await api.updates.channels.set('develop')
+  await api.updates.channels.unlockNightly()
+  expect(electron.ipcRenderer.invoke.mock.calls).toEqual([
+    [DESKTOP_IPC.updatesChannelSet, 'develop'], [DESKTOP_IPC.updatesChannelUnlock],
+  ])
+})
+
+it('keeps macOS marked text out of author shortcuts and forwards only known commands', async () => {
+  vi.stubGlobal('process', { ...process, platform: 'darwin', isMainFrame: true })
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  await import('../src/preload-app.ts')
+  const input = document.createElement('textarea')
+  document.body.append(input)
+  const keydown = vi.fn()
+  input.addEventListener('keydown', keydown)
+  input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))
+  expect(keydown).not.toHaveBeenCalled()
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true }))
+  expect(keydown).toHaveBeenCalledTimes(1)
+  const receive = electron.ipcRenderer.on.mock.calls.find(([id]) => id === DESKTOP_IPC.windowsMenu)?.[1]
+  const listener = vi.fn()
+  window.addEventListener('magua:author-settings', listener, { once: true })
+  receive({}, 'settings')
+  expect(listener).not.toHaveBeenCalled()
+  receive({}, 'author-settings')
+  expect(listener).toHaveBeenCalledTimes(1)
 })

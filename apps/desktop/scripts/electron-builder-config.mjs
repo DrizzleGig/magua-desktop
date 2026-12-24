@@ -70,7 +70,7 @@ export function createElectronBuilderConfig(
   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
   const packagesWindows = resolvedPlatform === 'win32'
   const policy = unsigned || packagesWindows ? undefined : resolveDesktopPolicyEnvironment(env)
-  if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
+  if (resolvedPlatform === 'win32' && env.MAGUA_PRIVATE_ALPHA !== '1') installWindowsDirectoryInstaller()
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
   const buildPaths = desktopTargetBuildPaths(resolveDesktopBuildTarget(env, hostPlatform, hostArch), env)
@@ -88,7 +88,13 @@ export function createElectronBuilderConfig(
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`,
     // LaunchServices opens the Computer Use helper as an application, so every file of its bundles stays on disk.
     // Both architectures ship: they form one notarized payload whose manifest staging verifies as a whole.
-    '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*']
+    '**/node_modules/@deepseek-ai/dsh-cua-macos/native/bin/**/*',
+    // Windows starts the Computer Use helper from its publish directory, where the executable reads the
+    // configuration files beside it from disk. ASAR entries are invisible to that process.
+    '**/node_modules/@deepseek-ai/dsh-cua-windows/native/bin/**/*',
+    // The animator reads the files its build leaves beside it from disk: the border shader on macOS, and its
+    // configuration file on Windows.
+    '**/node_modules/@deepseek-ai/dsh-cua-animations/native/bin/**/*']
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({
         certificateFile: env.DSH_DESKTOP_WINDOWS_CER_FILE,
@@ -117,7 +123,8 @@ export function createElectronBuilderConfig(
   const stable = desktopManifest.maguaProduct === 'magua.windows.desktop'
   if (!maguaRuntimeVersion || (!stable && desktopManifest.maguaProduct !== 'magua.windows.preview')
     || (packagesWindows && appId !== desktopManifest.maguaProduct)) throw new Error('Magua: desktop release identity required')
-  const macPreview = packagesMacOS && unsigned
+  // Signing must not silently turn this preview into a different app or drop its companion.
+  const macPreview = packagesMacOS
   if (macPreview && appId !== 'com.maguanovel.desktop.preview') throw new Error('Magua: invalid Mac test identity')
   const productName = packagesWindows ? (stable ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
   const buildVersion = resolveDesktopBuildVersion(env, productVersion)
@@ -208,6 +215,8 @@ export function createElectronBuilderConfig(
       extendInfo: {
         CFBundleLocalizations: ['en', 'zh_CN', 'ja', 'es', 'fr', 'de', 'ru', 'pt'],
         NSMicrophoneUsageDescription: 'Magua uses your microphone to transcribe speech into message drafts.',
+        NSSpeechRecognitionUsageDescription: 'Magua transcribes your dictation into the draft when you ask.',
+        NSAppleEventsUsageDescription: 'Magua requests access to the selected app for computer actions you approve.',
       },
       // Ad-hoc signing keeps the modified Electron executable runnable without a Developer ID.
       identity: unsigned ? '-' : macOSSigning?.signingIdentity,
@@ -243,16 +252,6 @@ export function createElectronBuilderConfig(
     afterPack: async context => {
       const { verifyDesktopRuntime } = await import('../lib/types/runtime-tree.js')
       const resourcesDir = context.packager.getResourcesDir(context.appOutDir)
-      if (macPreview) {
-        // Require real, builder-managed files for the out-of-ASAR conversion worker.
-        const dirs = await officePackageDirectories(buildPaths.dsh, { platform: resolvedPlatform, arch: resolvedArch })
-        for (const source of dirs) {
-          const dest = join(resourcesDir, 'app.asar.unpacked', 'dsh', relative(buildPaths.dsh, source))
-          if (!(await readFile(join(source, 'package.json'))).equals(await readFile(join(dest, 'package.json')))) {
-            throw new Error('Magua: incomplete packaged Office dependencies')
-          }
-        }
-      }
       if (resolvedPlatform === 'darwin' && update !== undefined) {
         await writeMacOSAppUpdateConfig(resourcesDir, resolveMacOSAppUpdateFeed(context.packager.config.publish),
           context.packager.appInfo.updaterCacheDirName)
@@ -300,7 +299,12 @@ export function createElectronBuilderConfig(
       },
       target: ['nsis'],
     },
+    // The static AppImage runtime avoids libfuse2. Recheck first launch as a regular user after upgrades.
+    ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
     linux: {
+      executableName: 'deepseek-harness',
+      executableArgs: [],
+      icon: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)),
       category: 'Development',
       target: ['AppImage'],
     },

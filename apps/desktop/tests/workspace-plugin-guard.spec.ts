@@ -113,6 +113,16 @@ describe('creative workspace plugin guard', () => {
     }
   })
 
+  it('recognizes the rc.4 desktop host while rejecting external replacements', () => {
+    const host = '@deepseek-ai/dsh-desktop-host'
+    const dir = profile({ dependencies: {}, dsh: { profile: { bundles: [host] } } })
+    expect(findCreativePluginRisks(dir)).toEqual([])
+    expect(findProfilePluginRisks(dir)).toEqual([])
+    const replacement = profile({ dependencies: { [host]: 'file:other' }, dsh: { profile: { bundles: [host] } } })
+    expect(findCreativePluginRisks(replacement)).toContainEqual({ kind: 'dependency', name: host })
+    expect(findProfilePluginRisks(replacement)).toContain(`dependency:${host}`)
+  })
+
   it('accepts a core-only creative profile', () => {
     const dir = profile({ dependencies: {}, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app'] } } })
     expect(findCreativePluginRisks(dir)).toEqual([])

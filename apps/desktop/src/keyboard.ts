@@ -61,7 +61,7 @@ export function installDesktopShortcuts(
   let keys = new Set<string>()
   const authorBindings = new Map<string, string>()
   const routeAuthor = (window: BrowserWindow, command: string | undefined, repeat: boolean): boolean => {
-    if (!command || platform !== 'windows' || !authorWindow()) return false
+    if (!command || !scopedDesktop || !authorWindow()) return false
     if (!repeat) window.webContents.send(DESKTOP_IPC.windowsMenu, command)
     return true
   }

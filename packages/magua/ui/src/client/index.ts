@@ -183,7 +183,7 @@ export function apply(ctx: Context): void {
       return tierPlans.source.getSnapshot().entries[workspaceId]
     },
     savePlan: plan => tierPlans.save(plan),
-    loadCatalog: async (): Promise<TierSettingsCatalog> => call(ctx.remote.session.modelCatalog()),
+    loadCatalog: async (): Promise<TierSettingsCatalog> => call(ctx.remote.models.catalog()),
   }
   const studio: StudioActions = {
     tiers: tierPlanSettings,

@@ -41,7 +41,7 @@ async function fixture(
   target: DesktopPackageTargetName,
   version = '1.2.3',
   environment: 'test' | 'production' = 'test',
-  channel: 'nightly' | 'stable' = 'nightly',
+  channel: 'nightly' | 'stable' | 'develop' = 'nightly',
 ): Promise<Fixture> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-desktop-upload-'))
   temporaryDirectories.push(root)
@@ -54,17 +54,20 @@ async function fixture(
 
   const os = target.startsWith('mac-') ? 'mac' : 'win'
   const base = desktopArtifactStem(version, target)
+  const product = os === 'mac' ? 'com.maguanovel.desktop.preview' : 'magua.windows.preview'
+  const production = os === 'mac' ? 'https://updates.example.com' : 'https://download.deepseek.com'
+  const prefix = os === 'mac' ? 'magua-mac-preview' : 'dsh-desk'
   const origin = environment === 'test'
     ? TEST_ORIGIN
-    : 'https://download.deepseek.com'
+    : production
   await writeFile(join(artifactsRoot, `${target}-release.json`), `${JSON.stringify({
     schemaVersion: 1,
-    product: 'magua.windows.preview', productVersion: version, runtimeVersion: version,
+    product, productVersion: version, runtimeVersion: version,
     channel,
     target,
     version,
     environment,
-    publicUrl: `${origin}/dsh-desk/${environment === 'test' ? `${RELEASE_ID}/` : ''}feeds/${target}/`,
+    publicUrl: `${origin}/${prefix}/${environment === 'test' ? `${RELEASE_ID}/` : ''}feeds/${target}/`,
   })}\n`)
 
   if (os === 'mac') {
@@ -101,6 +104,7 @@ async function fixture(
       ? {
         DSH_DESKTOP_UPDATE_CHANNEL: channel,
         DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
+        DSH_DESKTOP_APP_ID: product,
         DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
         DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID,
         DOWNLOAD_TEST_COS_BUCKET: TEST_BUCKET,
@@ -108,6 +112,7 @@ async function fixture(
       : {
         DSH_DESKTOP_UPDATE_CHANNEL: channel,
         DSH_DESKTOP_AUTO_UPDATE_ENV: 'production',
+        DSH_DESKTOP_APP_ID: product, DOWNLOAD_PROD_ORIGIN: production,
         DOWNLOAD_PROD_COS_BUCKET: PRODUCTION_BUCKET,
       },
   }
@@ -125,7 +130,7 @@ describe('desktop upload plan', () => {
     const published = []
     for (const environment of ['production', 'test'] as const) {
       for (const target of ['mac-arm64', 'mac-x64', 'win-x64'] as const) {
-        const paths = await fixture(target, '1.2.3', environment)
+        const paths = await fixture(target, '1.2.3', environment, 'stable')
         const plan = await createDesktopUploadPlan(target, { ...paths, latest: true })
         const loopback = await startCosLoopback()
         try {
@@ -155,7 +160,7 @@ describe('desktop upload plan', () => {
   })
 
   it('allows an explicitly selected production prerelease at the fixed installer URL', async () => {
-    const paths = await fixture('win-x64', '1.2.3-alpha.4', 'production')
+    const paths = await fixture('win-x64', '1.2.3-alpha.4', 'production', 'stable')
     const plan = await createDesktopUploadPlan('win-x64', { ...paths, latest: true })
     expect(plan.version).toBe('1.2.3-alpha.4')
     expect(plan.artifacts).toHaveLength(1)
@@ -167,7 +172,7 @@ describe('desktop upload plan', () => {
   })
 
   it.each(['completion', 'deployment', 'checksum'] as const)('rejects invalid %s before planning a latest upload', async (failure) => {
-    const paths = await fixture('win-x64', '1.2.3', 'production')
+    const paths = await fixture('win-x64', '1.2.3', 'production', 'stable')
     if (failure === 'completion') await rm(join(paths.artifactsRoot, 'win-x64-release.json'))
     if (failure === 'deployment') Object.assign(paths.environment, {
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
@@ -202,8 +207,10 @@ describe('desktop upload plan', () => {
         expect(feed.filename).toBe(target === 'win-x64' ? 'stable.yml' : 'stable-mac.yml')
         const payload = plan.artifacts.find(file => file.filename.endsWith(target === 'win-x64' ? '.exe' : '.zip'))!
         expect(payload.key).toContain(`/bin/${target}/stable/`)
-        expect(load(feed.contents!)).toMatchObject({ version, files: [{
-          url: `${environment === 'test' ? TEST_ORIGIN : 'https://download.deepseek.com'}/${payload.key}`,
+        const production = target === 'win-x64' ? 'https://download.deepseek.com' : 'https://updates.example.com'
+        expect(load(feed.contents!)).toMatchObject({ version, maguaArch: target.split('-')[1],
+          maguaProduct: target === 'win-x64' ? 'magua.windows.preview' : 'com.maguanovel.desktop.preview', files: [{
+          url: `${environment === 'test' ? TEST_ORIGIN : production}/${payload.key}`,
         }] })
         summaries.push({ environment, version, keys: plan.artifacts.map(file => file.key) })
       }
@@ -235,7 +242,7 @@ describe('desktop upload plan', () => {
     expect(plan).toMatchObject({
       environment: 'test',
       version: '1.2.3',
-      publicUrl: `https://desktop-updates.example.com/dsh-desk/${RELEASE_ID}/feeds/mac-arm64/`,
+      publicUrl: `https://desktop-updates.example.com/magua-mac-preview/${RELEASE_ID}/feeds/mac-arm64/`,
       bucket: TEST_BUCKET,
     })
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
@@ -252,7 +259,7 @@ describe('desktop upload plan', () => {
   it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('publishes every %s object and YAML reference inside the test release directory', async (target) => {
     const paths = await fixture(target)
     const plan = await createDesktopUploadPlan(target, paths)
-    const prefix = `dsh-desk/${RELEASE_ID}`
+    const prefix = `${target === 'win-x64' ? 'dsh-desk' : 'magua-mac-preview'}/${RELEASE_ID}`
     const payload = plan.artifacts.find(artifact => artifact.filename.endsWith(target === 'win-x64' ? '.exe' : '.zip'))!
     for (const artifact of plan.artifacts) {
       expect(artifact.key).toBe(`${prefix}/${artifact.channelMetadata ? 'feeds' : 'bin'}/${target}/${artifact.filename}`)
@@ -320,6 +327,7 @@ describe('desktop upload plan', () => {
     await expect(createDesktopUploadPlan('mac-x64', {
       ...productionPaths,
       environment: {
+        DSH_DESKTOP_APP_ID: 'com.maguanovel.desktop.preview',
         DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
         DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
         DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID,
@@ -370,15 +378,15 @@ describe('desktop upload plan', () => {
       environment: { ...stablePaths.environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' },
     })
     expect(toNightly.artifacts.map(artifact => artifact.key)).toEqual([
-      'dsh-desk/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.dmg',
-      'dsh-desk/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.zip',
-      'dsh-desk/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.zip.blockmap',
-      'dsh-desk/feeds/mac-arm64/nightly-mac.yml',
+      'magua-mac-preview/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.dmg',
+      'magua-mac-preview/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.zip',
+      'magua-mac-preview/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.zip.blockmap',
+      'magua-mac-preview/feeds/mac-arm64/nightly-mac.yml',
     ])
     expect(load(toNightly.artifacts[3]!.contents!)).toMatchObject({
       version: '1.2.3-rc.1',
       stagingPercentage: 25,
-      files: [{ url: 'https://download.deepseek.com/dsh-desk/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.zip' }],
+      files: [{ url: 'https://updates.example.com/magua-mac-preview/bin/mac-arm64/magua-1.2.3-rc.1-mac-arm64.zip' }],
     })
     await expect(createDesktopUploadPlan('mac-arm64', {
       ...stablePaths,
@@ -386,4 +394,16 @@ describe('desktop upload plan', () => {
       environment: { ...stablePaths.environment, DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' },
     })).rejects.toThrow(/completion record/u)
   })
+})
+
+
+it.each(['nightly', 'develop'] as const)('rejects %s builds at fixed installer URLs even when targeting stable', async (channel) => {
+  for (const target of ['mac-arm64', 'win-x64'] as const) {
+    const paths = await fixture(target, '1.2.3', 'production', channel)
+    await expect(createDesktopUploadPlan(target, { ...paths, latest: true }))
+      .rejects.toThrow('fixed installer must be built for stable')
+    await expect(createDesktopUploadPlan(target, { ...paths, latest: true, packagedChannel: channel,
+      environment: { ...paths.environment, DSH_DESKTOP_UPDATE_CHANNEL: 'stable' },
+    })).rejects.toThrow('fixed installer must be built for stable')
+  }
 })

@@ -1,4 +1,4 @@
-/** macOS sidebar column material in windowed and fullscreen states. */
+/** macOS sidebar column material in windowed and fullscreen states, and the open drawer's transform. */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -58,14 +58,7 @@ describe('AppFrame.module.css', () => {
     expect(atRule('@media (prefers-reduced-motion: reduce)').replace(/\s+/g, ' ')).toContain(`${column} { transition: none; }`)
   })
 
-  it('drops the column chrome and transitions in full-window presentation', () => {
-    expect(rule('.frame[data-full-window]')).toBe('grid-template-rows: minmax(0, 1fr); transition: none;')
-    for (const selector of [
-      '.frame[data-full-window] .sidebarCol',
-      '.frame[data-full-window] .rightbarCol',
-      '.frame[data-full-window] .bottomRow',
-      '.frame[data-full-window] .leadingSeat',
-    ]) expect(rule(selector)).toBe('display: none;')
-    expect(rule('.frame[data-full-window] .centerCol')).toBe('grid-column: 1; grid-row: 1; border-left: none;')
+  it('leaves the open drawer untransformed so fixed descendants escape its clip', () => {
+    expect(rule('.frame[data-sidebar-drawer] .sidebarCol', 'transform:')).toContain('transform: none;')
   })
 })
