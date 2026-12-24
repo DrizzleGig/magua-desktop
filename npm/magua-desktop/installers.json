@@ -15,8 +15,8 @@
     "sha256": "a15a4898072076cb210ce3492dc168462cf57c2c32cc332308dc780f61cffd41"
   },
   "android": {
-    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/android-2.0.0-alpha.6/Magua-2.0.0-alpha.6-Android-public.apk",
-    "bytes": 9811247,
-    "sha256": "147fddea26792a4e06ef35e08d99f1dc6cac3a5226053e5ebd49681cf88f16db"
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk",
+    "bytes": 9901294,
+    "sha256": "d5bcdf90558d01652b365b6a6435a1eedfddc6903a177e2b7e9687ad8b3dd412"
   }
 }

@@ -1,20 +1,43 @@
 {
   "name": "magua-desktop",
-  "version": "2.0.0-alpha.6",
-  "description": "麻瓜 Magua 小说创作助手测试版 · Download and verify Magua Preview installers for Windows, macOS and Android",
+  "version": "2.0.0-alpha.7",
+  "description": "麻瓜 Magua · 本机试写、角色聊天及 Windows、Mac、Android 测试版下载与校验",
   "license": "MIT",
   "author": "DrizzleGig",
-  "homepage": "https://maguanovel.com/",
+  "homepage": "https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DrizzleGig/magua-desktop.git",
     "directory": "npm/magua-desktop"
   },
-  "bugs": { "url": "https://github.com/DrizzleGig/magua-desktop/issues" },
-  "keywords": ["magua", "novel", "writing", "fiction", "character-chat"],
-  "bin": { "magua-desktop": "cli.mjs" },
-  "files": ["cli.mjs", "installer.mjs", "installers.json"],
-  "engines": { "node": ">=20" },
-  "scripts": { "test": "node --test installer.test.mjs" },
-  "publishConfig": { "access": "public", "registry": "https://registry.npmjs.org/" }
+  "bugs": {
+    "url": "https://github.com/DrizzleGig/magua-desktop/issues"
+  },
+  "keywords": [
+    "magua",
+    "novel",
+    "writing",
+    "fiction",
+    "character-chat"
+  ],
+  "bin": {
+    "magua-desktop": "cli.mjs"
+  },
+  "files": [
+    "cli.mjs",
+    "installer.mjs",
+    "installers.json",
+    "preview.mjs",
+    "preview/"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test installer.test.mjs preview.test.mjs"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }

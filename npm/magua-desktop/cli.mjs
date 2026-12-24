@@ -10,13 +10,14 @@ const help = [
   'magua-desktop [--platform windows-x64|mac-arm64|mac-x64|android] [--output DIR]',
   'magua-desktop --list | --version | --help',
   '默认下载到当前目录，校验 SHA-256，不会自动安装或覆盖已有文件。',
-  'iPhone 网页试写 https://maguanovel.com/try/',
+  'magua-desktop --preview  在本机浏览器试写，无需下载安装包。',
+  '公开账号同步尚未开放。Windows alpha.6，Mac alpha.5，Android alpha.7。',
 ].join('\n')
 
 async function main() {
   const { values } = parseArgs({ options: {
     platform: { type: 'string' }, output: { type: 'string', short: 'o' },
-    list: { type: 'boolean' }, version: { type: 'boolean', short: 'v' },
+    preview: { type: 'boolean' }, list: { type: 'boolean' }, version: { type: 'boolean', short: 'v' },
     help: { type: 'boolean', short: 'h' },
   } })
   if (values.help) return console.log(help)
@@ -25,6 +26,14 @@ async function main() {
     for (const [key, item] of Object.entries(installers)) {
       console.log(key, item.url, item.bytes, item.sha256)
     }
+    return
+  }
+  if (values.preview) {
+    if (values.platform || values.output) throw new Error('本机试写请单独使用 --preview。')
+    const { servePreview } = await import('./preview.mjs')
+    const { url } = await servePreview()
+    console.log('请在本机浏览器打开', url)
+    console.log('请使用虚构片段。数据仅在这个浏览器中，清理站点数据前请导出。模型调用可能收费。按 Ctrl+C 停止。')
     return
   }
   const key = values.platform ?? detect(process.platform, process.arch)
@@ -37,6 +46,8 @@ async function main() {
 }
 
 main().catch(error => {
-  console.error(error.message)
+  console.error(error.code === 'EADDRINUSE' && process.argv.includes('--preview')
+    ? '本机试写端口已占用。请先检查已启动的试写窗口，不要向未知页面输入资料。'
+    : error.message)
   process.exitCode = 1
 })
