@@ -62,7 +62,18 @@ if(first.value===null){
  await until(()=>q('.steps'))
  await capture('tools')
  await click(d('phone:cancel'))
+ checkpoint='journal'
+ if(!window.MaguaNative.phoneJournal?.()||!window.maguaIPhone)return 'iphone-missing'
+ const draft=await until(()=>q('#homePrompt'))
+ draft.value='周五的草稿'
+ draft.dispatchEvent(new Event('input',{bubbles:true}))
+ if(await window.maguaIPhone.shortcut('focus')!==false)return 'shortcut-mismatch'
+ await click('.iphoneNotice button')
 }else if(document.documentElement.dataset.font!=='large')return 'style-not-restored'
+if(first.value!==null){
+ checkpoint='journal-reopen'
+ await until(()=>q('#homePrompt')?.value==='第二天继续')
+}
 await click('[data-do="enter"][data-index="2"]')
 const root=await until(()=>Array.from(document.body.children).find(x=>x.shadowRoot)?.shadowRoot)
 const f=selector=>root.querySelector(selector)
@@ -119,12 +130,19 @@ if(!existing){
  await click(d('agent:send'))
  await until(()=>q('.talkLog')?.textContent.includes('老地方等你'))
  await capture('agent')
+ const unsent=await until(()=>q('#agentDraft:not([disabled])'))
+ unsent.value='这条只属于渡口的对话'
+ unsent.dispatchEvent(new Event('input',{bubbles:true}))
  await click(d('close'))
+ q('#homePrompt').value='第二天继续'
+ q('#homePrompt').dispatchEvent(new Event('input',{bubbles:true}))
 }else{
  await click(d('agent:history'))
  await click(d('agent:resume'))
  if(!q('.talkLog')?.textContent.includes('老地方等你'))return 'agent-mismatch'
+ if(q('#agentDraft')?.value!=='这条只属于渡口的对话')return 'thread-draft-mismatch'
  await click(d('close'))
+ if(q('#homePrompt')?.value!=='第二天继续')return 'home-draft-mismatch'
 }
 checkpoint='book'
 await click(d('phone:continue'))

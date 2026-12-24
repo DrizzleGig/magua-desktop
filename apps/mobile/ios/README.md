@@ -4,11 +4,11 @@ English | [中文](README.zh.md)
 
 This Swift and WKWebView app is for personal testing. It loads bundled pages and keeps four separate workspaces in the app sandbox. Use a Mac with Xcode and either an iPhone running iOS 16 or later or a compatible simulator. The project contains no credentials, certificates or personal writing. Use fictional content.
 
-Build 20005 retains the guest shelf and separates account content by account and workspace. The account button checks service availability. Public sign-in is pending. Use the local shelf with sample data.
+Build 20010 keeps the original guest shelf and separates each account and workspace. The regular app works offline. Public sign-in is closed. Only the simulator lab connects to a local account service. Unsent drafts, to-do items, task checkpoints and model credentials stay on this device.
 
 ## Prepare the project from source
 
-When Magua.xcodeproj is already present, use it directly. To export, run `python3 prepare_device.py /path/to/new/Magua-iPhone` from apps/mobile/ios with a fresh output path and the bundled interface.
+Open the exported Magua.xcodeproj directly. To export from apps/mobile/ios, run `python3 prepare_device.py /path/to/new/Magua-iPhone` with a fresh path. The project uses public-ui, the Apple bridge and iPhone layout overrides. After changes to the mobile sources, run `node refresh-ui.mjs /path/to/rc4 --write` with the local 0.3.0-rc.4 dependencies. Omit `--write` to check the generated files. See [device checks](TESTING-20010.md) for installation and recovery.
 
 ## Run on your iPhone
 
@@ -23,4 +23,4 @@ Safari, Home Screen apps and the iPhone app have separate storage. Open the orig
 
 ## Test on a simulator
 
-Run `bash verify-simulator.sh` in the exported folder with Xcode, Python 3 and an installed iPhone simulator runtime. The script creates a temporary simulator and checks that a fictional chapter and chat survive relaunch. It removes only the simulator it created and keeps the build folder and screenshots. Regular builds exclude the test script. Verify device installation, renewal and data retention separately.
+Run `bash verify-simulator.sh` in the exported folder with Xcode, Python 3 and an iPhone simulator runtime. A temporary simulator checks that a fictional chapter and chat survive relaunch. With Node 24 on the Mac, add `--sync` to test two chapters, automatic sync and offline unlock on a separate temporary simulator. Each run removes its own simulator and keeps logs. Run `bash verify-device.sh` for an unsigned arm64 build. Personal signing, installation and renewal require a separate device test.

@@ -1,0 +1,103 @@
+#if MAGUA_SYNC_LAB && targetEnvironment(simulator)
+import Foundation
+import WebKit
+import Security
+
+// Only the temporary simulator can post to its paired Mac process. Web content
+// never supplies a URL, headers, keychain service or file path.
+final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
+    private let endpoint: URL
+    private let page: URL
+    private let session: URLSession
+
+    private init(endpoint:URL, page:URL, session:URLSession) {
+        self.endpoint = endpoint
+        self.page = page
+        self.session = session
+    }
+
+    static func install(in config:WKWebViewConfiguration, files:URL, session:URLSession) {
+        guard let value = ProcessInfo.processInfo.environment["MAGUA_LAB_PORT"],
+              let port = UInt16(value), port > 1023,
+              let url = URL(string:"http://127.0.0.1:\(port)/account/v1"),
+              let file = Bundle.main.url(forResource:"lab-client",withExtension:"js"),
+              let script = try? String(contentsOf:file,encoding:.utf8) else { return }
+        let handler = SimulatorAccount(endpoint:url, page:files.appendingPathComponent("index.html"), session:session)
+        config.userContentController.addScriptMessageHandler(handler, contentWorld:.page, name:"maguaLab")
+        let offline = ProcessInfo.processInfo.environment["MAGUA_LAB_OFFLINE"] == "1"
+        config.userContentController.addUserScript(WKUserScript(source:"window.maguaTestOffline=\(offline);\n"+script,
+                                                               injectionTime:.atDocumentStart, forMainFrameOnly:true))
+    }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url, url.isFileURL, url.path == page.path,
+              let payload = message.body as? [String:String], let op = payload["op"] else {
+            replyHandler(nil,"联测页无效"); return
+        }
+        if op != "post" {
+            do {
+                let stored = try ticket(op, payload)
+                replyHandler(stored as Any? ?? NSNull(),nil)
+            }
+            catch { replyHandler(nil,"请解锁模拟器后重试离线凭据") }
+            return
+        }
+        guard ProcessInfo.processInfo.environment["MAGUA_LAB_OFFLINE"] != "1" else {
+            replyHandler(nil,"模拟器断网测试"); return
+        }
+        guard let raw = payload["body"], raw.utf8.count <= 11_500_000 else {
+            replyHandler(nil,"请检查联测资料大小"); return
+        }
+        var request = URLRequest(url:endpoint, cachePolicy:.reloadIgnoringLocalCacheData, timeoutInterval:15)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        request.httpBody = Data(raw.utf8)
+        session.dataTask(with:request) { data, response, _ in
+            DispatchQueue.main.async {
+                guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
+                      let data = data, data.count <= 11_500_000, let body = String(data:data,encoding:.utf8) else {
+                    replyHandler(nil,"联测服务不可用"); return
+                }
+                replyHandler(["status":response.statusCode,"body":body],nil)
+            }
+        }.resume()
+    }
+
+    private enum Invalid: Error { case ticket }
+    private func ticket(_ op:String, _ payload:[String:String]) throws -> String? {
+        guard let key = payload["key"], Data(base64Encoded:key)?.count == 32 else { throw Invalid.ticket }
+        let query:[String:Any] = [kSecClass as String:kSecClassGenericPassword, kSecAttrAccount as String:key,
+            kSecAttrService as String:(Bundle.main.bundleIdentifier ?? "magua")+".simulator.ticket.v1"]
+        switch op {
+        case "readTicket":
+            var read = query
+            read[kSecReturnData as String] = true
+            var item:CFTypeRef?
+            let status = SecItemCopyMatching(read as CFDictionary,&item)
+            if status == errSecItemNotFound { return nil }
+            guard status == errSecSuccess, let bytes = item as? Data, let raw = String(data:bytes,encoding:.utf8)
+                else { throw Invalid.ticket }
+            return raw
+        case "deleteTicket":
+            let status = SecItemDelete(query as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else { throw Invalid.ticket }
+        case "writeTicket":
+            guard let raw = payload["body"], raw.utf8.count < 4096,
+                  let record = try? JSONDecoder().decode([String:String].self,from:Data(raw.utf8)),
+                  Set(record.keys) == Set(["uid","salt","cipher"]), UUID(uuidString:record["uid"] ?? "") != nil,
+                  let cipher = record["cipher"], Data(base64Encoded:cipher) != nil else { throw Invalid.ticket }
+            let update:[String:Any] = [kSecValueData as String:Data(raw.utf8),
+                kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+            let status = SecItemUpdate(query as CFDictionary,update as CFDictionary)
+            if status == errSecItemNotFound {
+                let entry = query.merging(update) { _, value in value }
+                guard SecItemAdd(entry as CFDictionary,nil) == errSecSuccess else { throw Invalid.ticket }
+            } else if status != errSecSuccess { throw Invalid.ticket }
+        default: throw Invalid.ticket
+        }
+        return nil
+    }
+}
+#endif

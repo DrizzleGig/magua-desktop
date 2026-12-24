@@ -159,7 +159,7 @@ function soon(ms=800){
 async function exchange(owner,scope){
   if(identity!==owner)return
   const active=mode===scope
-  if(active&&(pending||writing)){soon();return}
+  if(active&&(!db||db.mode!==scope||pending||writing)){soon();return}
   const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
   if(owner!==identity)return
   const opened=active?JSON.parse(raw):Book.open(scope,raw)
@@ -211,6 +211,7 @@ async function cycle(){
 }
 if(accountAPI){
   setInterval(()=>{if(document.visibilityState==='visible')void cycle()},15000)
+  window.addEventListener('maguaForeground',event=>{if(event.detail===true)soon(40)})
   window.addEventListener('online',()=>soon(40))
   window.addEventListener('focus',()=>soon(40))
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)soon(40)})
@@ -756,13 +757,19 @@ async function wishes(verb,i){
   if(ticket===pageNo)return wishes('list')
 }
 const modes=Book.modes
-const phone=window.MaguaPhone?.({sheet,button,listing,call,esc,flush,close:closeSheet,selection(){
+const journal=window.MaguaPhone?window.MaguaLocal(call,()=>identity?.uid,error):null
+const guide=window.MaguaPhone?window.MaguaGuide(screenRoot,modal):null
+function refreshTasks(){
+ const action=$('#screen [data-do="phone:tools"] small')
+ if(action)action.textContent=journal.current().state.plan?'有操作待核对 · 点此继续':'计时、日程与应用'
+}
+const phone=window.MaguaPhone?.({sheet,button,listing,call,esc,flush,close:closeSheet,journal,refreshTasks,selection(){
   const page=$('#page')
   if(!page||!current||!['novel','fanfic'].includes(mode))return ''
   return page.value.slice(page.selectionStart,page.selectionEnd).trim()
 }})
 const device=phone?window.MaguaDeviceModel(call):null
-const agent=phone?window.MaguaAgent({call,button,icon,esc,sheet,close:closeSheet,phone,device,configure:connection,getKey:()=>key||device.key}):null
+const agent=phone?window.MaguaAgent({call,button,icon,esc,sheet,close:closeSheet,phone,journal,device,configure:connection,getKey:()=>key||device.key}):null
 async function loadModel(){
  if(!device)return
  try{await device.load()}
@@ -774,6 +781,8 @@ function phonePreferences(){
   phone.settings(!!mode,accountAPI||!window.maguaPublicTest?accountLabel():'账号与同步 · 当前仅本机')
 }
 function phoneHome(){
+  guide.end()
+  const store=journal.current()
   const tiles=modes.map((m,i)=>button('enter',icon(m)+'<span>'+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')
   const status=identity?(accountAPI?scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / '):'已登录'):'资料存于本机'
   screenRoot.className='landing'
@@ -783,10 +792,21 @@ function phoneHome(){
     '<div class="shortcuts">'+button('phone:continue',icon('pen')+'接着写','primary')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div>'+
     '<h2>创作空间</h2><div class="tiles">'+tiles+'</div>'+
     '<div class="utility">'+button('phone:tools',icon('phone')+'<span>手机助手<small>计时、日程与应用</small></span>'+icon('next'),'listing')+
-    button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+'</div></section>'+
-    '<footer class="homeTalk">'+agent.bar().replace('id="agentDraft"','id="homePrompt"')+'</footer>'
+    button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+
+    button('phone:guide',icon('pen')+'<span>带我操作<small>一步步找到写作、好友和工具</small></span>'+icon('next'),'listing')+'</div></section>'+
+    '<footer class="homeTalk">'+agent.bar(journal.draft('home')).replace('id="agentDraft"','id="homePrompt"')+'</footer>'
+  const field=$('#homePrompt')
+  void store.ready.then(()=>{
+    if(!field.isConnected||store!==journal.current())return
+    if(!field.value)field.value=journal.draft('home')
+    refreshTasks()
+  })
 }
 async function handsetAction(name){
+  if(name==='guide'&&!mode)return sheet('带我操作',
+    '<p>选一件事，我会跟着页面标出下一步。只识别麻瓜里的按钮和输入框，由你操作。按返回可随时结束。</p>'+
+    Object.entries({account:'登录与同步',write:'开始写一本书',chat:'和角色聊天',tools:'连续操作手机应用',settings:'找到设置'}).map(([key,label])=>button('phone:guide-'+key,label,'listing')).join(''))
+  if(name.startsWith('guide-')&&!mode){closeSheet();return guide.start(name.slice(6))}
   if(name==='settings')return phonePreferences()
   if(name==='agentReturn')return agent.show()
   if(name==='modelSettings'){
@@ -794,7 +814,14 @@ async function handsetAction(name){
     connection()
     return phone.backToSettings()
   }
-  if(name==='tools')return phone.tools('',modal.open?'settings':'')
+  if(name==='tools'){await journal.current().ready;return phone.tools('',modal.open?'settings':'')}
+  if(name==='source')return sheet('原作 · 只读','<div class="block">'+esc(project.source||'未添加原作')+'</div>')
+  if(name==='inspect')return inspectWriting()
+  if(name==='shelfHelp'){
+    const hint={novel:'从新作品开始，或选一本书接着写。',fanfic:'粘贴一份只读原作，分支可以各写各的。',creative:'用 {{样本}} 标出需要替换的位置，试跑前先检查指令。'}
+    return sheet('麻瓜 · '+space[mode][0],'<p>'+esc(hint[mode])+'</p><p>进入作品后，底部可以直接提问。点「本机检查」能查找重复段和待补内容。</p>'+
+      button('new','新建'+space[mode][2],'primary')+button('phone:tools','打开手机助手','flat'))
+  }
   if(name==='discuss'){
     const command=$('#input').value.trim()
     phone.tools(command,'partner')
@@ -816,7 +843,11 @@ async function handsetAction(name){
     return friends?.start(name)
   }
   if(name==='more'){
-    return sheet('章节工具',button('phone:toolsFromPage','手机助手')+button('rename','重命名')+
+    const kind=space[mode][3]
+    return sheet(kind+'工具',button('units',kind+'目录')+button('add','新建'+kind)+
+      (mode==='fanfic'?button('phone:source','查看只读原作'):'')+
+      button('phone:inspect','本机检查')+button('partner','和麻瓜讨论')+button('proposal','候选稿')+
+      button('phone:toolsFromPage','手机助手')+button('rename','重命名')+
       (mode==='creative'?button('trial','试跑指令'):button('export','导出当前章节'))+
       button('history','查看历史')+button('connect','模型与连接'))
   }
@@ -860,6 +891,7 @@ function home(){
   window.scrollTo(0,0)
 }
 async function enter(i){
+  if(journal&&journal.current().version!==journal.current().written)await journal.current().flush()
   agent?.reset()
   if(modal.open)closeSheet()
   await loadModel()
@@ -868,7 +900,7 @@ async function enter(i){
   try{db=Book.open(mode,await call('load'))}
   catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,call,service,device,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',makeId:Book.id,
+    friends=window.MaguaFriends({db,guide,call,service,device,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined
@@ -905,6 +937,7 @@ function catalogue(){
     description.remove()
     row.querySelector('[data-do="connect"]').remove()
     row.querySelector('[data-do="transfer"]').className='flat'
+    if(mode!=='roleplay')row.insertAdjacentHTML('beforeend',button('phone:shelfHelp',icon('roleplay')+'麻瓜','flat'))
     if(!db.records.length){
       const empty=screenRoot.querySelector('.empty')
       empty.prepend(description)
@@ -918,6 +951,25 @@ function createForm(){
   sheet('新建'+label,field('title',label+'名称')+
     (mode==='fanfic'?field('source','粘贴原作片段，创建后只读','',true):
       mode==='roleplay'?field('source','人物设定与边界','',true):'')+button('create','开始','primary'))
+}
+// Only jump to a finding while the inspected revision is still open.
+let inspection
+function inspectWriting(){
+  const hits=[],seen=new Set()
+  for(const line of current.text.matchAll(/[^\r\n]+/gu)){
+    const text=line[0].trim()
+    if(!text)continue
+    let reason=''
+    if(/待补|待定|TODO|\?\?\?/iu.test(text))reason='待补内容'
+    else if(text.length>=8&&seen.has(text))reason='重复段落'
+    seen.add(text)
+    if(reason)hits.push({offset:line.index,length:line[0].length,reason,excerpt:text.slice(0,60)})
+    if(hits.length>=20)break
+  }
+  inspection={id:current.id,revision:current.revision,hits}
+  sheet('本机检查','<p>'+esc(current.name)+' · '+hits.length+' 处可核对</p><small>检查待补标记和逐字重复的段落，最多列出 20 处。点一处回到原文，不联网，不改稿。</small>'+
+    hits.map((h,i)=>listing('locateWriting',h.reason,h.excerpt,i)).join('')+
+    (mode==='creative'?button('trial','试跑当前指令','primary'):button('partner','和麻瓜讨论','primary')))
 }
 const toolbar=()=>'<div class="row foot">'+button('partner','和麻瓜讨论')+button('proposal',current.proposal?'查看候选':'写候选稿')+button('history','历史','flat')+'</div>'
 function room(){
@@ -953,6 +1005,14 @@ function room(){
       (mode==='creative'?button('trial','试跑指令'):button('phone:tools',icon('phone')+'手机助手','flat'))+'</div>'+agent.bar(u.input,true)
   }
   screenRoot.innerHTML=top(project.title,'返回')+'<div class="stack">'+tabs+content+cloudRow()+'</div>'
+  if(phone&&!role){
+    const nav=screenRoot.querySelector('nav')
+    nav.lastElementChild.insertAdjacentHTML('beforebegin',button('phone:more',space[mode][3]+'工具','flat compactTools'))
+    const mark=db.phonePosition
+    if(mark?.unit===u.id&&mark.revision===u.revision&&Number.isInteger(mark.cursor)&&mark.cursor>=0&&mark.cursor<=u.text.length){
+      $('#page').setSelectionRange(mark.cursor,mark.cursor)
+    }
+  }
   status()
   window.scrollTo(0,role?document.body.scrollHeight:0)
 }
@@ -1033,6 +1093,7 @@ async function dispatch(action,i){
       if(phone.recognizes(current.input)){phone.tools(current.input,'partner');return phone.handle('parse')}
       return preview('ask')
     }
+    await journal.current().ready
     if(!modal.open)agent.enterFromHome($('#homePrompt')?.value||'')
     await loadModel()
     return agent.act(job,i)
@@ -1047,7 +1108,17 @@ async function dispatch(action,i){
     if(parent==='tools')return phone.returnToTools()
     return handsetAction(parent)
   }
+  if(action==='close'&&agent?.back())return
   switch(action){
+    case 'locateWriting':{
+      const hit=inspection?.hits[i]
+      if(!hit||inspection.id!==current.id||current.revision!==inspection.revision)throw Error('内容有变化，请重新检查')
+      closeSheet()
+      const el=$('#page')
+      el.focus()
+      el.setSelectionRange(hit.offset,hit.offset+hit.length)
+      return
+    }
     case 'close': closeSheet();return
     case 'recentNovel':
       if(!identity||mode)return
@@ -1072,7 +1143,9 @@ async function dispatch(action,i){
       const title=$('#title').value.trim(),source=$('#source')?.value||''
       if(!title || (mode==='fanfic'&&!source.trim()))throw Error('请补全名称和原作内容')
       project=Book.record(mode,title,source)
-      db.records.unshift(project);dirty();break
+      db.records.unshift(project)
+      if(phone&&mode==='novel')db.resume={book:project.id,unit:project.current,revision:1,cursor:0}
+      dirty();break
     }
     case 'resumeBook':{
       const mark=db.resume
@@ -1169,6 +1242,8 @@ async function dispatch(action,i){
     case 'render':
       if(!current.text.trim())throw Error('请先编写指令')
       $('#result').textContent=current.text.includes('{{样本}}')?current.text.split('{{样本}}').join(current.notes):current.text+'\n\n'+current.notes
+      $('#sample')?.blur()
+      $('#result').scrollIntoView({block:'center'})
       return
     case 'memory':sheet('本场关系记忆',field('memory','仅本场使用',current.notes,true)+button('close','完成','primary'));return
     case 'fork':{
@@ -1220,7 +1295,8 @@ document.addEventListener('input',e=>{
   if(['bookQuestion','agentDraft','homePrompt','input'].includes(id)&&phone){
     const node=e.target
     if(node.closest('.agentBar')){node.style.height='auto';node.style.height=Math.min(106,node.scrollHeight+2)+'px'}
-    if(id==='agentDraft'||id==='homePrompt'){agent.input(value);return}
+    if(id==='homePrompt'){journal.setDraft('home',value);return}
+    if(id==='agentDraft'){agent.input(value);return}
   }
   if(!current)return
   if(id==='draft'){
@@ -1230,6 +1306,7 @@ document.addEventListener('input',e=>{
   }else if(id==='page'){
     Book.change(current,value,firstChange)
     if(mode==='novel')db.resume={book:project.id,unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
+    if(phone)db.phonePosition={unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
     firstChange=false
   }else if(id==='sample'||id==='memory')current.notes=value
   else if(id==='input'||id==='bookQuestion'){
@@ -1244,20 +1321,30 @@ document.addEventListener('input',e=>{
 async function run(action,i){
   if(working){
     if(action==='agent:stop')return agent?.act('stop')
-    if(action==='close'&&modal.open&&!$('#sheet [data-do="read"]')){session++;closeSheet()}
+    if(action==='close'&&!$('#sheet [data-do^="phone:run-"]')&&modal.open&&!$('#sheet [data-do="read"]')){session++;closeSheet()}
     return
   }
   working=true
   try{await dispatch(action,i)}catch(e){error(e.message)}
-  finally{working=false}
+  finally{working=false;guide?.update()}
 }
+let composing=false
+document.addEventListener('compositionstart',e=>{if(e.target.closest('.agentBar'))composing=true})
+document.addEventListener('compositionend',()=>{composing=false})
+document.addEventListener('focusout',e=>{if(e.target.closest('.agentBar'))composing=false})
+document.addEventListener('mousedown',e=>{
+  if(e.target.closest('.agentBar button.primary')&&document.activeElement?.closest('.agentBar'))e.preventDefault()
+})
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button')
-  if(b)void run(b.dataset.do,Number(b.dataset.index))
+  const b=e.target.closest('button[data-do]')
+  if(!b)return
+  if(composing&&b.closest('.agentBar'))return
+  void run(b.dataset.do,Number(b.dataset.index))
 })
 modal.addEventListener('cancel',e=>{e.preventDefault();void run('close')})
 $('#error').onclick=async()=>{error('');if(pending)await persist()}
 window.maguaBack=()=>{
+  if(guide?.back())return true
   if(friends){friends.back();return true}
   if(modal.open)void run('close')
   else if(mode)void run('back')
@@ -1265,5 +1352,11 @@ window.maguaBack=()=>{
   return true
 }
 home()
+if(phone)window.maguaIPhone?.connect({
+  back:window.maguaBack, run, busy:()=>working||!!fault||!!pending,
+  onHome:()=>!mode&&!modal.open&&!working&&!friends,
+  ready:()=>journal.current().ready,
+  endGuide:()=>guide.back(),
+})
 
 })()

@@ -9,6 +9,7 @@ IOS = Path(__file__).resolve().parent
 APPLE = IOS.parent / "apple-web"
 COMMON = ("app.js", "book.js", "friends.js", "friends.css", "app.css", "DSH-LICENSE.txt",
           "magua.png", "ferry.png", "launcher-atlas.png", "roleplay-scene.png")
+SWIFT = ("Magua.swift", "Shortcuts.swift", "SimulatorAccount.swift")
 
 
 def project():
@@ -23,14 +24,14 @@ def project():
     def file(path, kind):
         return add("PBXFileReference", path=path, lastKnownFileType=kind, sourceTree="<group>")
 
-    swift = file("Magua.swift", "sourcecode.swift")
+    swift = [file(name, "sourcecode.swift") for name in SWIFT]
     plist = file("Info.plist", "text.plist.xml")
     web = file("web", "folder")
     icons = file("Assets.xcassets", "folder.assetcatalog")
     product = add("PBXFileReference", explicitFileType="wrapper.application", path="Magua.app",
                   includeInIndex="0", sourceTree="BUILT_PRODUCTS_DIR")
     products = add("PBXGroup", name="Products", children=[product], sourceTree="<group>")
-    root = add("PBXGroup", children=[swift, plist, web, icons, products], sourceTree="<group>")
+    root = add("PBXGroup", children=[*swift, plist, web, icons, products], sourceTree="<group>")
 
     def phase(name, *refs):
         return add("PBX"+name+"BuildPhase", buildActionMask="2147483647",
@@ -50,7 +51,7 @@ def project():
                        SUPPORTED_PLATFORMS="iphoneos iphonesimulator", SWIFT_VERSION="5.0"))
     target = add("PBXNativeTarget", name="Magua", productName="Magua", productReference=product,
                  productType="com.apple.product-type.application", buildConfigurationList=app,
-                 buildPhases=[phase("Sources", swift), phase("Frameworks"), phase("Resources", web, icons)],
+                 buildPhases=[phase("Sources", *swift), phase("Frameworks"), phase("Resources", web, icons)],
                  buildRules=[], dependencies=[])
     settings = configs(dict(SDKROOT="iphoneos", IPHONEOS_DEPLOYMENT_TARGET="16.0",
                             CLANG_ENABLE_MODULES="YES"))
@@ -67,23 +68,46 @@ def prepare(out, ui):
     """Use only public UI resources and the iOS bridge, even with a newer public frontend."""
     if 'window.maguaPublicTest=true' not in (ui/"app.js").read_text(encoding="utf-8")[:80]:
         raise ValueError("Expected the public client")
-    if "enableNatural" not in (ui/"friends.js").read_text(encoding="utf-8"):
-        raise ValueError("Expected the natural chat UI")
+    for name, required in {"app.js": ("maguaIPhone", "maguaForeground", "MaguaGuide", "MaguaAccount"),
+                           "friends.js": ("enableNatural", "pickCard", "rememberNote", "MaguaAgent",
+                                          "cancelReminder", "phoneJournal", "expandDraft", "MaguaGuide")}.items():
+        body = (ui/name).read_text(encoding="utf-8")
+        if not all(marker in body for marker in required) or any(
+                marker in body for marker in ("fixture-only", "maguaLab", "window.MaguaAccount =", "127.0.0.1",
+                                               "10.0.2.2", "https://sync.maguanovel.com", "privateAlpha=true")):
+            raise ValueError(f"Unexpected build or incomplete iPhone features in {name}")
     out.mkdir(parents=True, exist_ok=False)
     (out/"web").mkdir()
     for name in COMMON:
         source = ui if name in {"app.js", "app.css", "friends.js", "friends.css"} else APPLE
         copyfile(source/name, out/"web"/name)
-    for name in ("index.html", "bridge.js"):
-        copyfile(APPLE/name, out/"web"/name)
-    for name in ("Magua.swift", "TESTING-20009.md", "verify-simulator.sh", "smoke.js"):
+    copyfile(APPLE/"bridge.js", out/"web/bridge.js")
+    copyfile(IOS/"iphone.js", out/"web/iphone.js")
+    for name in ("docx.js","fflate-LICENSE.txt"):
+        copyfile(IOS/"public-ui"/name, out/"web"/name)
+    for name, override in (("app.css", "iphone.css"), ("friends.css", "chat.css")):
+        with (out/"web"/name).open("ab") as dest:
+            dest.write(b"\n" + (IOS/override).read_bytes() + b"\n" + (IOS/"notice.css").read_bytes())
+    html = (APPLE/"index.html").read_text(encoding="utf-8")
+    anchor = '<script defer src="app.js"></script>'
+    if html.count(anchor) != 1:
+        raise ValueError("Expected the bundled Apple entry point")
+    scripts = '<script defer src="docx.js"></script>\n  <script defer src="iphone.js"></script>\n  '
+    (out/"web/index.html").write_bytes(html.replace(anchor,scripts+anchor).encode("utf-8"))
+    for name in (*SWIFT, "TESTING-20010.md", "verify-simulator.sh", "smoke.js", "verify-device.sh"):
         copyfile(IOS/name, out/name)
+    (out/"lab").mkdir()
+    for name in ("client.js", "smoke.js", "server.mjs"):
+        source = IOS/"lab"
+        if name == "server.mjs" and not (source/name).is_file():
+            source = IOS.parents[1]/"companion/account"
+        copyfile(source/name, out/"lab"/name)
     copyfile(IOS.parents[2]/"LICENSE", out/"LICENSE")
     info = plistlib.loads((IOS/"Info.plist").read_bytes())
     for key in ("CFBundleIconFiles", "UIDeviceFamily", "MinimumOSVersion"):
         info.pop(key, None)
     info.update(CFBundleIdentifier="$(PRODUCT_BUNDLE_IDENTIFIER)", CFBundleExecutable="$(EXECUTABLE_NAME)",
-                CFBundleVersion="20009", CFBundleInfoDictionaryVersion="6.0")
+                CFBundleInfoDictionaryVersion="6.0")
     (out/"Info.plist").write_bytes(plistlib.dumps(info))
     catalog = out/"Assets.xcassets"
     icons = catalog/"AppIcon.appiconset"

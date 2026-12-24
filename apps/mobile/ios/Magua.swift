@@ -40,6 +40,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
     private var web: WKWebView!
     private let files = Bundle.main.bundleURL.appendingPathComponent("web",isDirectory:true)
     private let api = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
+    private var pageReady = false
+    private var appActive = false
     override func viewDidLoad() {
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
@@ -47,21 +49,36 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let relay = MessageRelay()
         relay.owner = self
         config.userContentController.add(relay,name:"magua")
+        #if MAGUA_SYNC_LAB && targetEnvironment(simulator)
+        SimulatorAccount.install(in: config, files: files, session: api)
+        #endif
         let saved=UserDefaults.standard.string(forKey:"writingStyle") ?? ""
         let style=Self.validStyle(saved) ? saved : "medium:normal"
-        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaWritingStyle='\(style)'",
+        let calendar = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion:17,minorVersion:0,patchVersion:0))
+        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
                                injectionTime:.atDocumentStart,forMainFrameOnly:true)
         config.userContentController.addUserScript(start)
         web = WKWebView(frame:.zero,configuration:config)
         web.navigationDelegate = self
         web.translatesAutoresizingMaskIntoConstraints = false
         web.scrollView.contentInsetAdjustmentBehavior = .never
+        web.scrollView.keyboardDismissMode = .interactive
+        web.allowsBackForwardNavigationGestures = false
+        let swipe = UIScreenEdgePanGestureRecognizer(target:self, action:#selector(swipedBack(_:)))
+        swipe.edges = .left
+        view.addGestureRecognizer(swipe)
+        web.scrollView.panGestureRecognizer.require(toFail:swipe)
+        UNUserNotificationCenter.current().delegate = self
+        ShortcutRoute.receiver = { [weak self] in self?.openShortcut() }
         view.backgroundColor = .systemBackground
         view.addSubview(web)
         let safe = view.safeAreaLayoutGuide
+        let bottom = web.bottomAnchor.constraint(equalTo:safe.bottomAnchor)
+        bottom.priority = .defaultHigh
         NSLayoutConstraint.activate([web.leadingAnchor.constraint(equalTo:safe.leadingAnchor),
             web.trailingAnchor.constraint(equalTo:safe.trailingAnchor),web.topAnchor.constraint(equalTo:safe.topAnchor),
-            web.bottomAnchor.constraint(equalTo:view.keyboardLayoutGuide.topAnchor)])
+            bottom, web.bottomAnchor.constraint(lessThanOrEqualTo:safe.bottomAnchor),
+            web.bottomAnchor.constraint(lessThanOrEqualTo:view.keyboardLayoutGuide.topAnchor)])
         web.loadFileURL(files.appendingPathComponent("index.html"),allowingReadAccessTo:files)
     }
 
@@ -115,7 +132,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             result(id,true,style)
         case "phoneAction": phoneAction(id,obj)
         case "export", "pick":
-            choose(id,name:op == "export" ? obj["name"] as? String : nil,text:text)
+            choose(id,name:op == "export" ? obj["name"] as? String : nil,text:text,
+                   persona:op == "pick" && obj["persona"] as? Bool == true)
         case "cancelReply":
             if let target=obj["target"] as? Int { tasks.removeValue(forKey:target)?.cancel() }
             result(id,true,"ok")
@@ -156,7 +174,24 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
     }
 
     func foreground(_ active:Bool) {
+        appActive = active
         web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('maguaForeground',{detail:\(active)}))")
+        if active { openShortcut() }
+    }
+
+    @objc private func swipedBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard gesture.state == .ended, appActive, pageReady, presentedViewController == nil else { return }
+        let delta = gesture.translation(in:view)
+        guard delta.x >= min(96, view.bounds.width * 0.24), delta.x > abs(delta.y) * 1.4 else { return }
+        web.evaluateJavaScript("window.maguaIPhone?.back()")
+    }
+
+    private func openShortcut() {
+        guard appActive, pageReady, let route = ShortcutRoute.pending else { return }
+        guard presentedViewController == nil else { ShortcutRoute.pending = nil; return }
+        ShortcutRoute.pending = nil
+        web.callAsyncJavaScript("return window.maguaIPhone.shortcut(route)",
+                                arguments:["route":route.rawValue], in:nil, in:.page, completionHandler:nil)
     }
 
     private static func validStyle(_ value:String) -> Bool {
@@ -167,6 +202,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
 
     private var eventID:Int?
     private var eventStore:EKEventStore?
+    private let timerID = "magua.focus.v1"
 
     func eventEditViewController(_ editor:EKEventEditViewController, didCompleteWith action:EKEventEditViewAction) {
         let id=eventID
@@ -199,6 +235,29 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             return number.intValue
         }
         switch request["task"] as? String {
+        case "timerStatus","cancelTimer":
+            let center = UNUserNotificationCenter.current()
+            let cancel = request["task"] as? String == "cancelTimer"
+            let identifier = timerID
+            let expected = request["end"] as? String
+            center.getPendingNotificationRequests { requests in
+                let note = requests.first { $0.identifier == identifier }
+                let end = note?.content.userInfo["end"] as? String
+                DispatchQueue.main.async {
+                    guard let end = end else { self.result(id,true,"none"); return }
+                    guard cancel else { self.result(id,true,end); return }
+                    guard expected == end, self.appActive else {
+                        self.result(id,false,"提醒已变化，请重新查看"); return
+                    }
+                    center.removePendingNotificationRequests(withIdentifiers:[identifier])
+                    self.result(id,true,"removed")
+                }
+            }
+        case "notificationSettings":
+            guard let link = URL(string:UIApplication.openNotificationSettingsURLString) else {
+                result(id,false,"请在设置中打开麻瓜的通知"); return
+            }
+            UIApplication.shared.open(link) { ok in self.result(id,ok,ok ? "opened" : "请在设置中打开麻瓜的通知") }
         case "timer":
             guard let duration=minutes() else{result(id,false,"请检查计时分钟数");return}
             let center=UNUserNotificationCenter.current()
@@ -212,9 +271,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                     let content=UNMutableNotificationContent()
                     content.title="写作时间到"
                     content.body="已专注 \(duration) 分钟，休息一下吧。"
+                    content.userInfo = ["end": String(Int64(Date().timeIntervalSince1970 * 1000) + Int64(duration * 60000))]
                     content.sound = .default
                     let trigger=UNTimeIntervalNotificationTrigger(timeInterval:Double(duration*60),repeats:false)
-                    let note=UNNotificationRequest(identifier:"writing-"+UUID().uuidString,content:content,trigger:trigger)
+                    let note=UNNotificationRequest(identifier:self.timerID,content:content,trigger:trigger)
                     center.add(note){ error in
                         DispatchQueue.main.async {
                             self.result(id,error==nil,error==nil ? "scheduled":"未能安排提醒")
@@ -276,9 +336,12 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         }
     }
     private var pickerID: Int?
+    private var pickingPersona = false
     private var exporting: URL?
-    private func choose(_ id: Int, name: String?, text: String) {
-        guard pickerID == nil else { result(id,false,"请先完成当前选择"); return }
+    private func choose(_ id: Int, name: String?, text: String, persona: Bool) {
+        guard appActive, pickerID == nil, presentedViewController == nil, eventID == nil else {
+            result(id,false,"请回到麻瓜并先完成当前选择"); return
+        }
         let picker: UIDocumentPickerViewController
         if let name=name {
             guard (name as NSString).lastPathComponent == name && (name.hasSuffix(".md") || name.hasSuffix(".json") || name.hasSuffix(".ics"))
@@ -292,8 +355,11 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                 picker=UIDocumentPickerViewController(forExporting:[file],asCopy:true)
             } catch { result(id,false,"导出失败，请检查可用空间");return }
         } else {
-            picker=UIDocumentPickerViewController(forOpeningContentTypes:[.text,.json,UTType(filenameExtension:"md") ?? .plainText],asCopy:false)
+            var types:[UTType] = [.text,.json,UTType(filenameExtension:"md") ?? .plainText]
+            if persona, let word = UTType(filenameExtension:"docx") { types.append(word) }
+            picker=UIDocumentPickerViewController(forOpeningContentTypes:types,asCopy:false)
         }
+        pickingPersona=persona
         pickerID=id
         picker.delegate=self
         picker.allowsMultipleSelection=false
@@ -303,6 +369,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         guard let id=pickerID else { return }
         if let file=exporting {try? FileManager.default.removeItem(at:file)}
         exporting=nil
+        pickingPersona=false
         pickerID=nil
         result(id,ok,data)
     }
@@ -310,6 +377,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
     func documentPicker(_ controller:UIDocumentPickerViewController,didPickDocumentsAt urls:[URL]) {
         if exporting != nil { finishPick(true,"ok");return }
         guard let url=urls.first else {finishPick(true,nil);return}
+        let persona = pickingPersona
+        let word = persona && url.pathExtension.lowercased() == "docx"
         Storage.queue.async {
             let access=url.startAccessingSecurityScopedResource()
             defer{ if access { url.stopAccessingSecurityScopedResource() } }
@@ -322,10 +391,18 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                     bytes.append(block)
                     guard bytes.count<=limit else {throw Storage.Problem.invalid}
                 }
-                guard let str=String(data:bytes,encoding:.utf8) else {throw Storage.Problem.invalid}
-                let json=try JSONSerialization.data(withJSONObject:["name":url.lastPathComponent,"text":str])
+                var result = ["name":url.lastPathComponent]
+                if word {
+                    result["docx"] = bytes.base64EncodedString()
+                } else {
+                    guard let str=String(data:bytes,encoding:.utf8) else {throw Storage.Problem.invalid}
+                    result["text"] = str
+                }
+                let json=try JSONSerialization.data(withJSONObject:result)
                 DispatchQueue.main.async {self.finishPick(true,String(data:json,encoding:.utf8))}
-            }catch{ DispatchQueue.main.async {self.finishPick(false,"请检查文件是否为 8 MiB 内的 UTF-8 文本")} }
+            }catch{ DispatchQueue.main.async {
+                self.finishPick(false,persona ? "请选择 8 MiB 内的 UTF-8 文本、JSON 或 DOCX 人设" : "请检查文件是否为 8 MiB 内的 UTF-8 文本")
+            }}
         }
     }
 
@@ -360,8 +437,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         tasks[id]=task
         task.resume()
     }
-    #if MAGUA_SMOKE
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        pageReady = true
+        openShortcut()
+        #if MAGUA_SMOKE
         guard let script=Bundle.main.url(forResource:"smoke",withExtension:"js"),
               let code=try? String(contentsOf:script,encoding:.utf8) else { return }
         webView.callAsyncJavaScript(code,arguments:[:],in:nil,in:.page){ result in
@@ -369,8 +448,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             try? token.write(to:FileManager.default.temporaryDirectory.appendingPathComponent("result.txt"),
                              atomically:true,encoding:.utf8)
         }
+        #endif
     }
-    #endif
 }
 private enum ModelVault {
     enum Issue: Error { case invalid }
@@ -430,7 +509,7 @@ private enum Storage {
     static let queue = DispatchQueue(label: "com.maguanovel.preview.files")
     enum Problem: Error { case invalid }
     static func location(_ mode: String, vault: String?) throws -> URL {
-        guard ["novel","fanfic","roleplay","creative","agent"].contains(mode) else { throw Problem.invalid }
+        guard ["novel","fanfic","roleplay","creative","agent","pocket"].contains(mode) else { throw Problem.invalid }
         let fm = FileManager.default
         var root = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
                               appropriateFor: nil, create: true).appendingPathComponent(Bundle.main.bundleIdentifier!,isDirectory:true)
@@ -454,7 +533,8 @@ private enum Storage {
         var generation = 0
         if let old = old {
             guard let shelf = try JSONSerialization.jsonObject(with:old) as? [String:Any],
-                  let n = shelf["generation"] as? Int else { throw Problem.invalid }
+                  shelf["mode"] as? String == mode, let n = shelf["generation"] as? Int,
+                  n >= 1, n < 9_007_199_254_740_991 else { throw Problem.invalid }
             generation = n
         }
         let data = Data(text.utf8)

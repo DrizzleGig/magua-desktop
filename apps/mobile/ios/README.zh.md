@@ -1,14 +1,14 @@
-# 麻瓜 Magua iPhone 2.0.0-alpha.5 开发版
+# 麻瓜 Magua iPhone 开发版
 
 [English](README.md) | 中文
 
 这是给作者自测的 Swift 与 WKWebView 工程。程序从安装包读取页面，四个工作区分别保存到 App 沙盒。需要 Mac、Xcode、iOS 16 及以上的 iPhone 或相应模拟器。工程不含证书、账号、真实书稿或服务密钥。测试版仅用虚构内容。
 
-构建号 20005。游客沿用原书架，登录后的账号按账号标识和工作区分开存放。首页的「登录与同步」会检查服务可用性，公网尚未开放。未开通时可使用本机书架。请勿使用真实账号、密钥或稿件。
+构建号 20010。游客沿用原书架，登录后的账号按账号标识和工作区分开存放。常规应用可离线使用，公网登录尚未开放。只有模拟器联测会连接本机账号服务。未发草稿、待办、操作进度和模型密钥留在这台设备上。
 
 ## 从源码准备工程
 
-已有 Magua.xcodeproj 时直接使用。需导出时，在 apps/mobile/ios 目录运行 `python3 prepare_device.py /path/to/new/Magua-iPhone`。使用空的新路径和本分支随附的界面资源。
+已有 Magua.xcodeproj 时直接打开。需导出时，在 apps/mobile/ios 目录运行 `python3 prepare_device.py /path/to/new/Magua-iPhone`，指定尚不存在的路径。工程使用 public-ui、原生桥和 iPhone 布局适配。修改手机源码后，用本机 0.3.0-rc.4 依赖运行 `node refresh-ui.mjs /path/to/rc4 --write`，去掉 `--write` 可只核对资源。安装和恢复步骤见[真机检查单](TESTING-20010.md)。
 
 ## 在自己的手机上运行
 
@@ -23,4 +23,4 @@
 
 ## 模拟器自测
 
-在导出目录的终端运行 `bash verify-simulator.sh`。需要完整 Xcode、Python 3 和 iPhone 模拟器运行时。脚本新建一台临时模拟器，验证合成聊天与章节两次启动后仍在，只移除本次新建的设备，保留构建目录和截图。正常 App 不包含测试脚本。真机安装、续签和数据保留另测。
+在导出目录运行 `bash verify-simulator.sh`。需要 Xcode、Python 3 和 iPhone 模拟器运行时。临时模拟器会在重开后检查合成章节和聊天。Mac 上有 Node 24 时可加 `--sync`，在另一台临时模拟器验证双章续写、自动同步和离线解锁。每次运行只移除自己创建的模拟器并保留日志。运行 `bash verify-device.sh` 可检查未签名 arm64 编译。个人签名、安装和续期需真机另测。

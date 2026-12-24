@@ -203,12 +203,109 @@ button:disabled{opacity:.6}
 
 :host(.handsetChat) #room .top{gap:3px;padding-inline:6px}
 :host(.handsetChat) #room .top [data-act=pace]{padding:4px 8px;font-size:12px;min-height:40px;white-space:nowrap}
-:host(.handsetChat) #room .composer{display:grid;grid-template-columns:40px minmax(0,1fr) 40px auto;align-items:end;gap:4px;padding:9px 8px max(9px,env(safe-area-inset-bottom));background:var(--paper,#fff)}
+:host(.handsetChat) #room .composer{display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px auto;align-items:end;gap:4px;padding:9px 8px max(9px,env(safe-area-inset-bottom));background:var(--paper,#fff)}
 :host(.handsetChat) .composer .row{display:contents}
 :host(.handsetChat) .composer .row .fill{display:none}
 :host(.handsetChat) #room .composer textarea{grid-column:2;grid-row:1;padding:9px 11px;min-height:44px;height:44px;max-height:112px;min-width:0}
 :host(.handsetChat) #room .composer button{grid-row:1;min-width:40px;min-height:44px;padding:0}
 :host(.handsetChat) #room .composer [data-act=stickers]{grid-column:1}
-:host(.handsetChat) #room .composer [data-act=send]{grid-column:4;padding:0 13px}
+:host(.handsetChat) #room .composer [data-act=send]{grid-column:5;padding:0 12px}
 :host(.handsetChat) #overlay .vaultToggle{display:flex;align-items:center;gap:9px;min-height:42px;font-size:14px}
 :host(.handsetChat) #overlay .vaultToggle input{width:20px;height:20px;min-height:20px;flex:none;accent-color:var(--rose)}
+
+:host(.handsetChat) #room .composer .expandDraft{grid-column:3}
+:host(.handsetChat) #room .composer .draftQuote{grid-column:1/-1;grid-row:1;display:flex;align-items:center;min-width:0;background:var(--pale);border-radius:12px}
+:host(.handsetChat) #room .composer .clip{flex:1;min-width:0;text-align:left;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 12px;color:var(--sub);font-size:14px}
+:host(.handsetChat) #room .draftQuote~textarea,:host(.handsetChat) #room .draftQuote~.row button{grid-row:2}
+:host(.handsetChat) #room .bubble{display:block;max-width:100%;text-align:left;font-size:16px;line-height:1.6;overflow-wrap:anywhere;user-select:none;min-height:44px}
+:host(.handsetChat) #room .mine .bubble{background:#e7dfff;margin-left:auto}
+:host(.handsetChat) .message{gap:9px;margin-bottom:14px}
+:host(.handsetChat) .say{min-width:0}
+:host(.handsetChat) .quoteLink{display:block;margin-top:5px;padding:8px 11px;line-height:1.5;font-size:13px;background:#f3f2f9;color:#575168;border-left:3px solid var(--rose);max-width:100%;text-align:left;overflow-wrap:anywhere;min-height:40px}
+:host(.handsetChat) #overlay.messageMenu{inset:auto 0 0;max-width:560px;margin:0 auto;height:auto;max-height:94%;padding-bottom:max(16px,env(safe-area-inset-bottom));border-radius:22px 22px 0 0}
+:host(.handsetChat) #overlay.messageMenu::backdrop{background:#18152959}
+:host(.handsetChat) #overlay.messageMenu .stack{gap:8px}
+:host(.handsetChat) .messageExcerpt{white-space:pre-wrap;overflow:auto;max-height:15dvh;line-height:1.6;color:var(--sub)}
+:host(.handsetChat) #overlay.longDraft[open]{display:flex;flex-direction:column;padding-bottom:8px}
+:host(.handsetChat) #overlay.longDraft .stack{flex:1;min-height:0;gap:8px;width:100%}
+:host(.handsetChat) #overlay #longText{flex:1;min-height:64px;margin:0;line-height:1.65}
+:host(.handsetChat) .when{flex:none}
+:host(.handsetChat) .top .fill{overflow:hidden}
+:host(.handsetChat) .thread.night .say>small{color:white}
+:host(.handsetChat) #inbox .filters{flex:none}
+:host(.handsetChat) .ibhead{padding:10px 14px}
+:host(.handsetChat) .search{margin-top:8px}
+:host(.handsetChat) #room .top [data-act=pace]{min-height:44px}
+:host(.handsetChat) .ic{color:var(--sub)}
+:host(.handsetChat) #app .nav.active{color:var(--rose)}
+:host(.handsetChat) #app .nav{min-width:44px}
+@media(max-width:360px){
+ :host(.handsetChat) #room .composer{gap:1px;padding-inline:5px}
+ :host(.handsetChat) #room .composer [data-act=send]{padding-inline:10px}
+ :host(.handsetChat) #room .top{gap:0;padding-inline:2px}
+ :host(.handsetChat) #room .top h2{font-size:15px}
+ :host(.handsetChat) #room .top [data-act=pace]{padding:4px}
+}
+@media(max-height:410px){
+ :host(.handsetChat) #room .composer{padding-block:4px}
+ :host(.handsetChat) #room .composer textarea{max-height:max(44px,23dvh)}
+ :host(.handsetChat) #inbox .footnote{display:none}
+ :host(.handsetChat) .ibhead{display:flex;align-items:center;gap:6px;padding:4px 8px}
+ :host(.handsetChat) .ibhead h1{display:none}
+ :host(.handsetChat) #inbox .search{flex:1;margin:0;min-width:0}
+ :host(.handsetChat) #inbox .filters{margin-bottom:0}
+ :host(.handsetChat) #overlay.longDraft small{display:none}
+}
+@media(max-height:240px){
+ :host(.handsetChat) #inbox .filters,:host(.handsetChat) #room .top small{display:none}
+ :host(.handsetChat) #room .top{height:44px}
+ :host(.handsetChat) #overlay.longDraft .stack{gap:2px}
+ :host(.handsetChat) #overlay.longDraft .head{padding:0}
+ :host(.handsetChat) #overlay #longText{min-height:44px}
+ :host(.handsetChat) #room .composer{padding-block:2px}
+}
+@media(prefers-color-scheme:dark){
+ :host(.handsetChat){--paper:#1d1e26;--ink:#efedf6;--pale:#302d42;--sub:#c1bed2;--muted:#353443;--line:#434251;--rose:#c8b5ff;--pink:#3c3259;color-scheme:dark}
+ :host(.handsetChat) aside,:host(.handsetChat) .top,:host(.handsetChat) #inbox,:host(.handsetChat) .composer,:host(.handsetChat) #overlay{color:var(--ink);background:var(--paper)}
+ :host(.handsetChat) .thread{background-color:#171720}
+ :host(.handsetChat) .thread.mist{background-image:linear-gradient(#1e202ce6,#212336db),url(ferry.png)}
+ :host(.handsetChat) .thread.rose{background:linear-gradient(#36252f,#271f30)}
+ :host(.handsetChat) #room .bubble,:host(.handsetChat) .quoteLink,:host(.handsetChat) #app #incoming .say,:host(.handsetChat) .field,:host(.handsetChat) .advanced input,:host(.handsetChat) .search,:host(.handsetChat) .composer textarea,:host(.handsetChat) .tileSticker,:host(.handsetChat) .pane,:host(.handsetChat) .chatrow.sel{color:var(--ink);background:var(--muted)}
+ :host(.handsetChat) #room .mine .bubble{background:#513c80}
+ :host(.handsetChat) .date,:host(.handsetChat) .sender,:host(.handsetChat) .nav,:host(.handsetChat) .when,:host(.handsetChat) .preview{color:var(--sub)}
+ :host(.handsetChat) .stampLink,:host(.handsetChat) .sticker{color:var(--ink);text-shadow:none}
+}
+:host(.handsetChat) .walkHint{display:flex;align-items:center;gap:6px;position:fixed;left:4%;right:4%;bottom:8px;padding:8px 10px;background:#33274c;color:white;z-index:90;border-radius:16px;font-size:14px}
+:host(.handsetChat) .walkHint.atTop{bottom:auto;top:6px}
+:host(.handsetChat) .walkHint span{flex:1}
+:host(.handsetChat) .walkHint button{background:white;color:#33274c;min-height:44px;padding:6px 10px}
+:host(.handsetChat) .walkMark{outline:3px solid var(--rose)!important;outline-offset:-3px}
+/* AOSP's landscape keyboard can leave only 134 CSS px for the entire room. */
+@media(max-height:210px) and (min-width:480px){
+ :host(.handsetChat) #room .composer.quoting{grid-template-columns:44px minmax(98px,.72fr) minmax(110px,1fr) 44px 44px auto}
+ :host(.handsetChat) #room .composer.quoting .draftQuote{grid-column:2;grid-row:1}
+ :host(.handsetChat) #room .composer.quoting textarea{grid-column:3;grid-row:1}
+ :host(.handsetChat) #room .composer.quoting .row button{grid-row:1}
+ :host(.handsetChat) #room .composer.quoting .expandDraft{grid-column:4}
+ :host(.handsetChat) #room .composer.quoting [data-act=send]{grid-column:6}
+ :host(.handsetChat) #room .composer.quoting .clip{padding:0 5px}
+ :host(.handsetChat) #room .mine .quotedLine{display:flex;align-items:flex-end;flex-direction:row-reverse;gap:6px}
+ :host(.handsetChat) #room .quotedLine .bubble{min-width:0}
+ :host(.handsetChat) #room .mine .quoteLink{margin-top:0;max-width:32vw;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex-shrink:0}
+}
+@media(max-height:172px){
+ :host(.handsetChat) #room .thread{padding:0 10px}
+ :host(.handsetChat) #room .date{display:none}
+ :host(.handsetChat) #room .message{margin:0 0 4px}
+ :host(.handsetChat) #room .bubble{padding:5px 10px;min-height:39px}
+ :host(.handsetChat) #overlay.longDraft{padding:0 12px}
+ :host(.handsetChat) #overlay.longDraft .stack{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:stretch;gap:6px}
+ :host(.handsetChat) #overlay #longText{height:100%}
+ :host(.handsetChat) #overlay.longDraft .primary{width:auto}
+ :host(.handsetChat) #app.read .top{height:42px}
+ :host(.handsetChat) #room .composer{padding-block:1px}
+}
+@media(max-height:162px) and (max-width:479px){
+ :host(.handsetChat) #app.read .top{display:none}
+}
+:host(.handsetChat) .composer textarea::placeholder{color:var(--sub);opacity:1}

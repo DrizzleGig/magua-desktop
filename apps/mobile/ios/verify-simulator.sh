@@ -7,9 +7,33 @@ echo "Logs and test build: $work"
 plutil -lint Info.plist Magua.xcodeproj/project.pbxproj
 # In CI, overlap a clean boot with the two builds. Local use stays one command.
 phase=all
+lab=0
+flags=MAGUA_SMOKE
+if [[ ${1:-} == --sync ]]; then
+  lab=1
+  flags="MAGUA_SMOKE MAGUA_SYNC_LAB"
+  shift
+fi
 if [[ $# -ne 0 ]]; then
   [[ $# == 1 && "${GITHUB_ACTIONS:-}" == true && -n "${GITHUB_ENV:-}" ]] || exit 2
   phase=$1
+fi
+if [[ "$lab" == 1 && ( "$phase" == all || "$phase" == verify ) ]]; then
+  node --input-type=module -e '
+    import {service} from "./lab/server.mjs"
+    const server=service(":memory:",{signup:true})
+    server.listen(0,"127.0.0.1",()=>console.log(server.address().port))
+  ' > "$work/port" &
+  lab_pid=$!
+  stop_lab() { kill "$lab_pid" 2>/dev/null || true; wait "$lab_pid" 2>/dev/null || true; }
+  trap stop_lab EXIT
+  for n in {1..100}; do
+    if [[ -s "$work/port" ]]; then break; fi
+    sleep .1
+  done
+  port=$(cat "$work/port")
+  [[ "$port" =~ ^[0-9]{4,5}$ ]]
+  export SIMCTL_CHILD_MAGUA_LAB_PORT="$port"
 fi
 start_phone() {
   runtime=$(xcrun simctl list runtimes available -j | python3 -c '
@@ -23,6 +47,7 @@ print(d[0]["deviceTypeIdentifier"] if d else "com.apple.CoreSimulator.SimDeviceT
   device=$(xcrun simctl create "Magua Test $$" "$phone" "$runtime")
   [[ "$device" =~ ^[A-Fa-f0-9-]{36}$ ]] || exit 1
   cleanup() {
+    if [[ -n "${lab_pid:-}" ]]; then stop_lab; fi
     xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
     xcrun simctl delete "$device"
   }
@@ -39,12 +64,18 @@ compile_app() {
   plutil -insert keychain-access-groups -json "[\"$group\"]" "$work/Simulator.entitlements"
   xcodebuild -quiet -project Magua.xcodeproj -target Magua -configuration Debug -sdk iphonesimulator \
     CONFIGURATION_BUILD_DIR="$work/build" OBJROOT="$work/obj" SYMROOT="$work/sym" \
-    ARCHS="$(uname -m)" SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAGUA_SMOKE \
+    ARCHS="$(uname -m)" PRODUCT_BUNDLE_IDENTIFIER="$group" SWIFT_ACTIVE_COMPILATION_CONDITIONS="$flags" \
     CODE_SIGN_ENTITLEMENTS="$work/Simulator.entitlements" CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- build
   app="$work/build/Magua.app"
   test -f "$app/web/index.html"
   test ! -e "$app/smoke.js"
-  cp smoke.js "$app/"
+  if [[ "$lab" == 1 ]]; then
+    cp lab/smoke.js "$app/"
+    cp lab/client.js "$app/lab-client.js"
+    plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$app/Info.plist"
+  else
+    cp smoke.js "$app/"
+  fi
   codesign --force --sign - --preserve-metadata=identifier,entitlements "$app"
   codesign --verify --strict "$app"
 }
@@ -72,6 +103,7 @@ bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist
 xcrun simctl install "$device" "$app"
 home=$(xcrun simctl get_app_container "$device" "$bundle" data)
 for expected in saved reopened; do
+  if [[ "$lab" == 1 && "$expected" == reopened ]]; then export SIMCTL_CHILD_MAGUA_LAB_OFFLINE=1; fi
   xcrun simctl launch "$device" "$bundle"
   echo "Testing $expected"
   for attempt in {1..165}; do
@@ -80,6 +112,10 @@ for expected in saved reopened; do
     sleep 1
   done
   xcrun simctl io "$device" screenshot "$work/$expected.png"
+  if [[ -n "${MAGUA_SCREENS:-}" ]]; then
+    mkdir -p "$MAGUA_SCREENS"
+    cp "$work/$expected.png" "$MAGUA_SCREENS/"
+  fi
   if ! grep -qx "$expected" "$home/tmp/result.txt"; then
     grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true
     for stage in home settings style tools pace chat agent writing relaunch; do
@@ -91,11 +127,10 @@ for expected in saved reopened; do
   echo "Magua: $expected"
 done
 
-if [[ -n "${MAGUA_SCREENS:-}" ]]; then
+if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
   mkdir -p "$MAGUA_SCREENS"
   for name in home settings style tools pace chat agent writing relaunch; do
     test -s "$home/tmp/$name.png"
     cp "$home/tmp/$name.png" "$MAGUA_SCREENS/$name.png"
   done
-  cp "$work/saved.png" "$work/reopened.png" "$MAGUA_SCREENS/"
 fi

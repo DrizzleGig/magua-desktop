@@ -1,0 +1,20 @@
+:host(.handsetChat) { inset:0; height:100%; -webkit-text-size-adjust:100% }
+:host(.handsetChat) #overlay input.field, :host(.handsetChat) #overlay textarea.field,
+:host(.handsetChat) #overlay select.field, :host(.handsetChat) #room .composer textarea {
+  font-size:16px; scroll-margin-block:12px
+}
+:host(.handsetChat) #room .composer { padding-block:7px }
+:host(.handsetChat) #room .composer button { min-width:44px }
+:host(.handsetChat) #room .bubble { overflow-wrap:anywhere; white-space:pre-wrap }
+:host(.handsetChat) #room .thread { overscroll-behavior:contain }
+:host(.handsetChat) #overlay { max-height:100%; overscroll-behavior:contain }
+@media (max-height:400px) {
+  :host(.handsetChat) #room .composer { padding-block:3px }
+  :host(.handsetChat) #room .composer textarea { max-height:66px }
+  :host(.handsetChat) #room .top { height:44px; min-height:44px }
+}
+@media (max-height:240px) {
+  :host(.handsetChat) #room .composer textarea { max-height:44px }
+  :host(.handsetChat) #room .thread { padding-block:3px }
+  :host(.handsetChat) #room .footnote { display:none }
+}

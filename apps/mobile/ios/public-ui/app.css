@@ -186,17 +186,6 @@ summary{cursor:pointer}
  .handset .utility{margin-top:12px}
  .handset .utility button{padding:9px 11px}
 }
-@media(max-height:425px) and (max-width:520px), (max-height:280px){
- .handset .writing:has(#page:focus) .stack>.row:first-child{display:none}
- .handset .writing:has(#page:focus) textarea.page{padding-block:4px}
-}
-@media(max-height:280px){
- .handset .writing:has(#page:focus) nav{display:none}
-}
-
-@media(max-height:200px){
- .handset .writing:has(#page:focus) .foot{display:none}
-}
 
 .handset #sheet .steps{margin:0;padding:0 0 0 26px}
 .handset #sheet .steps li{padding:12px 8px;border-bottom:1px solid var(--line);line-height:1.6}
@@ -252,6 +241,8 @@ summary{cursor:pointer}
 }
 @media(max-height:505px){
  .handset #screen.writing .foot,.handset #screen.writing .source,.handset #screen.writing .stack>.row:first-child{display:none}
+ .handset #screen.writing .compactTools{display:inline-flex;min-width:64px;white-space:nowrap}
+ .handset #screen .agentBar textarea,.handset #sheet .agentBar textarea{max-height:max(44px,22dvh)}
  .handset #screen.writing textarea.page{min-height:48px}
  .handset #screen.writing .stack{gap:0}
  .handset .talkBlank{padding-top:8px}
@@ -259,4 +250,68 @@ summary{cursor:pointer}
 @media(max-height:350px){
  .handset #screen.writing .metrics{display:none}
  .handset #sheet.talkPage .talkHint{display:none}
+}
+
+.handset .talkLine:not(.sent){display:grid;grid-template-columns:32px minmax(0,1fr);align-items:start;gap:9px}
+.handset .talkLine img{border-radius:10px;object-fit:cover}
+.handset .talkLine:not(.sent) div{justify-self:start;background:transparent;padding:3px 0;max-width:100%;overflow-wrap:anywhere}
+.handset .talkLine.sent div{max-width:86%;overflow-wrap:anywhere}
+.handset .talkLog #liveReply{background:transparent;padding:3px 0 3px 41px;overflow-wrap:anywhere}
+.handset .stepTools{display:flex;flex-wrap:wrap;gap:8px}
+.handset .stepTools button{flex:1;min-height:44px}
+
+.handset .walkMark{outline:3px solid #8763c2;outline-offset:-3px;box-shadow:0 0 0 3px #b694f436}
+.walkHint{position:fixed;z-index:80;bottom:calc(10px + env(safe-area-inset-bottom));left:5%;right:5%;display:flex;align-items:center;gap:12px;background:#33274c;color:#fff;padding:10px 12px;border-radius:15px;box-shadow:0 4px 22px #2f164543;font-size:14px;line-height:1.45}
+.walkHint.atTop{top:calc(10px + env(safe-area-inset-top));bottom:auto}
+.walkHint button{margin-left:auto;white-space:nowrap;background:#fff;color:#392959;min-height:44px}
+.handset .compactTools{display:none}
+.handset #screen.writing .compactTools{font-size:14px}
+.handset .todoClear summary{min-height:44px;padding:11px 2px;color:var(--accent);cursor:pointer}
+.handset .todoClear[open]{background:var(--pale);border-radius:14px;padding:0 12px 6px}
+.handset .todoItem{width:100%;justify-content:start;text-align:left;overflow-wrap:anywhere}
+.handset .todoItem::before{content:"";width:18px;height:18px;border:2px solid currentColor;border-radius:50%;flex:none}
+.handset .todoItem.done{text-decoration:line-through;color:var(--sub)}
+.handset .todoItem.done::before{background:var(--accent);box-shadow:inset 0 0 0 3px var(--pale)}
+.handset #talkMatches{display:grid;gap:10px}
+.handset #sheet .talkWarning{display:block;color:var(--ink);background:var(--pale);border-radius:10px;padding:4px;max-height:20dvh;overflow:auto}
+.handset .walkHint{gap:6px;left:3%;right:3%;padding:8px 10px}
+.handset .walkHint span{flex:1}
+.handset .walkHint button{margin:0;min-height:44px;padding:6px 10px}
+.handset #sheet .stack input,.handset #sheet .stack textarea{scroll-margin-block:12px}
+@media(max-height:700px){
+ .handset .landing .home h1{margin:10px 0 12px}
+ .handset .landing .home h2,.handset .landing .welcome p{display:none}
+ .handset .landing .tile{min-height:68px;padding:10px}
+ .handset .landing .tiles{gap:10px;margin-top:12px}
+ .handset .landing .utility{margin-top:12px}
+ .handset .landing .utility button{padding:8px 12px}
+ .handset .landing .homeTalk{padding-block:7px}
+}
+@media(max-height:520px) and (min-width:600px){
+ .handset .landing .home{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:16px;align-content:start}
+ .handset .landing .utility{grid-column:2;grid-row:1/4;margin:0}
+ .handset .landing .welcome,.handset .landing .shortcuts,.handset .landing .tiles{grid-column:1}
+ .handset .landing .shortcuts button{height:44px;padding:3px 6px}
+ .handset .landing .tile{min-height:50px;padding:4px 6px}
+ .handset .landing .home h1{font-size:19px;margin:4px 0 8px}
+}
+@media(max-height:275px){
+ .handset .landing header,.handset #screen.writing nav,.handset #sheet>.row{padding:0}
+ .handset #sheet.talkPage .talkActions{display:none}
+ .handset #screen.writing nav button,.handset #sheet>.row button{min-height:42px}
+ .handset #screen.writing textarea.page{min-height:32px;padding:0 2px;line-height:1.55}
+ .handset .agentBar{min-height:46px;padding:1px}
+ .handset #sheet.talkPage .talkLog{padding:0}
+ .handset .walkHint{font-size:12px;line-height:1.3}
+ .handset .landing .homeTalk{padding-block:3px}
+}
+@media(max-height:168px){
+ .handset #screen.writing{padding-bottom:0}
+ .handset #screen.writing nav{min-height:40px}
+ .handset #screen.writing nav button{min-height:40px;padding-block:2px}
+ .handset #screen.writing .stack{overflow:hidden}
+ .handset #screen.writing textarea.page{min-height:0}
+ .handset #sheet.talkPage[open]{padding-bottom:0}
+ .handset #sheet.talkPage .stack{gap:0;margin-top:0}
+ .handset .landing header{min-height:42px}
 }

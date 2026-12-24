@@ -1,0 +1,9 @@
+.iphoneNotice {
+  display:flex; flex-wrap:wrap; align-items:center; gap:6px; position:fixed;
+  left:10px; right:10px; bottom:8px; z-index:101; padding:10px 14px;
+  border-radius:16px; color:white; background:#33274c; font-size:15px; line-height:1.45
+}
+.iphoneNotice button {
+  min-height:44px; padding:4px 10px; color:white; background:transparent;
+  border:1px solid #ffffff90; border-radius:12px; font-size:15px
+}
