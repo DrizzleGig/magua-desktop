@@ -12,6 +12,9 @@ case "$arch" in
 esac
 test "$(uname -m)" = "$cpu"
 test "$(node -p process.arch)" = "$arch"
+# Match the packaged-helper syntax before the full workspace build. Xcode 26
+# interprets every argument following -verify_arch as an architecture name.
+lipo "$(node -p process.execPath)" -verify_arch "$cpu"
 test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 check_clean() {
   git status --short
@@ -50,7 +53,7 @@ app="$mount/Magua.app/Contents"
 exe="$app/MacOS/Magua"
 resources="$app/Resources"
 test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.maguanovel.desktop.preview
-test "$(lipo -archs "$exe")" = "$cpu"
+test "$(lipo "$exe" -archs)" = "$cpu"
 codesign --verify --deep --strict "$mount/Magua.app"
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 test ! -f "$resources/app-update.yml"
@@ -72,8 +75,8 @@ generation=$(plutil -extract bundle raw "$helper/current.json")
 [[ "$generation" =~ ^[a-f0-9]{64}$ ]]
 helperApp="$helper/$generation/DSH Computer Use.app"
 codesign --verify --strict --deep "$helperApp"
-lipo -verify_arch "$cpu" "$helperApp/Contents/MacOS/dsh-cua-native"
-lipo -verify_arch "$cpu" "$helperApp/Contents/Helpers/dsh-app-cast-helper"
+lipo "$helperApp/Contents/MacOS/dsh-cua-native" -verify_arch "$cpu"
+lipo "$helperApp/Contents/Helpers/dsh-app-cast-helper" -verify_arch "$cpu"
 echo "Opening the packaged desktop from the read-only image"
 node apps/desktop/tests/mac-mounted-smoke.mjs "$exe" "$registry"
 # Check copying without writing to /Applications or launching a previous installation.

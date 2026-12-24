@@ -39,6 +39,7 @@ export function prepareMacComputerUse(runtime: string, scratch: string, arch: st
   const app = macHelperBundle(output)
   execFileSync('/usr/bin/codesign', ['--verify', '--strict', '--deep', app])
   for (const path of ['MacOS/dsh-cua-native', 'Helpers/dsh-app-cast-helper']) {
-    execFileSync('/usr/bin/lipo', ['-verify_arch', cpu, join(app, 'Contents', path)])
+    // Xcode 26 consumes every argument after -verify_arch as an architecture.
+    execFileSync('/usr/bin/lipo', [join(app, 'Contents', path), '-verify_arch', cpu])
   }
 }
