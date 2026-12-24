@@ -14,7 +14,6 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const [bridge]=useState(()=>channel())
   const [name,setName]=useState<string>()
   const [checking,check]=useState(!!bridge)
-  const [starting,start]=useState(true)
   const [notice,label]=useState('')
   const [epoch,refresh]=useState(0)
   const [show,dialog]=useState(false)
@@ -22,7 +21,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const queued=useRef(false)
   const alive=useRef(true)
   const canApply=useRef(true)
-  canApply.current=starting||page==='home'
+  canApply.current=page==='home'
   const exchange=useCallback<Exchange>(async (data)=>{
     if(!bridge)throw Error('offline')
     const answer=await bridge('sync',data)
@@ -47,10 +46,11 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       const status=await syncBooks({ books:api.books,rename:api.files.renameBook,store:localStorage,exchange,
         canApply:()=>alive.current&&canApply.current })
       if(!alive.current)return
-      retry=status==='retry'
-      if(status==='updated'||status==='conflict'||retry)refresh(n=>n+1)
+      retry=status==='retry'||status==='conflict'
+      if(canApply.current&&(status==='updated'||retry))refresh(n=>n+1)
       if(status==='conflict')fail(w.syncConflict)
-      label(status==='waiting'?w.syncWait:retry?w.syncing:w.inSync)
+      if(status==='waiting')label(w.syncWait)
+      else if(!retry&&!queued.current)label(w.inSync)
     }catch(error){
       if(alive.current){
         const reason=error instanceof Error?error.message:''
@@ -59,7 +59,6 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     }finally{
       active.current=false
       if(alive.current){
-        start(false)
         if(retry||queued.current){
           clearTimeout(timer.current)
           label(w.syncPending)
@@ -82,7 +81,8 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     const pending=()=>{
       label(w.syncPending)
       clearTimeout(timer.current)
-      timer.current=setTimeout(sync,1300)
+      if(active.current)queued.current=true
+      else timer.current=setTimeout(sync,1300)
     }
     const poll=setInterval(()=>{if(!document.hidden)void run(true)},15000)
     window.addEventListener('online',sync)
@@ -98,18 +98,18 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   },[linked,run,w])
   useEffect(()=>{if(linked&&canApply.current)void run()},[page,linked,run])
   return {
-    waiting:checking||(linked&&starting),
+    waiting:checking,
     bridge:name===undefined?undefined:bridge,
     epoch,
     status:linked?notice:'',
     button:name!==undefined?<button type="button" className="m-account" onClick={()=>dialog(true)}>
       {name||w.accountLogin}{linked&&notice?' · '+notice:''}
     </button>:null,
-    popup:show&&bridge?<AccountDialog bridge={bridge} name={name||''} w={w} close={()=>dialog(false)} sync={run}/>:null,
+    popup:show&&bridge?<AccountDialog bridge={bridge} name={name||''} w={w} close={()=>dialog(false)} sync={run} status={linked?notice:undefined}/>:null,
   }
 }
 
-function AccountDialog({ bridge,name,w,close,sync }:{ bridge:Invoke;name:string;w:Words;close:()=>void;sync:()=>Promise<void> }){
+function AccountDialog({ bridge,name,w,close,sync,status }:{ bridge:Invoke;name:string;w:Words;close:()=>void;sync:()=>Promise<void>;status:string|undefined }){
   const [busy,setBusy]=useState(false)
   const [message,report]=useState('')
   const [signup,allow]=useState<boolean>()
@@ -134,6 +134,7 @@ function AccountDialog({ bridge,name,w,close,sync }:{ bridge:Invoke;name:string;
   return <Dialog title={name||w.accountLogin} close={()=>{if(!busy)close()}}>
     {name ? <>
       <p>{w.linkedInfo}</p>
+      {status!==undefined&&<button type="button" disabled={busy||status===w.syncing} onClick={()=>void sync()}>{w.syncNow}</button>}
       <button disabled={busy} onClick={()=>void action('revoke')}>{w.revoke}</button>
       <button disabled={busy} onClick={()=>void action('logout')}>{w.logoutAccount}</button>
     </> : signup===undefined ? <>
@@ -146,6 +147,6 @@ function AccountDialog({ bridge,name,w,close,sync }:{ bridge:Invoke;name:string;
       <button className="m-solid" disabled={busy}>{w.loginAccount}</button>
       {signup?<button type="button" disabled={busy} onClick={()=>void action('register')}>{w.registerAccount}</button>:<small>{w.registrationClosed}</small>}
     </form>}
-    <span role="status">{message||(busy?w.loading:'')}</span>
+    <span role="status">{message||(busy?w.loading:status)}</span>
   </Dialog>
 }

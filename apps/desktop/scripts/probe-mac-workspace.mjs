@@ -8,7 +8,7 @@ import { macWorkspaceCommand } from '../src/mac-workspace-command.ts'
 assert.equal(process.platform, 'darwin')
 const base = mkdtempSync(join(tmpdir(), 'Magua preview '))
 const accounts = join(base,'Magua Mac 2 Preview Accounts')
-const registry = join(accounts,'sample','registry')
+const registry = join(accounts,'first-account','registry')
 const guest = join(base,'Magua Mac 2 Preview','registry')
 const other = join(accounts,'second','registry')
 const own = join(registry, 'workspaces', 'ws-novel')

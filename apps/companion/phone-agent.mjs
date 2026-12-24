@@ -1,10 +1,7 @@
 import {phoneLocal} from './phone-local.mjs'
 if(typeof window!=='undefined')window.MaguaLocal=phoneLocal
-// Keep reasoning-only tags out of both streamed text and persisted replies.
-export function visibleAnswer(input,streaming=false){
- const text=String(input??'').replace(/<(think|reasoning|analysis)(?:\s[^>]*)?>[\s\S]*?(?:<\/\1\s*>|$)/gi,'')
- return (streaming?text.replace(/<[^>]*$/,''):text).trimStart()
-}
+import {visibleAnswer,replyMarkup} from './phone-dialog.mjs'
+export {visibleAnswer}
 // The default conversation has its own on-device journal. It never projects a manuscript.
 export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,device,configure,getKey}){
  let book,thread,working,entry='',next='',warning=''
@@ -27,16 +24,30 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
  }
  function history(){
    sheet('对话记录','<input type="search" id="talkSearch" placeholder="搜索问题和回答" aria-label="搜索普通对话" autocomplete="off" value="'+esc(query)+'">'+
-     button('agent:new',icon('plus')+'新对话','primary')+'<section id="talkMatches"></section>')
+     (window.maguaIPhone?button('agent:new',icon('plus')+'新对话','primary'):button('agent:new',icon('compose')+'新对话','newThread'))+'<section id="talkMatches"></section>')
    const filter=()=>{
      query=$('#talkSearch').value.trim().toLocaleLowerCase()
      let rows=''
      book.threads.forEach((t,index)=>{
-       const line=t.lines.find(([,text])=>text.toLocaleLowerCase().includes(query))
-       if(!line)return
-       const start=Math.max(0,line[1].toLocaleLowerCase().indexOf(query)-12)
-       const snippet=line[1].slice(start,start+72)
-       rows+=button('agent:resume','<span>'+esc(t.lines[0][1].slice(0,42))+'<small>'+esc((journal.draft(t.id)?'[草稿] ':'')+snippet)+'</small></span>','listing',index)
+       if(!t.lines.length)return
+       const title=t.lines[0][1].trim().replace(/\s+/g,' ')
+       const draft=journal.draft(t.id)?.trim()
+       const matches=text=>text.toLocaleLowerCase().includes(query)
+       let snippet='',unfinished=false
+       if(draft&&matches(draft)){
+         snippet=draft;unfinished=true
+       }else{
+         for(let i=t.lines.length-1;i>0;i--){
+           const [who,value]=t.lines[i]
+           const text=who==='我'?value:visibleAnswer(value)
+           if(text.trim()&&matches(text)){snippet=text;break}
+         }
+       }
+       if(!snippet&&!matches(title))return
+       const start=Math.max(0,snippet.toLocaleLowerCase().indexOf(query)-12)
+       const summary=snippet.slice(start,start+96).replace(/\s+/g,' ')
+       const preview=summary&&(unfinished||summary!==title)?'<small>'+(unfinished?'<em>草稿</em> ':'')+esc(summary)+'</small>':''
+       rows+=button('agent:resume','<span>'+esc(title.slice(0,64))+preview+'</span>'+icon('next'),'listing',index)
      })
      $('#talkMatches').innerHTML=rows||'<p class="muted">'+(query?'没有找到匹配的对话':'完成一轮聊天后，可在这里接着聊')+'</p>'
    }
@@ -47,7 +58,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
  const buttonIcon=(a,id,title)=>'<button type="button" class="talkIcon" data-do="'+a+'" aria-label="'+title+'">'+icon(id)+'</button>'
  function bar(draft='',editor=false){
   const name=editor?'bookQuestion':'agentDraft'
-  const prompt=editor?'和麻瓜聊这一段…':'问麻瓜，或交代一件事…'
+  const prompt=editor?'问问麻瓜这一段…':'给麻瓜发消息…'
   return '<div class="agentBar">'+buttonIcon(editor?'partner':'agent:tools',editor?'roleplay':'plus',editor?'本章对话记录':'工具与常用操作')+
    '<textarea id="'+name+'" rows="1" aria-label="'+prompt+'" placeholder="'+prompt+'" maxlength="6000" enterkeyhint="enter" autocomplete="off">'+esc(draft)+'</textarea>'+
    '<button data-do="'+(editor?'agent:ask':'agent:send')+'" class="primary talkSend" aria-label="发送">'+icon('arrow')+'</button></div>'
@@ -68,26 +79,111 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
   journal.setDraft(source?.id||'home','')
   book=draft;thread=copy
  }
- function say(who,line){
-  const self=who==='我'
-  return '<div class="talkLine '+(self?'sent':'')+'">'+(self?'':'<img src="magua.png" alt="麻瓜" width="32" height="32">')+'<div>'+esc(self?line:visibleAnswer(line))+'</div></div>'
+ function fit(node){
+  if(!node||window.maguaIPhone)return
+  node.style.height='44px'
+  node.style.height=Math.min(152,node.scrollHeight+2)+'px'
+  const send=node.closest('.agentBar')?.querySelector('[data-do="agent:send"]')
+  if(send)send.disabled=!node.value.trim()
  }
- function show(){
+ let watch
+ function release(){watch?.disconnect();watch=null}
+ function follow(log,restore){
+  release()
+  const jump=$('#jumpLatest')
+  let atEnd=restore==null,height=log.clientHeight
+  function position(){
+   if(!log.isConnected)return
+   height=log.clientHeight
+   if(atEnd)log.scrollTop=log.scrollHeight
+   jump.style.top=Math.max(0,log.offsetTop+log.clientHeight-52)+'px'
+   jump.hidden=atEnd||log.clientHeight<100
+  }
+  if(!atEnd)log.scrollTop=restore
+  log.onscroll=()=>{
+   if(log.clientHeight!==height)return
+   atEnd=log.scrollHeight-log.scrollTop-log.clientHeight<36
+   jump.hidden=atEnd||log.clientHeight<100
+  }
+  jump.onclick=()=>{atEnd=true;position()}
+  watch=new ResizeObserver(position)
+  watch.observe(log)
+  for(const el of log.querySelectorAll('#liveReply'))watch.observe(el)
+  position()
+ }
+ const copyIcon='<button type="button" class="replyCopy" aria-label="复制回答"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="8" y="8" width="12" height="13" rx="3"/><path d="M15 5V4a1 1 0 0 0-1-1H6a3 3 0 0 0-3 3v9a1 1 0 0 0 1 1h1"/></svg><span role="status"></span></button>'
+ function say(who,line,copy=false){
+  const self=who==='我'
+  return '<div class="talkLine '+(self?'sent':'')+'">'+(self?'':'<img src="magua.png" alt="麻瓜" width="30" height="30">')+'<div>'+(self?esc(line):replyMarkup(visibleAnswer(line),esc))+'</div>'+(copy&&!self?copyIcon:'')+'</div>'
+ }
+ function show(restore=null){
   parent='';sourcePage='chat'
   const lines=thread?.lines||[]
   const excerpt=lines.slice(-80)
-  const info=working?'<div id="liveReply" role="status">正在回复…</div>'+button('agent:stop','停止生成','flat'):''
-  sheet('麻瓜', '<div class="talkActions">'+button('agent:history',icon('history')+'对话记录','flat')+button('agent:new',icon('plus')+'新对话','flat')+'</div>'+
-    '<div class="talkLog">'+(lines.length>80?'<small>显示最近 80 条</small>':'')+excerpt.map(row=>say(...row)).join('')+
-    (!lines.length&&!working?'<div class="talkBlank"><b>说说你想做什么</b><p>这里的聊天单独保存。要讨论书稿，请到作品内提问。</p></div>':'')+
-    (working?say('我',entry):'')+info+'</div><small class="talkHint '+(warning?'talkWarning':'')+'">'+esc(warning||(getKey()?'DeepSeek · 发送将使用模型额度':'本机工具可直接用，聊天需配置模型'))+'</small>'+bar(working?'':entry))
-  $('#sheet').classList.add('talkPage')
+  if(window.maguaIPhone){
+    const info=working?'<div id="liveReply" role="status">正在回复…</div>'+button('agent:stop','停止生成','flat'):''
+    sheet('麻瓜', '<div class="talkActions">'+button('agent:history',icon('history')+'对话记录','flat')+button('agent:new',icon('plus')+'新对话','flat')+'</div>'+
+      '<div class="talkLog">'+(lines.length>80?'<small>显示最近 80 条</small>':'')+excerpt.map(row=>say(...row)).join('')+
+      (!lines.length&&!working?'<div class="talkBlank"><b>说说你想做什么</b><p>这里的聊天单独保存。要讨论书稿，请到作品内提问。</p></div>':'')+
+      (working?say('我',entry):'')+info+'</div><small class="talkHint '+(warning?'talkWarning':'')+'">'+esc(warning||(getKey()?'DeepSeek · 发送将使用模型额度':'本机工具可直接用，聊天需配置模型'))+'</small>'+bar(working?'':entry))
+    $('#sheet').classList.add('talkPage')
+  }else{
+    const info=working?'<div class="talkLine receiving"><img src="magua.png" alt="麻瓜" width="30" height="30"><div id="liveReply" role="status">正在回复…</div></div>':''
+    const hint=warning||(!getKey()?'本机工具可直接用，聊天需配置模型':'')
+    sheet('麻瓜','<div class="talkLog">'+(lines.length>80?'<small>显示最近 80 条</small>':'')+excerpt.map(([who,line])=>say(who,line,true)).join('')+
+      (!lines.length&&!working?'<div class="talkBlank"><img src="magua.png" alt=""><b>想从哪里聊起？</b><small>聊到作品时，可以到书里接着问。</small></div>':'')+
+      (working?say('我',entry):'')+info+'</div><button id="jumpLatest" type="button" hidden class="jumpLatest" aria-label="回到最新回答">'+icon('arrow')+'</button>'+(hint?'<small class="talkHint '+(warning?'talkWarning':'')+'">'+esc(hint)+'</small>':'')+bar(working?'':entry))
+    $('#sheet').classList.add('talkPage')
+    const header=$('#sheet>.row')
+    const tools=document.createElement('div')
+    tools.className='chatOptions'
+    tools.innerHTML=buttonIcon('agent:history','history','对话记录')+buttonIcon('agent:new','compose','新对话')
+    header.append(tools)
+    if(getKey())header.querySelector('h2').insertAdjacentHTML('beforeend','<small>DeepSeek · 使用模型额度</small>')
+    if(working){
+      const send=$('#sheet .talkSend')
+      send.dataset.do='agent:stop'
+      send.setAttribute('aria-label','停止生成')
+      send.innerHTML='<i class="stopSquare"></i>'
+    }
+  }
   if(working)for(const el of document.querySelectorAll('#sheet [data-do^="agent:"],#agentDraft'))el.disabled=el.dataset.do!=='agent:stop'
-  const log=$('.talkLog')
-  log.scrollTop=log.scrollHeight
+  const log=$('#sheet .talkLog')
+  const answers=excerpt.filter(([who])=>who!=='我')
+  log.querySelectorAll('.replyCopy').forEach((button,i)=>{
+    button.onclick=async()=>{
+      const label=button.querySelector('span')
+      try{
+        const text=visibleAnswer(answers[i][1])
+        if(!window.MaguaNative?.clockGuide&&navigator.clipboard?.writeText)await navigator.clipboard.writeText(text)
+        else{
+          // Some Android WebViews expose copy only inside the tap gesture.
+          const field=document.createElement('textarea')
+          field.readOnly=true;field.value=text;field.tabIndex=-1
+          field.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;opacity:0'
+          button.after(field)
+          try{
+            field.focus({preventScroll:true});field.select()
+            if(!document.execCommand('copy'))throw Error('请长按正文复制')
+          }finally{field.remove()}
+        }
+        label.textContent='已复制'
+      }catch{
+        const range=document.createRange()
+        range.selectNodeContents(button.previousElementSibling)
+        const selection=getSelection()
+        selection.removeAllRanges();selection.addRange(range)
+        label.textContent='长按正文复制'
+      }
+      setTimeout(()=>{label.textContent=''},2000)
+    }
+  })
+  fit($('#sheet #agentDraft'))
+  if(window.maguaIPhone)log.scrollTop=log.scrollHeight
+  else follow(log,restore)
  }
  function stop(){working?.abort();working=null}
- function reset(){stop();book=thread=undefined;entry=next=warning=parent=query=sourcePage=''}
+ function reset(){release();stop();book=thread=undefined;entry=next=warning=parent=query=sourcePage=''}
  async function send(){
   const q=entry.trim()
   if(!q)throw Error('先输入一句话')
@@ -113,8 +209,6 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
       const out=$('#liveReply')
       if(!out||working!==controller)return
       buffer+=part;out.textContent=visibleAnswer(buffer,true)||'正在回复…'
-      const log=$('.talkLog')
-      if(log)log.scrollTop=log.scrollHeight
     },controller.signal)
     if(working!==controller)return
     const reply=visibleAnswer(answer).trim()
@@ -124,7 +218,11 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
   }catch(e){
     if(working===controller)warning='未完成，输入已保留。请检查网络、密钥和存储后重试。'
   }finally{
-    if(working===controller){working=null;show()}
+    if(working===controller){
+      const log=$('#sheet .talkLog')
+      const position=log&&log.scrollHeight-log.clientHeight-log.scrollTop>36?log.scrollTop:null
+      working=null;show(position)
+    }
   }
  }
  async function act(name,i){
@@ -152,7 +250,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
     return showTasks(name==='addTodo'?'':draft)
   }
   if(name==='tools'){
-    return sheet('常用操作',button('agent:phone',icon('phone')+'操作手机')+button('agent:todos',icon('pen')+'我的待办')+button('agent:history',icon('history')+'最近对话')+button('agent:config',icon('settings')+'模型与密钥')+button('phone:continue',icon('pen')+'回到上次写作'))
+    return sheet('常用操作','<div class="actionList">'+button('agent:phone',icon('phone')+'操作手机')+button('agent:todos',icon('pen')+'我的待办')+button('agent:history',icon('history')+'最近对话')+button('agent:config',icon('settings')+'模型与密钥')+button('phone:continue',icon('pen')+'回到上次写作')+'</div>')
   }
   if(name==='phone')return phone.tools(entry,'agentReturn')
   if(name==='config'){next='chat';return configure()}
@@ -163,7 +261,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
   return send()
  }
  return {
-  bar,act,stop,reset,show,busy:()=>!!working,
+  bar,fit,release,say,visibleAnswer,act,stop,reset,show,busy:()=>!!working,
   input:remember,
   back(){
     if(!parent)return false
@@ -172,7 +270,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
     return true
   },
   configured(){if(next==='chat'){next='';warning='密钥已就绪，确认文字后发送即可';show();return true}return false},
-  leaving(){next=parent=sourcePage='';stop();const el=$('#screen #homePrompt');if(el)el.value=journal.draft('home')},
+  leaving(){next=parent=sourcePage='';stop();const el=$('#screen #homePrompt');if(el){el.value=journal.draft('home');fit(el)}},
   enterFromHome(value){entry=value;thread=null;warning=sourcePage=parent=''}
  }
 }

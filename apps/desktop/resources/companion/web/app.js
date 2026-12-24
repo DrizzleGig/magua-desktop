@@ -59,7 +59,15 @@ async function start(){
      const stamp=version
      const result=await call('sync',{payload:db})
      if(closed||suspended)return
-     if(stamp!==version||ui.editing()){delay=900;return}
+     if(stamp!==version||ui.editing()){
+       // Remember the acknowledgement without touching newer local edits.
+       if(result&&!result.updated&&result.next.online.rev===(db.online?.rev||0)+1){
+         db.online=result.next.online
+         dirty++
+         await flush()
+       }
+       delay=900;return
+     }
      if(result){
        if(result.updated)ui.refresh(result.next.friends)
        db.online=result.next.online

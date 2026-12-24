@@ -38,7 +38,9 @@ aside{background:var(--pale);border-right:1px solid var(--line);display:flex;ali
 .pei{background-image:url(roleplay-scene.png);background-size:405%;background-position:95% 39%}
 .lan{background-image:url(launcher-atlas.png);background-size:355%;background-position:15% 92%}
 .shen{background-image:url(ferry.png);background-size:185%;background-position:44% 55%}
-.self{background:linear-gradient(147deg,#f4c78f,#b6737d 52%,#68425d)}.mm{background-image:url(magua.png);background-color:#fbecf3;background-size:94%}
+.self{background:linear-gradient(147deg,#f4c78f,#b6737d 52%,#68425d)}.mm{background-color:#fbecf3}
+.mm:empty:not([style*="background-image"])::before{content:"";position:absolute;inset:0;background:url(magua.png) center/94% no-repeat}
+:host(:not(.handsetChat)) .mm:empty::before,:host(.compactPhone) .mm:empty::before,.logo{transform:scaleX(-1)}
 button.avatar{padding:0;background:none}
 .group{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:#e3e0eb;padding:3px}
 .group .avatar{width:100%;height:100%;border-radius:5px;font-size:10px}
@@ -204,12 +206,14 @@ button:disabled{opacity:.6}
 :host(.handsetChat) #room .top{gap:3px;padding-inline:6px}
 :host(.handsetChat) #room .top [data-act=pace]{padding:4px 8px;font-size:12px;min-height:40px;white-space:nowrap}
 :host(.handsetChat) #room .composer{display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px auto;align-items:end;gap:4px;padding:9px 8px max(9px,env(safe-area-inset-bottom));background:var(--paper,#fff)}
+:host(.handsetChat:where(.compactPhone)) #room .composer{display:grid;grid-template-columns:44px minmax(0,1fr) 44px auto;align-items:end;gap:2px;padding:8px 7px max(9px,env(safe-area-inset-bottom));background:var(--paper,#fff)}
 :host(.handsetChat) .composer .row{display:contents}
 :host(.handsetChat) .composer .row .fill{display:none}
 :host(.handsetChat) #room .composer textarea{grid-column:2;grid-row:1;padding:9px 11px;min-height:44px;height:44px;max-height:112px;min-width:0}
 :host(.handsetChat) #room .composer button{grid-row:1;min-width:40px;min-height:44px;padding:0}
 :host(.handsetChat) #room .composer [data-act=stickers]{grid-column:1}
 :host(.handsetChat) #room .composer [data-act=send]{grid-column:5;padding:0 12px}
+:host(.handsetChat:where(.compactPhone)) #room .composer [data-act=send]{grid-column:4;padding:0 13px;border-radius:14px}
 :host(.handsetChat) #overlay .vaultToggle{display:flex;align-items:center;gap:9px;min-height:42px;font-size:14px}
 :host(.handsetChat) #overlay .vaultToggle input{width:20px;height:20px;min-height:20px;flex:none;accent-color:var(--rose)}
 
@@ -283,11 +287,13 @@ button:disabled{opacity:.6}
 /* AOSP's landscape keyboard can leave only 134 CSS px for the entire room. */
 @media(max-height:210px) and (min-width:480px){
  :host(.handsetChat) #room .composer.quoting{grid-template-columns:44px minmax(98px,.72fr) minmax(110px,1fr) 44px 44px auto}
+ :host(.handsetChat:where(.compactPhone)) #room .composer.quoting{grid-template-columns:44px minmax(98px,.72fr) minmax(110px,1fr) 44px auto}
  :host(.handsetChat) #room .composer.quoting .draftQuote{grid-column:2;grid-row:1}
  :host(.handsetChat) #room .composer.quoting textarea{grid-column:3;grid-row:1}
  :host(.handsetChat) #room .composer.quoting .row button{grid-row:1}
  :host(.handsetChat) #room .composer.quoting .expandDraft{grid-column:4}
  :host(.handsetChat) #room .composer.quoting [data-act=send]{grid-column:6}
+ :host(.handsetChat:where(.compactPhone)) #room .composer.quoting [data-act=send]{grid-column:5}
  :host(.handsetChat) #room .composer.quoting .clip{padding:0 5px}
  :host(.handsetChat) #room .mine .quotedLine{display:flex;align-items:flex-end;flex-direction:row-reverse;gap:6px}
  :host(.handsetChat) #room .quotedLine .bubble{min-width:0}
@@ -309,3 +315,56 @@ button:disabled{opacity:.6}
  :host(.handsetChat) #app.read .top{display:none}
 }
 :host(.handsetChat) .composer textarea::placeholder{color:var(--sub);opacity:1}
+/* Keep memory / members on the contact. The writing line has one flexible text area. */
+:host(.handsetChat:where(.compactPhone)) #room .top .contactTitle{flex:1;display:flex;align-items:center;justify-content:flex-start;min-height:44px;min-width:0;gap:6px;padding:0 1px}
+:host(.handsetChat:where(.compactPhone)) .contactTitle>span{min-width:0;display:block;overflow:hidden}
+:host(.handsetChat:where(.compactPhone)) .contactTitle svg{width:16px;height:16px;flex:none;color:var(--rose)}
+:host(.handsetChat:where(.compactPhone)) #room .top [data-act=pace]{background:transparent;color:var(--rose);font-weight:500}
+:host(.handsetChat:where(.compactPhone)) #room .top .contactTitle h2{display:flex;align-items:center;gap:5px;line-height:1.4;font-weight:600}
+:host(.handsetChat:where(.compactPhone)) .contactTitle h2 span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:host(.handsetChat:where(.compactPhone)) #room .top .contactTitle small{line-height:1.4}
+:host(.handsetChat:where(.compactPhone)) #room .composer textarea{border-radius:16px}
+:host(.handsetChat:where(.compactPhone)) #room .composer textarea:focus{border-color:transparent;box-shadow:inset 0 0 0 1px var(--rose)}
+:host(.handsetChat:where(.compactPhone)) #room .bubble{border:0;padding:10px 13px;border-radius:5px 16px 16px;line-height:1.5}
+:host(.handsetChat:where(.compactPhone)) #room .mine .bubble{border-radius:16px 5px 16px 16px}
+:host(.handsetChat:where(.compactPhone)) .paceNote{background:var(--pink);border-radius:16px;padding:14px}
+:host(.handsetChat:where(.compactPhone)) .paceNote p{margin:6px 0;line-height:1.6}
+:host(.handsetChat:where(.compactPhone)) #messages{scroll-padding:12px}
+@media(prefers-color-scheme:light){
+ :host(.handsetChat:where(.compactPhone)) #room .thread.mist{background:linear-gradient(#f4f5fbf2,#f5f5faec),url(ferry.png) center 43%/cover}
+ :host(.handsetChat:where(.compactPhone)) .chatrow.sel{background:#f6f6fa}
+ :host(.handsetChat:where(.compactPhone)) #room .mine .bubble{background:#e5dfff}
+ :host(.handsetChat:where(.compactPhone)) #room .composer textarea{background:#f4f4f7;border-color:transparent}
+}
+@media(max-height:210px){
+ :host(.handsetChat:where(.compactPhone)) #room .bubble{padding:5px 10px;min-height:39px}
+}
+
+/* Leave room for one more phrase. Long and quoted drafts keep their expand button. */
+:host(.handsetChat:where(.compactPhone)) #room .composer:not(.quoting):not(.longLine){grid-template-columns:44px minmax(0,1fr) 0 auto}
+:host(.handsetChat:where(.compactPhone)) #room .composer:not(.quoting):not(.longLine) .expandDraft{display:none}
+:host(.handsetChat:where(.compactPhone)) #room .composer{background:var(--paper);align-items:end;gap:3px;border-top:1px solid var(--line)}
+:host(.handsetChat:where(.compactPhone)) #room .composer textarea{border-radius:17px;padding:10px 13px;line-height:22px;resize:none;overflow-y:auto;overscroll-behavior:contain}
+:host(.handsetChat:where(.compactPhone)) #room .composer textarea:focus{box-shadow:none;outline:none}
+:host(.handsetChat:where(.compactPhone)) #room .composer [data-act=send]{min-width:52px;height:44px;padding:0 10px;font-size:15px;border-radius:16px;font-weight:600}
+:host(.handsetChat:where(.compactPhone)) #room .composer:has(#draft:placeholder-shown) [data-act=send]{background:transparent;color:var(--sub);box-shadow:none}
+:host(.handsetChat:where(.compactPhone)) #room .composer [data-act=stickers] svg{width:23px;height:23px}
+:host(.handsetChat:where(.compactPhone)) #room .thread{overflow-anchor:none}
+:host(.handsetChat:where(.compactPhone)) #room{position:relative}
+:host(.handsetChat:where(.compactPhone)) #room #latestLine{position:absolute;z-index:2;right:12px;min-height:42px;background:var(--paper);box-shadow:0 2px 12px #21213d24;color:var(--rose);padding:0 16px;border-radius:22px;font-size:14px}
+:host(.handsetChat:where(.compactPhone)) #room #latestLine[hidden]{display:none}
+:host(.handsetChat:where(.compactPhone)) .factEntry{margin:0;padding:13px 0 10px;border-bottom:1px solid var(--line)}
+:host(.handsetChat:where(.compactPhone)) .factEntry p{margin:6px 0;font-size:16px;line-height:1.6}
+:host(.handsetChat:where(.compactPhone)) .factEntry .row{justify-content:flex-end;gap:3px}
+:host(.handsetChat:where(.compactPhone)) .factEntry .row button{min-height:42px;font-size:14px;padding:6px 10px}
+
+:host(.handsetChat:where(.compactPhone)) #overlay [data-act=enableNatural]{position:static;box-shadow:none}
+:host(.handsetChat:where(.compactPhone)) #overlay .stack:has(#sessionKey){gap:12px}
+:host(.handsetChat:where(.compactPhone)) #overlay .paceIntro{display:flex;flex-direction:column;gap:4px;background:var(--muted);padding:12px 14px;border-radius:16px}
+:host(.handsetChat:where(.compactPhone)) #overlay .paceIntro small{line-height:1.55}
+:host(.handsetChat:where(.compactPhone)) #overlay .paceOptions{gap:12px}
+:host(.handsetChat:where(.compactPhone)) #overlay:has(#sessionKey) .vaultToggle+small{margin-top:-8px}
+
+:host(.handsetChat) #overlay #quietRow[hidden],:host(.handsetChat) #overlay #helloNote[hidden]{display:none}
+:host(.handsetChat) #overlay #factResults .factEntry:first-child{padding-top:0}
+:host(.handsetChat) #overlay #factCount{font-size:13px}

@@ -1,3 +1,4 @@
+import {recoverFriends} from '../friends/recovery.mjs'
 import {advance,empty} from '../friends/library.mjs'
 import {backup,openBackup} from '../friends/backup.mjs'
 
@@ -23,7 +24,7 @@ export function project(db){
  if(db.mode!=='roleplay')throw Error('该空间不参与同步')
  return {mode:'roleplay',...JSON.parse(backup(db.friends||empty()))}
 }
-export function restore(db,value,makeId){
+export function restore(db,value,makeId,repair=true){
  if(value.mode!==db.mode||!['roleplay','novel'].includes(value.mode))throw Error('资料空间不符')
  if(db.mode==='novel'){
    const ids=new Set()
@@ -51,7 +52,7 @@ export function restore(db,value,makeId){
    if(old.rooms[id])r.evidence=old.rooms[id].evidence||{}
    if(old.people[id]&&state.people[id])state.people[id].art=old.people[id].art
  }
- return {...db,friends:state}
+ return {...db,friends:repair?recoverFriends(state).state:state}
 }
 const profileFields=['name','avatar']
 const roomFields=['bg','memo','pins','remark','photo','media','learning','forgotten','card']

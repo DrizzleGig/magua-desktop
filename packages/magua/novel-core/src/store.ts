@@ -2131,6 +2131,11 @@ export class NovelLibrary {
       const order = chapters.length === 0 ? 1 : Math.max(...chapters.map(chapter => chapter.order)) + 1
       const id = randomUUID()
       const at = nextTimestamp(book.updatedAt)
+      const receipt = input.syncReceipt
+      if (receipt !== undefined && (typeof receipt !== 'string'
+        || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(receipt))) {
+        throw new NovelError('INVALID_INPUT', '章节接收标记无效。')
+      }
       const content = backup?.content ?? ''
       const history = backup?.revisions ?? []
       const head = history.reduce<BackupRevision | undefined>((last, row) =>
@@ -2144,6 +2149,7 @@ export class NovelLibrary {
         bookId,
         title: requireTitle(input.title, 'title'),
         order,
+        ...(receipt === undefined ? {} : { syncReceipt: receipt }),
         revision: head?.revision ?? (content === '' ? 1 : 2),
         wordCount: countWords(content),
         content,

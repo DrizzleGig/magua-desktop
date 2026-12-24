@@ -1,3 +1,4 @@
+import {recoverFriends} from '../friends/recovery.mjs'
 import {localTicket} from './ticket.mjs'
 import {bytes,encode,digest,fingerprints,project,restore,merge} from './projection.mjs'
 export {project,restore,merge} from './projection.mjs'
@@ -41,7 +42,8 @@ export async function login(url,name,password,register=false,{offline=false,reme
    return encode(iv)+encode(new Uint8Array(cipher))
  }
  async function unseal(mode,rev,value){
-   const data=Uint8Array.from(atob(value),x=>x.charCodeAt(0))
+   // Preserve atob validation without building an array of one-character strings for a whole library.
+   const data=Buffer.from(atob(value),'latin1')
    const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:data.slice(0,12),additionalData:pack(mode,rev,uid)},key,data.slice(12))
    return JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(raw))
  }
@@ -73,7 +75,12 @@ export async function login(url,name,password,register=false,{offline=false,reme
    return revoked
  },async sync(db,makeId){
    const mode=db.mode
-   const local=project(db),base=db.online||{rev:0,hashes:{}}
+   // A previous client may have uploaded two separate ids. Repair even when
+   // this device already has the server's revision, without mutating its input.
+   const friends=mode==='roleplay'?recoverFriends(db.friends).state:db.friends
+   const repaired=friends!==db.friends
+   const source=repaired?{...db,friends}:db
+   const local=project(source),base=db.online||{rev:0,hashes:{}}
      const hashes=await fingerprints(local)
      const dirty=JSON.stringify(hashes)!==JSON.stringify(base.hashes)
      const body={action:'sync',token,mode,base:base.rev}
@@ -81,14 +88,16 @@ export async function login(url,name,password,register=false,{offline=false,reme
      const reply=await post(body)
      if(!reply.data){
        if(reply.rev!==base.rev+(dirty?1:0))throw Error('服务返回版本错误')
-       if(!dirty)return null
+       if(!dirty)return repaired?{next:source,conflict:false,updated:true}:null
        const next=restore(db,local,makeId)
        next.online={rev:reply.rev,hashes}
-       return {next,conflict:false,updated:false}
+       return {next,conflict:false,updated:repaired}
      }
      if(!Number.isSafeInteger(reply.rev)||reply.rev<=base.rev)throw Error('版本异常，原稿已保留')
      const cloud=await unseal(mode,reply.rev,reply.data)
-     const remote=project(restore(db,cloud,makeId))
+     // Compare against the raw validated revision. Hashing its repaired
+     // form here would suppress the retry that protects other devices.
+     const remote=project(restore(db,cloud,makeId,false))
      const other=await fingerprints(remote)
      const merged=merge(local,remote,base.hashes,hashes,other,makeId)
      // Persist merged data before attempting any network write. A stale UI cannot publish a fork.

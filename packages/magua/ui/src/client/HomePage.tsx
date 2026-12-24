@@ -211,8 +211,8 @@ export interface HomeFace extends ChapterSessionServices {
   searchBook(bookId: string, query: string, limit: number, offset: number): Promise<BookSearchResult>
   /** @param bookId - book id. @param query - literal text. @returns all matches up to the cap. */
   searchBookAll(bookId: string, query: string): Promise<BookSearchResult>
-  /** @param bookId - book id. @param title - chapter title. */
-  createChapter(bookId: string, title: string): Promise<Chapter>
+  /** @param bookId - book id. @param title - chapter title. @param syncReceipt - optional local download receipt. */
+  createChapter(bookId: string, title: string, syncReceipt?: string): Promise<Chapter>
   /** @param bookId - book id. @param chapterId - chapter id. @param title - new title. */
   renameChapter(bookId: string, chapterId: string, title: string): Promise<Chapter>
   /** @param bookId - book id. @param chapterId - chapter id. @param offset - -1 up, 1 down. */

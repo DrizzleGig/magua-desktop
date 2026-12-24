@@ -66,6 +66,8 @@ export interface ChapterMeta {
 /** One chapter with prose. */
 export interface Chapter extends ChapterMeta {
   content: string
+  /** Local receipt for an interrupted account download. Never sent to the sync server. */
+  syncReceipt?: string
 }
 
 /** One deleted chapter kept in a book's trash; restoring returns it with its records. */
@@ -612,6 +614,8 @@ export interface CreateBookInput {
 /** Input for creating a chapter. */
 export interface CreateChapterInput {
   title: string
+  /** Optional random receipt for this creation. The library still allocates the chapter id. */
+  syncReceipt?: string
 }
 
 /** Input for a direct chapter write. */

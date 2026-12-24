@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -87,12 +88,22 @@ it('rejects a proposal made after chapter creation but before the local revision
   await expectReadOnly(library, book, chapter)
 })
 
-it('keeps genuine old author revisions usable without generation evidence and allows stale discard', async () => {
+it.each([true, false])('checks the old file digest before remapping or discarding a proposal (digest %s)', async verified => {
   const { library, book, chapter, writeLegacy } = await setup()
   const saved = await library.writeChapter(book, chapter, { content: '甲', source: 'author', baseRevision: 1 })
-  const { draft } = await writeLegacy(new Date(Date.parse(saved.updatedAt) + 1).toISOString(), 2)
+  const { draft, file } = await writeLegacy(new Date(Date.parse(saved.updatedAt) + 1).toISOString(), 2)
+  if (verified) {
+    const baseContentHash = createHash('sha256').update(saved.content).digest('hex')
+    await writeFile(file, JSON.stringify({ ...draft, baseContentHash }))
+  }
   const { name } = await library.createBackup({ includeDrafts: true })
   const { chapter: other } = await library.restoreBackupChapter(name, { bookId: book, bookIndex: 1, chapterIndex: 1 })
+  if (!verified) {
+    await expectReadOnly(library, book, other.id)
+    await library.writeChapter(book, chapter, { content: '乙', source: 'author', baseRevision: 2 })
+    await expectReadOnly(library, book, chapter)
+    return
+  }
   const [fresh] = (await library.readDraftReviews(book, other.id)).drafts
   await library.applyDraft(book, fresh!.id, other.id, 2, draft.content)
   await library.writeChapter(book, chapter, { content: '乙', source: 'author', baseRevision: 2 })

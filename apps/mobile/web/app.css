@@ -23,7 +23,7 @@ h2{font-size:21px}
 small,.muted,summary,label{color:var(--sub);font-size:14px}
 small{display:block}
 .brand{display:flex;align-items:center;gap:8px;padding:24px 0 7vh;letter-spacing:.04em;font-size:20px}
-.brand img{width:42px;height:42px;object-fit:contain;transform:scaleX(-1)}
+.brand img{width:42px;height:42px;object-fit:contain}
 .brand small{margin-left:auto;font-size:12px}
 .home{text-align:center}
 .tiles{margin:30px auto 24px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;text-align:left}
@@ -107,9 +107,20 @@ summary{cursor:pointer}
 .handset .shelf>.muted{margin:14px 0}
 .handset .shelf>.row{margin:16px 0 6px;justify-content:space-between}
 .handset .shelf .empty{display:flex;flex-direction:column;justify-content:center;margin:0;min-height:62dvh;align-items:center}
+.handset:where(.compactPhone) .shelf .empty{display:flex;flex-direction:column;justify-content:center;margin:0 auto;min-height:calc(85dvh - 54px);width:100%;max-width:360px;padding:24px 0;align-items:center}
 .handset .shelf .empty h2{order:-1;font-weight:600;margin-bottom:10px}
 .handset .shelf .empty p{margin:0 0 4px}
 .handset .shelf .empty .row{display:grid;gap:6px;width:100%;max-width:225px;margin-top:22px}
+.handset:where(.compactPhone) .shelf .empty .row{display:grid;gap:6px;width:100%;max-width:260px;margin-top:22px;grid-template-columns:1fr 1fr}
+.handset:where(.compactPhone) .shelf .empty .row [data-do="new"],.handset:where(.compactPhone) .shelf .empty .row [data-do^="cloud:"]{grid-column:1/-1}
+.handset:where(.compactPhone) .shelf .empty .row .flat{padding-inline:5px}
+.handset:where(.compactPhone) .shelf .empty p{font-size:14px;line-height:1.6;text-wrap:balance}
+.handset:where(.compactPhone) .shelf .shelfMark{order:-2;display:grid;place-items:center;width:68px;height:68px;border-radius:23px;color:var(--accent);background:var(--pale);margin-bottom:14px}
+.handset:where(.compactPhone) .shelf .shelfMark svg{width:34px;height:34px;stroke-width:1.55}
+.handset:where(.compactPhone) .shelf .shelfMark.creative{background:#fff1de;color:#9f5e1f}
+.handset:where(.compactPhone) .shelf .shelfMark.fanfic{background:#e7f6f0;color:#237761}
+@media(max-height:425px){.handset:where(.compactPhone) .shelf .shelfMark{display:none}.handset:where(.compactPhone) .shelf .empty{padding:10px 0}}
+
 .handset .shelf .listing{padding:16px}
 .handset #screen.writing{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:6px}
 .handset .writing .stack{display:flex;flex-direction:column;gap:4px;flex:1;min-height:0}
@@ -315,3 +326,170 @@ summary{cursor:pointer}
  .handset #sheet.talkPage .stack{gap:0;margin-top:0}
  .handset .landing header{min-height:42px}
 }
+/* Shared phone surfaces. Keep navigation fixed and scroll only the content between it and the composer. */
+.handset:where(.compactPhone){--accent:#5948ba;--ink:#20212b;--sub:#6c6e7c;--line:#e9e9ef;--pale:#f0edff;--surface:#f6f6f9;--solid:#292833;--onSolid:#fff;--gutter:clamp(14px,4.5vw,22px)}
+.handset:where(.compactPhone) [hidden]{display:none!important}
+.handset:where(.compactPhone) body{letter-spacing:0}
+.handset:where(.compactPhone) button{min-height:46px;font-weight:500;-webkit-tap-highlight-color:transparent}
+.handset:where(.compactPhone) button:active{background-color:var(--pale);filter:brightness(.94)}
+.handset:where(.compactPhone) .primary{background:var(--solid);color:var(--onSolid)}
+.handset:where(.compactPhone) .primary:active{background:var(--accent);color:var(--paper)}
+.handset:where(.compactPhone) #screen.landing{padding:0 var(--gutter);background:var(--paper)}
+.handset:where(.compactPhone) .chatHead{display:flex;align-items:center;gap:2px;min-height:54px;margin:0 -8px}
+.handset:where(.compactPhone) .chatHead strong{font-size:18px;letter-spacing:.02em;margin:0 auto 0 1px;font-weight:610}
+.handset:where(.compactPhone) .chatHead button,.handset:where(.compactPhone) #sheet .chatOptions button,.handset:where(.compactPhone) #sheet button.goBack{flex:none;width:44px;height:46px;padding:0;background:transparent;border:0;color:var(--ink);border-radius:50%}
+.handset:where(.compactPhone) .chatHead svg,.handset:where(.compactPhone) .chatOptions svg,.handset:where(.compactPhone) .goBack svg{width:22px;height:22px}
+.handset:where(.compactPhone) .chatHead [data-do="cloud:devices"]{background:var(--surface);box-shadow:inset 0 0 0 1px var(--line);width:36px;height:36px;min-height:36px;margin:0 7px 0 4px;position:relative}
+.handset:where(.compactPhone) .chatHead [data-do="cloud:devices"]::after{content:"";position:absolute;inset:-5px}
+.handset:where(.compactPhone) .chatHead [data-do="cloud:devices"] svg{width:18px;height:18px}
+.handset:where(.compactPhone) .landing section.startSpace{display:flex;flex-flow:column nowrap;text-align:center;padding:0 0 2px}
+.handset:where(.compactPhone) .greeting{margin:auto 0;display:flex;flex-direction:column;align-items:center;padding:15px 0 32px}
+.handset:where(.compactPhone) .greeting img{width:clamp(58px,11dvh,90px);height:auto;aspect-ratio:1;object-fit:contain}
+.handset:where(.compactPhone) .landing .greeting h1{font:600 clamp(22px,6.1vw,29px)/1.5 system-ui,sans-serif;letter-spacing:.01em;margin:12px auto 19px;color:var(--ink)}
+.handset:where(.compactPhone) .resumeRow{display:flex;gap:11px}
+.handset:where(.compactPhone) .resumeRow button{min-height:44px;border-radius:24px;background:var(--surface);padding:9px 18px;gap:8px;color:var(--ink);font-size:15px}
+.handset:where(.compactPhone) .resumeRow svg{width:18px;height:18px;color:var(--accent)}
+.handset:where(.compactPhone) .portalRow{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;margin:0 -2px 10px}
+.handset:where(.compactPhone) .portal{display:flex;flex-direction:column;gap:7px;padding:6px 0;background:transparent;color:var(--ink);font-size:clamp(13px,3.5vw,15px);white-space:nowrap}
+.handset:where(.compactPhone) .portal i,.handset:where(.compactPhone) .settingIcon{display:grid;place-items:center;width:44px;height:44px;border-radius:15px;background:var(--pale);color:var(--accent)}
+.handset:where(.compactPhone) .portal svg{width:23px;height:23px;stroke-width:1.65}
+.handset:where(.compactPhone) .portal:nth-child(2) i{background:#e7f6f0;color:#237761}
+.handset:where(.compactPhone) .portal:nth-child(3) i{background:#e9f2ff;color:#306ab7}
+.handset:where(.compactPhone) .portal:nth-child(4) i{background:#fff1de;color:#9f5e1f}
+.handset:where(.compactPhone) .quickTools{display:flex;justify-content:center;gap:6px;padding:0;border-top:1px solid var(--line)}
+.handset:where(.compactPhone) .quickTools button{background:transparent;color:var(--sub);font-size:14px;padding:6px 10px}
+.handset:where(.compactPhone) .quickTools svg{width:17px;height:17px}
+.handset:where(.compactPhone) .quickTools small{font-size:12px;color:var(--accent)}
+.handset:where(.compactPhone) .landing #accountStatus{font-size:12px;text-align:center;padding-bottom:4px}
+.handset:where(.compactPhone) .landing .homeTalk{padding:3px 0 max(12px,env(safe-area-inset-bottom));border:0}
+.handset:where(.compactPhone) .agentBar{padding:5px;gap:0;background:var(--paper);border:1px solid var(--line);border-radius:28px;box-shadow:0 2px 12px #24244110,0 1px 3px #2124410b}
+.handset:where(.compactPhone) .agentBar:focus-within{border-color:var(--accent);box-shadow:0 2px 9px #53429810}
+.handset:where(.compactPhone) .agentBar .talkIcon{color:var(--ink);background:var(--surface)}
+.handset:where(.compactPhone) .agentBar textarea::placeholder{color:var(--sub);opacity:1}
+.handset:where(.compactPhone) #screen .agentBar textarea,.handset:where(.compactPhone) #sheet .agentBar textarea{padding-inline:11px 6px}
+.handset:where(.compactPhone) #screen .agentBar .talkSend,.handset:where(.compactPhone) #sheet .agentBar .talkSend{background:var(--solid);color:var(--onSolid)}
+.handset:where(.compactPhone) .talkSend svg{stroke-width:2}
+.handset:where(.compactPhone) #sheet .chatOptions{display:flex;align-items:center}
+.handset:where(.compactPhone) #sheet.talkPage>.row{border:0;gap:3px;padding-block:3px}
+.handset:where(.compactPhone) #sheet.talkPage>.row h2{font-size:17px;text-align:left;padding:0}
+.handset:where(.compactPhone) #sheet.talkPage>.row h2 small{font-size:11px;color:var(--sub);letter-spacing:0;font-weight:400;margin:0;line-height:1.35}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine{margin:18px 0 25px;font-size:16px;line-height:1.72}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine.sent div{padding:10px 15px;border-radius:20px 20px 5px 20px;background:var(--surface);font-weight:400;line-height:1.55}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine:not(.sent){grid-template-columns:30px minmax(0,1fr);gap:10px}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine:not(.sent)>div{padding:1px 2px 0 0;min-width:0;user-select:text;line-height:1.75}
+.handset:where(.compactPhone) .talkLine .lead{font-size:17px}
+.handset:where(.compactPhone) .talkLine pre{white-space:pre-wrap;padding:10px 12px;background:var(--surface);border-radius:12px;max-width:100%;margin:0;font-size:14px}
+.handset:where(.compactPhone) .talkBlank{margin:16dvh auto 0;display:grid;justify-items:center;gap:8px}
+.handset:where(.compactPhone) .talkBlank img{width:58px}
+.handset:where(.compactPhone) .stopSquare{background:currentColor;width:14px;height:14px;border-radius:3px}
+.handset:where(.compactPhone) .talkLog{padding:0 1px}
+.handset:where(.compactPhone) #sheet>.row{margin:0 -6px;gap:0;padding-inline:0}
+.handset:where(.compactPhone) #sheet>.row>h2{font-size:18px;padding-right:44px}
+.handset:where(.compactPhone) #sheet .stack{gap:12px}
+.handset:where(.compactPhone) #sheet .listing,.handset:where(.compactPhone) #sheet.phonePage .listing,.handset:where(.compactPhone) #screen.shelf .listing{border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:12px 3px;min-height:54px;gap:12px;box-shadow:none}
+.handset:where(.compactPhone) #sheet .listing>svg{color:var(--sub);width:16px}
+.handset:where(.compactPhone) #sheet .listing small{font-size:13px;line-height:1.5;margin-top:3px}
+.handset:where(.compactPhone) #sheet .settingIcon{width:36px;height:36px;border-radius:12px;flex:none}
+.handset:where(.compactPhone) #sheet .settingIcon svg{width:19px;height:19px}
+.handset:where(.compactPhone) #sheet.phonePage .stack{gap:4px}
+.handset:where(.compactPhone) #sheet .sectionLabel,.handset:where(.compactPhone) #sheet.phonePage .sectionLabel{margin:15px 0 0;font-size:13px;color:var(--sub);letter-spacing:.03em;font-weight:500}
+.handset:where(.compactPhone) #sheet.phonePage .sectionLabel:first-child{margin-top:2px}
+.handset:where(.compactPhone) #sheet.phonePage .primary{margin:8px 0}
+.handset:where(.compactPhone) #sheet.phonePage label{margin:5px 0}
+.handset:where(.compactPhone) #sheet :is(input:not([type=radio],[type=checkbox]),textarea:not(#agentDraft),select){background:var(--surface);border:1px solid transparent;padding:12px 14px;border-radius:14px}
+.handset:where(.compactPhone) input::placeholder,.handset:where(.compactPhone) textarea::placeholder{color:var(--sub)}
+.handset:where(.compactPhone) #sheet .bad{padding:5px 0}
+.handset:where(.compactPhone) .writing nav span{font-weight:600}
+.handset:where(.compactPhone) .writing nav button,.handset:where(.compactPhone) .writing .foot .flat,.handset:where(.compactPhone) .metrics button,.handset:where(.compactPhone) nav .flat{color:var(--ink)}
+.handset:where(.compactPhone) .writing .stack>.row:first-child{background:transparent;border-radius:0;border-bottom:1px solid var(--line)}
+.handset:where(.compactPhone) .writing .stack>.row:first-child button{padding:8px 2px;font-size:15px}
+.handset:where(.compactPhone) .writing textarea.page{padding:13px 1px}
+.handset:where(.compactPhone) .writing .metrics,.handset:where(.compactPhone) .writing .foot{gap:4px}
+.handset:where(.compactPhone) .writing .metrics small{font-size:12px}
+.handset:where(.compactPhone) .writing .foot button{border-radius:10px}
+.handset:where(.compactPhone) #screen.writing .agentBar{background:var(--surface);box-shadow:none}
+@media(prefers-color-scheme:dark){
+ .handset:where(.compactPhone){--accent:#c2b6ff;--ink:#f1f0f5;--sub:#aeafbd;--line:#34353f;--pale:#38334f;--surface:#272831;--solid:#e9e4ff;--onSolid:#22202e}
+ .handset:where(.compactPhone) .portal:nth-child(2) i{background:#193e39;color:#92ddc9}
+ .handset:where(.compactPhone) .portal:nth-child(3) i{background:#23354c;color:#aecdf3}
+ .handset:where(.compactPhone) .portal:nth-child(4) i{background:#473523;color:#f4c589}
+}
+@media(max-height:520px){
+ .handset:where(.compactPhone) .greeting{padding:6px 0 14px}
+ .handset:where(.compactPhone) .greeting img,.handset:where(.compactPhone) .landing .greeting h1{display:none}
+ .handset:where(.compactPhone) .portalRow{margin-bottom:4px}
+ .handset:where(.compactPhone) .landing .homeTalk{padding-bottom:6px}
+ .handset:where(.compactPhone) #sheet.talkPage>.row h2 small{display:none}
+}
+@media(max-height:350px) and (min-width:540px){
+ .handset:where(.compactPhone) .landing section.startSpace{display:grid;grid-template-columns:1fr 1.1fr;align-items:center;align-content:center;column-gap:18px}
+ .handset:where(.compactPhone) .portalRow{grid-column:2;grid-row:1/3}
+ .handset:where(.compactPhone) .resumeRow{gap:5px}
+ .handset:where(.compactPhone) .resumeRow button{padding-inline:9px}
+ .handset:where(.compactPhone) .quickTools button{font-size:13px;padding:5px}
+}
+@media(max-height:225px){
+ .handset:where(.compactPhone) .landing section.startSpace{display:block;text-align:center}
+ .handset:where(.compactPhone) .chatHead{min-height:42px}
+ .handset:where(.compactPhone) .landing .homeTalk{padding-block:1px}
+ .handset:where(.compactPhone) .agentBar{padding:1px}
+ .handset:where(.compactPhone) #sheet.talkPage>.row{padding:0}
+ .handset:where(.compactPhone) #sheet.talkPage .talkHint:not(.talkWarning){display:none}
+}
+.handset:where(.compactPhone) #sheet .steps.guideList li{padding:6px;font-size:15px}
+.handset:where(.compactPhone) #sheet .guideNotice,.handset:where(.compactPhone) #sheet .sourceHint{border-radius:14px;background:var(--pale);color:var(--ink);padding:13px 14px;line-height:1.6;font-size:14px}
+.handset:where(.compactPhone) #sheet #guideStatus{margin:5px 0;font-size:14px;color:var(--accent);line-height:1.5}
+.handset:where(.compactPhone) #sheet #instruction{height:auto;min-height:78px;max-height:140px;resize:none;line-height:1.5}
+.handset:where(.compactPhone) #screen.writing .metrics{gap:0;flex-wrap:nowrap;align-items:center}
+.handset:where(.compactPhone) #screen.writing .metrics button{font-size:14px;color:var(--sub);min-width:42px;min-height:44px;padding:4px 6px;justify-content:center;flex:none}
+.handset:where(.compactPhone) #screen.writing .metrics .reviewDraft{color:var(--accent);padding:3px}
+.handset:where(.compactPhone) #screen.writing .metrics .writeTool svg{width:19px;height:19px}
+.handset:where(.compactPhone) #screen.writing .metrics button[data-do="phone:more"] svg{width:22px;height:22px;stroke-width:3.7}
+.handset:where(.compactPhone) #screen.writing .metrics #count{white-space:nowrap}
+.handset:where(.compactPhone) .writing .metrics #status:empty{padding:0}
+.handset:where(.compactPhone) #sheet .bookTools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 7px;padding-block:6px}
+.handset:where(.compactPhone) #sheet .bookTools button{min-height:78px;border-radius:17px;color:var(--ink);font-size:14px;line-height:1.4;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:8px 0;gap:8px;background:var(--surface)}
+.handset:where(.compactPhone) #sheet .bookTools svg{width:21px;height:21px;color:var(--accent)}
+@media(min-width:540px){.handset:where(.compactPhone) #sheet .bookTools{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:345px){.handset:where(.compactPhone) #screen.writing .metrics button{font-size:13px;min-width:38px;padding-inline:3px}}
+
+/* The transparent mascot faces left in the shared artwork. Android's launcher has its own right-facing art. */
+.handset:where(.compactPhone) img[src="magua.png"]{transform:scaleX(-1)}
+.handset:where(.compactPhone) #screen .agentBar,.handset:where(.compactPhone) #sheet .agentBar{gap:2px;padding:5px;border-color:var(--line);border-radius:27px;background:var(--paper);box-shadow:0 2px 12px #2424410d}
+.handset:where(.compactPhone) #screen .agentBar:focus-within,.handset:where(.compactPhone) #sheet .agentBar:focus-within{border-color:color-mix(in srgb,var(--accent) 38%,var(--line))}
+.handset:where(.compactPhone) #screen .agentBar .talkIcon,.handset:where(.compactPhone) #sheet .agentBar .talkIcon{background:none}
+.handset:where(.compactPhone) #screen .agentBar textarea,.handset:where(.compactPhone) #sheet .agentBar textarea{padding:10px 4px;max-height:max(44px,min(152px,28dvh));overflow-y:auto;overscroll-behavior:contain}
+.handset:where(.compactPhone) #screen .agentBar:has(textarea:placeholder-shown) .talkSend:not([data-do="agent:ask"]),.handset:where(.compactPhone) #sheet .agentBar:has(textarea:placeholder-shown) .talkSend:not([data-do="agent:stop"]){background:var(--surface);color:var(--sub)}
+.handset:where(.compactPhone) #sheet.talkPage .talkLog{position:relative;overflow-anchor:none;padding:0 2px}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine:not(.sent){grid-template-columns:28px minmax(0,1fr);column-gap:9px;row-gap:2px;margin:16px 0 24px}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine:not(.sent)>img{width:28px;height:28px;object-fit:contain}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine.sent{margin:18px 0 14px}
+.handset:where(.compactPhone) #sheet.talkPage .talkLine.sent>div{max-width:88%;border-radius:20px;padding:11px 16px;overflow-wrap:anywhere;user-select:text}
+.handset:where(.compactPhone) #sheet .talkLine .replyCopy{grid-column:2;justify-self:start;padding:0 10px;min-width:44px;min-height:40px;margin-left:-10px;display:inline-flex;gap:6px;align-items:center;justify-content:start;background:none;border:none;color:var(--sub);font-size:13px;box-shadow:none}
+.handset:where(.compactPhone) #sheet .replyCopy svg{width:17px;height:17px}
+.handset:where(.compactPhone) #sheet.talkPage .stack{position:relative}
+.handset:where(.compactPhone) #sheet .jumpLatest{position:absolute;z-index:1;left:50%;transform:translateX(-50%);width:44px;min-height:44px;border-radius:50%;background:var(--paper);box-shadow:0 1px 12px #24244124;border:1px solid var(--line);padding:10px;color:var(--ink)}
+.handset:where(.compactPhone) #sheet .jumpLatest svg{transform:rotate(180deg);width:21px;height:21px}
+.handset:where(.compactPhone) #sheet .jumpLatest[hidden]{display:none}
+.handset:where(.compactPhone) #sheet .actionList{display:grid;gap:0}
+.handset:where(.compactPhone) #sheet .actionList button{color:var(--ink);font-weight:500;font-size:16px;justify-content:flex-start;display:flex;align-items:center;gap:16px;min-height:60px;padding:8px 12px;background:transparent;border:0;border-radius:0;border-bottom:1px solid var(--line);box-shadow:none;text-align:left}
+.handset:where(.compactPhone) #sheet .actionList button svg{width:22px;height:22px;color:var(--sub)}
+.handset:where(.compactPhone) #sheet .actionList button:active{background:var(--surface)}
+@media(max-height:245px){
+ .handset:where(.compactPhone) #screen .agentBar,.handset:where(.compactPhone) #sheet .agentBar{padding:1px;min-height:46px}
+ .handset:where(.compactPhone) #sheet .talkLine .replyCopy{display:none}
+}
+
+.handset:where(.compactPhone) #sheet[open]:has(.actionList){top:auto;bottom:0;max-width:620px;margin-inline:auto;height:auto;max-height:90dvh;border-radius:24px 24px 0 0;padding:6px 20px max(18px,env(safe-area-inset-bottom))}
+.handset:where(.compactPhone) #sheet:has(.actionList)::backdrop{background:#16162c5c}
+.handset:where(.compactPhone) #sheet:has(.actionList) .stack{margin-top:2px}
+.handset:where(.compactPhone) #sheet:has(.actionList)>.row{border:0}
+.handset:where(.compactPhone) #sheet .actionList button:last-child{border:0}
+
+.handset:where(.compactPhone) #sheet .newThread{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-height:48px;padding:8px 6px;color:var(--ink);background:transparent;box-shadow:none;border:none;font-weight:600}
+.handset:where(.compactPhone) #sheet .newThread svg{width:21px;height:21px}
+.handset:where(.compactPhone) #sheet #talkMatches{gap:0}
+.handset:where(.compactPhone) #sheet #talkMatches .listing{min-height:72px;padding:14px 4px;align-items:center}
+.handset:where(.compactPhone) #sheet #talkMatches .listing span,.handset:where(.compactPhone) #sheet #talkMatches .listing small{display:block;min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.handset:where(.compactPhone) #sheet #talkMatches .listing small{padding-top:3px;font-size:14px;font-weight:400}
+.handset:where(.compactPhone) #sheet #talkMatches .listing em{font-style:normal;color:var(--accent)}

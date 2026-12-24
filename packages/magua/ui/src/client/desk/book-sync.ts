@@ -8,12 +8,15 @@ type Unit = { id:string; name:string; text:string; notes:string; revision:number
 type Project = { id:string; title:string; current:string; units:Unit[] }
 type RecordSet = { mode:'novel'; records:Project[]; online?:{ rev:number;hashes:Record<string,string> }; resume?:{ book:string;unit:string;revision:number;cursor:number }|null }
 type Result = { next:RecordSet; updated:boolean; conflict:boolean; retry?:boolean }
-type Link = { remote:string; base:number; revision:number; notes:string }
+type Receipt = { title:string; fingerprint:string; fork:boolean }
+type Link = { remote:string; base:number; revision:number; notes:string; receiving?:Receipt }
+type Destination = { book:string;id:string;revision:number;content:string;title:string }
 type Index = {
   version:1
   online?:RecordSet['online']
   titles:Record<string,string>
   units:Record<string,Link>
+  creating?:{book:string;ticket:string;link:Link}
   cursor?:RecordSet['resume']
 }
 export type Exchange = (data:RecordSet)=>Promise<Result|null>
@@ -32,13 +35,36 @@ function indexFor(store:Local):Index{
   if(data?.version!==1||!data.units||!data.titles)throw Error('invalid-index')
   return data
 }
+// A new chapter needs two RPCs. Recognize a committed write even if its reply was lost.
+async function fingerprint(text:string) {
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))
+  return btoa(String.fromCharCode(...new Uint8Array(digest)))
+}
+
+function checkSize(records:Project[],resume:RecordSet['resume']){
+  // Count the data encrypted for the server. The local revision index grows after the first upload.
+  const books=records.map(book=>({
+    ...book,units:book.units.map(({id,name,text,notes,revision})=>({id,name,text,notes,revision})),
+  }))
+  if(new TextEncoder().encode(JSON.stringify({mode:'novel',books,resume})).length>8*1024*1024)throw Error('limit')
+}
+
 type Input={ books:Library;rename:DeskProps['files']['renameBook'];store:Local; exchange:Exchange; canApply:()=>boolean }
+/**
+ * Send saved revisions only. Changed or interrupted receives leave the previous online revision in place.
+ * @param input - Active novel library, partition storage, account exchange and editor guard.
+ * @returns The local outcome. A conflict needs a second exchange to publish both copies.
+ */
 export async function syncBooks({ books,rename,store,exchange,canApply }:Input) {
   const index=indexFor(store)
   const save=()=>store.setItem(indexKey,JSON.stringify(index))
   const records:Project[]=[]
   const titles=new Map<string,string>()
-  const units=new Map<string,{ book:string;id:string;revision:number;content:string;title:string }>()
+  const units=new Map<string,Destination>()
+  const forks=new Map<string,Destination[]>()
+  const received=new Map<string,Link>()
+  const forkKey=(book:string,title:string,digest:string,notes:string,revision:number)=>
+    JSON.stringify([book,title,digest,notes,revision])
   const active=store.getItem('magua.selectedBook')
   let resume:RecordSet['resume']=null
   const all=await books.listBooks()
@@ -56,11 +82,34 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
     for(const meta of list){
       const ch=await books.readChapter(book.id,meta.id,'settle')
       if(ch.bookId!==book.id||ch.id!==meta.id||ch.revision!==meta.revision)throw Error('changed')
+      const pending=index.creating
+      if(pending&&pending.book===book.id&&pending.ticket&&pending.ticket===ch.syncReceipt&&!index.units[ch.id]){
+        // The Host saved the chapter but its reply never arrived. A matching title alone is unsafe.
+        index.units[ch.id]=pending.link
+        delete index.creating
+        save()
+      }
       const link=index.units[ch.id]
       const key=link?.remote??wire(ch.id)
       if(units.has(key))throw Error('duplicate-chapter')
-      const revision=link ? link.revision+Math.max(0,ch.revision-link.base) : ch.revision
-      units.set(key,{ book:book.id,id:ch.id,revision:ch.revision,content:ch.content,title:ch.title })
+      const dest={ book:book.id,id:ch.id,revision:ch.revision,content:ch.content,title:ch.title }
+      units.set(key,dest)
+      let revision=link ? link.revision+Math.max(0,ch.revision-link.base) : ch.revision
+      const receipt=link?.receiving
+      if(receipt&&ch.title===receipt.title){
+        const placeholder=ch.revision===link.base&&ch.content===''
+        const delivered=ch.revision===link.base+1&&await fingerprint(ch.content)===receipt.fingerprint
+        if(receipt.fork&&(placeholder||delivered)){
+          // A replay allocates a fresh wire id for a conflict. Reuse the local copy only once.
+          const pending=forkKey(book.id,ch.title,receipt.fingerprint,link.notes,link.revision)
+          const matches=forks.get(pending)??[]
+          matches.push(dest)
+          forks.set(pending,matches)
+          continue
+        }
+        if(placeholder)continue
+        if(delivered)revision=link.revision
+      }
       chapters.push({ id:key,name:ch.title,text:ch.content,notes:link?.notes??'',revision,history:[] })
       if(selected===ch.id){
         current=key
@@ -70,7 +119,7 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
         }
       }
     }
-    records.push({ id,title:book.title,current:current||chapters.at(-1)?.id||'',units:chapters })
+    if(chapters.length)records.push({ id,title:book.title,current:current||chapters.at(-1)?.id||'',units:chapters })
   }
   // Neither an archive nor a failed/partial scan is permission to erase phone data.
   for(const key of Object.keys(index.online?.hashes??{})){
@@ -78,7 +127,7 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
     if(id!=='resume'&&!titles.has(id)&&!units.has(id))throw Error('missing-projection')
   }
   const payload:RecordSet={ mode:'novel',records,resume,...(index.online?{ online:index.online }:{}) }
-  if(new TextEncoder().encode(JSON.stringify(payload)).length>8*1024*1024)throw Error('limit')
+  checkSize(records,resume)
   const result=await exchange(payload)
   if(!result)return 'synced'
   const { next }=result
@@ -112,10 +161,26 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
         if(known&&known.book!==local)throw Error('wrong-book')
         let dest=known
         if(!dest){
-          const created=await books.createChapter(local,chapter.name)
-          dest={ id:created.id,book:local,title:created.title,revision:created.revision,content:created.content }
-          index.units[dest.id]={ remote:chapter.id,base:dest.revision,revision:chapter.revision,notes:chapter.notes }
-          save()
+          const fork=result.conflict&&!next.online.hashes[chapter.id]
+          const digest=await fingerprint(chapter.text)
+          const key=forkKey(local,chapter.name,digest,chapter.notes,chapter.revision)
+          if(fork)dest=forks.get(key)?.shift()
+          if(!dest){
+            guard()
+            // Persist the intent first. Only the Host decides the local id and writes the chapter file.
+            const ticket=crypto.randomUUID()
+            const link={ remote:chapter.id,base:1,revision:chapter.revision,notes:chapter.notes,
+              receiving:{title:chapter.name,fingerprint:digest,fork} }
+            index.creating={book:local,ticket,link}
+            save()
+            const created=await books.createChapter(local,chapter.name,ticket)
+            dest={ id:created.id,book:local,title:created.title,revision:created.revision,content:created.content }
+            link.base=created.revision
+            link.receiving.title=created.title
+            index.units[dest.id]=link
+            delete index.creating
+            save()
+          }
         }
         if(dest.title!==chapter.name||dest.content!==chapter.text){
           guard()
@@ -132,7 +197,8 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
           }
           dest.revision=live.revision
         }
-        index.units[dest.id]={ remote:chapter.id,base:dest.revision,revision:chapter.revision,notes:chapter.notes }
+        guard()
+        received.set(dest.id,{ remote:chapter.id,base:dest.revision,revision:chapter.revision,notes:chapter.notes })
         if(chapter.id===project.current)store.setItem(chapterKey(local),dest.id)
         if(next.resume?.book===project.id&&next.resume.unit===chapter.id){
           store.setItem('magua.selectedBook',local)
@@ -142,7 +208,19 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
       }
     }
   }
+  // If the other device changed again, keep any already written fork for the next upload.
+  let retry=result.retry
+  for(const dest of [...forks.values()].flat()){
+    if(dest.content){
+      delete index.units[dest.id]!.receiving
+      retry=true
+    }
+  }
+  // Commit completed links with the server revision, never in the middle of another chapter's receive.
+  for(const [id,link] of received)index.units[id]=link
   index.online=next.online
   save()
-  return result.conflict?'conflict':result.retry?'retry':result.updated?'updated':'synced'
+  if(result.conflict)return 'conflict'
+  if(retry)return 'retry'
+  return result.updated?'updated':'synced'
 }

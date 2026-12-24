@@ -41,15 +41,19 @@ export function planCommand(raw, now = new Date()) {
   return {task:'calendar', date, title}
 }
 
-export function planSteps(raw,now=new Date()){
+export function planSteps(raw,now=new Date(),findCity){
   if(typeof raw!=='string'||raw.length>240||/[\r\n]/.test(raw))return null
   const parts=raw.trim().replace(/^(?:麻瓜[，,]?)?\s*(?:请)?(?:帮我)?先/,'').split(/\s*(?:[，,、；;]\s*(?:然后|接着|再|最后)?|然后|接着|最后|再(?=打开|在|分享|计时|专注|明天|后天))\s*/)
   if(parts.length>4||parts.some(v=>!v.trim()))return null
-  const tasks=parts.map(part=>planCommand(part,now))
+  const tasks=parts.map(part=>{
+    const city=findCity?.(part)
+    return city?{task:'cityGuide',city}:planCommand(part,now)
+  })
   if(tasks.some(item=>!item||item.minutes<1||item.minutes>180))return null
   return tasks
 }
 function summary(action){
+  if(action.task==='cityGuide')return '在时钟里查 '+action.city+' 的时间'
   if(action.task==='open')return '打开'+action.app
   if(action.task==='search')return '在'+action.app+'搜索「'+action.query+'」'
   if(action.task==='timer')return '专注 '+action.minutes+' 分钟'
@@ -83,6 +87,105 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
   let parent = '', stagedText = '', fromTools = '', previous = ''
   const ios=window.MaguaNative.apple===true
   const iphone=ios&&!!window.maguaIPhone
+  const clockGuide=!ios&&window.MaguaNative.clockGuide?.()===true
+  const cityNames=new Map([['东京','Tokyo'],['伦敦','London'],['巴黎','Paris'],['上海','Shanghai'],['北京','Beijing'],['纽约','New York'],['首尔','Seoul'],['悉尼','Sydney'],['新加坡','Singapore'],['柏林','Berlin']])
+  const asCity=text=>{
+    if(!clockGuide)return ''
+    const m=text.trim().match(/^(?:帮我)?(?:查查|查一下|查询|查|看看)?([\p{Script=Han}A-Za-z -]{1,32}?)(?:当地时间|现在几点(?:了)?|几点了|时间)[？?。]?$/u)
+    const city=m?.[1].trim()
+    if(!city)return ''
+    if(cityNames.has(city))return cityNames.get(city)
+    return Array.from(cityNames.values()).find(v=>v.toLowerCase()===city.toLowerCase())||''
+  }
+  let requestedCity=''
+  function citySetup(name='Tokyo'){
+    requestedCity=''
+    guidedMinutes=0
+    page('查世界时间','<label>城市名<input id="cityInput" maxlength="32" autocomplete="off" value="'+esc(name)+'"></label>'+
+      '<small>按系统时钟里的名称填写，例如 Tokyo、London。</small>'+
+      '<ol class="steps guideList"><li>进入时钟的城市列表，最多翻一页</li><li>没找到时，在空搜索框填入城市名</li><li>核对城市与同一行的时间，不添加城市</li></ol>'+
+      '<div class="guideNotice">「麻瓜 · 时钟引导」仅在这次操作中通过无障碍服务读取系统时钟的标签、列表、搜索框和时间。可暂停或停止，切换应用即结束，不截图或上传。</div>'+
+      '<p id="guideStatus" role="status"></p>'+
+      button('phone:startCity','同意并开始查找','primary')+
+      button('phone:citySettings','管理无障碍权限','flat')+
+      button('phone:returnTools','返回手机助手','flat'),'tools')
+    reportClock()
+  }
+  async function requestCity(settings){
+    const field=$('cityInput'),status=$('guideStatus')
+    const city=field.value.trim()
+    if(!clockGuide||!status||city.length>32||!/^[A-Za-z\p{Script=Han}]+(?:[ -][A-Za-z\p{Script=Han}]+)*$/u.test(city))throw Error('请只填写城市名，例如 Tokyo')
+    await flush()
+    if(!status.isConnected||document.hidden||field.value.trim()!==city)return
+    requestedCity=settings?'':city
+    const result=await call('phoneAction',{task:'cityGuide',city,settings})
+    if(!status.isConnected)return
+    if(result==='permission'||result==='settings'){
+      requestedCity=''
+      status.textContent='请在系统中允许「麻瓜 · 时钟引导」，返回后再次确认城市。'
+    }else if(result==='guiding')status.textContent='正在核对城市。'
+    else throw Error('未能打开系统时钟。可在时钟里手动查找。')
+  }
+  let guidedMinutes=0
+  const reportClock=()=>{
+    const status=$('guideStatus')
+    if(!status)return
+    if(requestedCity&&$('cityInput')){
+      const result=window.MaguaNative.clockGuideStatus?.()||''
+      const notes={occupied:'搜索框在使用中，未改动原内容。',changed:'页面发生变化，已停下。请在时钟里核对。',stopped:'查找已停止。',ambiguous:'找到同名城市，请到时钟里选择。',notFound:'未核对到同名城市，请检查拼写或手动查看。'}
+      if(result.startsWith('city:')){
+        const note=requestedCity+' · 查到的当地时间为 '+result.slice(5)+'，未添加城市。'
+        if(steps.length>1&&steps[step]?.task==='cityGuide'){
+          steps[step]={task:'cityGuide',city:requestedCity}
+          requestedCity=''
+          return proceed(esc(note))
+        }
+        status.textContent=note
+      }else status.textContent=notes[result]||'正在核对城市。'
+      return
+    }
+    if(!guidedMinutes){
+      status.textContent=window.MaguaNative.clockGuideReady?.()?'服务已就绪。确认时长后再开始。':'需要先在系统中允许「麻瓜 · 时钟引导」。'
+      return
+    }
+    const result=window.MaguaNative.clockGuideStatus?.()
+    const messages={
+      verified:'在时钟里已核对 '+guidedMinutes+' 分钟。是否开始请在时钟里确认。',
+      occupied:'时钟里已经有输入，已停下，原来的数字没有更改。',
+      changed:'当前页面或时长与预期不同，已停下。请核对已填的数字。',
+      stopped:'引导已停止。已填的数字请在时钟里核对。'
+    }
+    if(messages[result])status.textContent=messages[result]
+  }
+  if(clockGuide)window.addEventListener('maguaForeground',e=>{if(e.detail)reportClock()})
+  function clockSetup(minutes=25){
+    requestedCity=''
+    guidedMinutes=0
+    page('时钟引导',duration(minutes).replace('max="180"','max="59"')+
+      '<small>1 至 59 分钟 · 可暂停或停止</small>'+
+      '<ol class="steps guideList"><li>进入系统时钟的计时器</li><li>仅在时长为空时填数字，逐位核对</li><li>交给你点开始</li></ol>'+
+      '<div class="guideNotice">「麻瓜 · 时钟引导」使用无障碍服务。仅在你发起引导后读取系统时钟的标签、时长和数字键，点击计时器标签与数字。不会截图、保存或上传页面内容。切换应用就停止，可随时关闭权限。</div>'+
+      '<p id="guideStatus" role="status"></p>'+
+      button('phone:startClock','同意并开始引导','primary')+
+      button('phone:clockSettings','管理无障碍权限','flat')+
+      button('phone:returnTools','返回手机助手','flat'),'tools')
+    reportClock()
+  }
+  async function requestClock(settings){
+    const minutes=$('minutes')?.valueAsNumber
+    if(!clockGuide||!Number.isInteger(minutes)||minutes<1||minutes>59)throw Error('请填写 1 至 59 的整数')
+    const status=$('guideStatus')
+    await flush()
+    if(!status?.isConnected||document.hidden)return
+    guidedMinutes=settings?0:minutes
+    const result=await call('phoneAction',{task:'clockGuide',minutes,settings})
+    if(!status.isConnected)return
+    if(result==='permission'||result==='settings'){
+      guidedMinutes=0
+      status.textContent='请在系统中选择「麻瓜 · 时钟引导」。授权后返回这里，确认时间再开始。'
+    }else if(result==='guiding'){status.textContent='正在核对时钟。';reportClock()}
+    else throw Error('未能打开系统时钟。可以改用普通计时。')
+  }
   let steps=[], step=0, tracking=false
   async function checkpoint(phase){
     if(!tracking)return
@@ -101,7 +204,7 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     const note=skipped?'已跳过。':'上次可能已交给目标应用。请先核对，重试可能重复操作。'
     proceed(note,skipped)
   }
-  const canTrack=()=>steps.length>1&&!steps.some(item=>item.task==='share')&&window.MaguaNative.phoneJournal?.()===true
+  const canTrack=()=>steps.length>1&&!steps.some(item=>item.task==='share'||item.task==='cityGuide')&&window.MaguaNative.phoneJournal?.()===true
   const $ = id => document.getElementById(id)
   const entry = (a, name, detail) => listing('phone:'+a, name, detail, '')
   const page = (title, content, from='') => {
@@ -142,16 +245,22 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     for (const input of $('sheet').querySelectorAll('input')) input.onchange = preview
     preview()
   }
-  function tools(command='', from='') {
+  let sharedInput=false
+  function tools(command='', from='',shared=false) {
+    sharedInput=shared
+    previous=command;fromTools=from
     steps=[]; step=0; tracking=false
-    stagedText = selection()
+    stagedText = shared?'':selection()
     page('手机助手',
       (journal.current().state.plan?entry('resume','继续上次操作','先检查上次结果，不会自动重发')+button('phone:drop','结束上次任务','flat'):'')+
-      '<label>想让手机做什么？<input id="instruction" maxlength="240" autocomplete="off" placeholder="先计时 25 分钟，再明天 8 点提醒我改稿" value="'+esc(command)+'"></label>'+
+      (shared?'<small class="sourceHint">来自其他应用 · 请核对文字。只在本机识别，查看后再决定是否执行。</small>':'')+
+      '<label>想让手机做什么？<textarea id="instruction" maxlength="240" rows="2" enterkeyhint="go" autocomplete="off" placeholder="先计时 25 分钟，再明天 8 点提醒我改稿">'+esc(command)+'</textarea></label>'+
       button('phone:parse','查看操作','primary')+
       button('phone:routine','试试「写作计时，再约改稿」','flat')+
       group('常用操作')+entry('timer','专注写作',ios?'25 分钟后收到本机通知':'用时钟计时 25 分钟')+entry('calendar','安排写作时间','在日历里准备一条日程')+
       (iphone?entry('reminders','管理专注提醒','查看、取消或检查通知权限')+entry('shortcuts','快捷指令','从系统打开写作、聊天或计时'):'')+
+      (clockGuide?entry('cityGuide','查世界时间','在时钟里翻页、搜索并核对城市时间'):'')+
+      (clockGuide?entry('clockGuide','带我填计时器','跟随时钟页面操作，停在开始前'):'')+
       (ios?'':entry('open','打开应用或搜索','仅支持允许外部搜索的应用'))+
       entry('map','地图找地点','查找地点或预览路线')+(ios?'':entry('web','网页搜索','将关键词交给系统搜索应用'))+
       (stagedText ? entry('share','分享选段','只带上选中的 '+stagedText.length+' 个字符') : '<small>分享时，先在编辑器里选中文字，再点「手机助手」。</small>')+
@@ -172,7 +281,7 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     if(steps.length===1)return plan(steps[0])
     page('核对操作顺序','<ol class="steps">'+steps.map(item=>'<li>'+esc(summary(item))+'</li>').join('')+'</ol>'+
       '<small>按顺序逐步确认。切到其他应用后，返回麻瓜再继续，不会在后台自动执行。</small>'+
-      (canTrack()?'<label class="vaultToggle"><input type="checkbox" id="keepPlan" '+(journal.current().state.plan?'':'checked')+'>在本机保留步骤和确认过的内容，退出后可继续</label>':'')+
+      (canTrack()?'<label class="vaultToggle"><input type="checkbox" id="keepPlan" '+(sharedInput||journal.current().state.plan?'':'checked')+'>在本机保留步骤和确认过的内容，退出后可继续</label>':'')+
       button('phone:advance','查看第一步','primary')+button('phone:cancel','取消全部','flat'),'tools')
   }
   function advance(){
@@ -203,9 +312,10 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
   function plan(action) {
     const {task} = action
     const confirm = label => button('phone:run-'+task,label,'primary')+button('phone:cancel','取消','flat')
+    if (task === 'cityGuide')return citySetup(action.city)
     if (task === 'timer') return page('专注写作', duration(action.minutes ?? 25)+
       (ios?'<p>首次使用需允许通知。到时由麻瓜发送一条本机提醒，静音与专注模式可能影响提示。</p>'+(iphone?'<small>这台 iPhone 一次保留一个专注提醒。重新安排会替换上一次的提醒。</small>':'')+confirm('安排本机提醒'):
-        '<p>用系统时钟设置倒计时。计时开始后，可在时钟里暂停或结束。</p>'+confirm('交给时钟')),'tools')
+        '<p>用系统时钟设置倒计时。计时开始后，可在时钟里暂停或结束。</p>'+confirm('交给时钟')+(clockGuide&&steps.length===1?button('phone:clockGuide','带我填好，手动开始','flat'):'')),'tools')
     if(task==='map'||task==='web'){
       const maps=task==='map'
       return page(maps?'地图和路线':'网页搜索','<label>'+(maps?'地点':'搜索词')+'<input id="query" maxlength="80" value="'+esc(action.query||'')+'" autocomplete="off"></label>'+
@@ -325,6 +435,13 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
       return window.maguaIPhone.tools(action,{call,page,button,flush})
     }
     switch (action) {
+      case 'cityGuide':return citySetup()
+      case 'startCity':return requestCity(false)
+      case 'citySettings':return requestCity(true)
+      case 'clockGuide':return clockSetup($('minutes')?.valueAsNumber||25)
+      case 'startClock':return requestClock(false)
+      case 'clockSettings':return requestClock(true)
+      case 'returnTools':return tools(previous,fromTools,sharedInput)
       case 'display':return display()
       case 'saveStyle':{
         const {font,leading} = $('sample').dataset
@@ -334,7 +451,7 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
       }
       case 'model':return page('模型与费用','<p>写作时，在作品内打开「设置」配置 DeepSeek。进入角色对话后，可在「设置」中配置聊天密钥。</p><p>密钥仅在当前创作空间本次停留期间有效。退出空间后清除。向模型发送内容会使用你的额度。</p>','settings')
       case 'storage':return page('存储与备份','<p>长篇、同人和创造各自保存。进入对应书架，点「导入和备份」即可导出或恢复。</p><p>角色对话可在「备份」中导出。备份文件为明文，请妥善保管。卸载前请先完成备份。</p>','settings')
-      case 'parse':return begin(planSteps($('instruction').value))
+      case 'parse':return begin(planSteps($('instruction').value,new Date(),asCity))
       case 'routine':
         $('instruction').value='先专注 25 分钟，再明天晚上 8 点提醒我改稿'
         return begin(planSteps($('instruction').value))
@@ -375,6 +492,6 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     page('账号与同步','<p>当前使用本机存储。作品、角色聊天和资料不会自动发送到其他设备。</p><p>这个体验包暂未开放账号登录。换机或卸载前，请先导出备份。</p>'+
       button('phone:storage','查看备份方法'),fromSettings?'settings':'')
   }
-  return {settings, tools, handle, clear, offline, backToSettings:()=>{parent='settings'}, recognizes:text=>!!planSteps(text), parent:()=>parent, returnToTools:()=>tools(previous,fromTools),
-    reset(){clear(); tracking=false; steps=[]; step=0; stagedText=''; previous=''; fromTools=''}}
+  return {settings, tools, handle, clear, offline, backToSettings:()=>{parent='settings'}, recognizes:text=>!!planSteps(text,new Date(),asCity), parent:()=>parent, returnToTools:()=>tools(previous,fromTools,sharedInput),
+    reset(){clear(); requestedCity='';guidedMinutes=0;tracking=false; sharedInput=false; steps=[]; step=0; stagedText=''; previous=''; fromTools=''}}
 }

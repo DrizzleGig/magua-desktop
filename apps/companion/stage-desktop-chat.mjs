@@ -8,6 +8,6 @@ const out=join(mkdtempSync(join(tmpdir(),'magua-desktop-ui-')),'web')
 execFileSync(process.execPath,[join(here,'bundle-2.mjs'),'public',out],{env:{...process.env,MAGUA_ACCOUNT_API:''}})
 const destination=resolve(here,'../desktop/resources/companion')
 for(const name of ['friends.js','friends.css','DSH-LICENSE.txt'])copyFileSync(join(out,name),join(destination,'web',name))
-for(const name of ['friend-record.mjs','friends/album.mjs','friends/growth.mjs','friends/stickers.mjs','friends/persona.mjs','friends/library.mjs','friends/backup.mjs','account/ticket.mjs','account/projection.mjs','stream.mjs']){
+for(const name of ['friend-record.mjs','friends/album.mjs','friends/growth.mjs','friends/stickers.mjs','friends/persona.mjs','friends/library.mjs','friends/backup.mjs','friends/recovery.mjs','account/ticket.mjs','account/projection.mjs','stream.mjs']){
  copyFileSync(join(here,name),join(destination,name))
 }

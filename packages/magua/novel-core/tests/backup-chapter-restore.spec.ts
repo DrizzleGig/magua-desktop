@@ -262,15 +262,29 @@ describe('restored draft revision identity', () => {
     expect((await library.readChapter(id, original)).content).toBe('r3')
   })
 
-  it('keeps old unmarked drafts on an ordinary blank chapter eligible despite an earlier timestamp', async () => {
+  it.each([true, false])('checks the saved chapter binding on a blank r1 despite an earlier timestamp (bound %s)', async bound => {
     const library = await makeLibrary()
     const { id } = await library.createBook({ title: '旧作品' })
     const chapter = await library.createChapter(id, { title: '第一章' })
     const draft = await library.proposeDraft(id, chapter.id, { content: '确认过的旧稿', baseRevision: 1 })
     const file = join(library.root, 'books', id, 'drafts', draft.id + '.json')
-    await writeFile(file, JSON.stringify({ ...draft, createdAt: '2020-01-01T00:00:00.000Z' }))
+    // The public proposal omits both the chapter binding and the content digest.
+    const record = bound ? JSON.parse(await readFile(file, 'utf8')) as Record<string, unknown> : draft
+    const bytes = JSON.stringify({ ...record, createdAt: '2020-01-01T00:00:00.000Z' })
+    await writeFile(file, bytes)
     const reopened = await NovelLibrary.open(library.root)
-    expect((await reopened.readDraftReviews(id, chapter.id)).drafts[0]?.revisionScope).not.toBe('source')
+    const [review] = (await reopened.readDraftReviews(id, chapter.id)).drafts
+    expect(review?.content).toBe(draft.content)
+    if (!bound) {
+      expect(review?.revisionScope).toBe('source')
+      const args = [id, draft.id, chapter.id, 1, draft.content] as const
+      await expect(reopened.applyDraft(...args)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+      await expect(reopened.discardDraft(...args)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+      expect(await reopened.readChapter(id, chapter.id)).toEqual(chapter)
+      expect(await readFile(file, 'utf8')).toBe(bytes)
+      return
+    }
+    expect(review?.revisionScope).not.toBe('source')
     await reopened.applyDraft(id, draft.id, chapter.id, 1, draft.content)
     expect((await reopened.readChapter(id, chapter.id)).content).toBe(draft.content)
   })

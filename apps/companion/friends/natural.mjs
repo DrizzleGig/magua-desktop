@@ -1,6 +1,11 @@
 // An authorization lives only in this visit, for one room. No tokens, messages or tasks are persisted.
 export const mergeDelay=1400
 const goodbye=/(?:晚安|先睡了|我睡了|明天再聊|改天再聊|先不聊了|先忙了|等我消息|别打扰我|别主动找我|不用回了)[呀啦吧哦哈噢啊喽了。！!～~\s]*$/u
+export const noReply=text=>/(?:^|[，,。！!\s])(?:这条|这句|这次|先)?(?:不用回(?:复)?|不要回(?:复)?|别回复|不用接话|先别回|等我说完|我还没说完|先别接话|别打断我|让我说完|等我发完|我还没发完|先听我说完)(?:我|消息)?[了啊哦啦哈。！!～~\s]*$/u.test(text)
+function replyDelay(room){
+ const text=room.messages.at(-1)?.[1]?.trim()||''
+ return /(?:[，,、：:]|因为|所以|还有就是|我想说的是|听我说[，,]?)$/u.test(text)?3600:mergeDelay
+}
 export class NaturalChat {
   #rooms=new Map()
   #timer
@@ -40,24 +45,25 @@ export class NaturalChat {
     const auth=this.settings(id)
     if(!auth||!auth.left||this.#active!==id||room.messages.at(-1)?.[0]!=='self')return
     auth.invited=false
-    this.#schedule(id,room,'reply',mergeDelay)
+    if(noReply(room.messages.at(-1)[1])){this.interrupt();return false}
+    this.#schedule(id,room,'reply',replyDelay(room))
   }
   // A new keystroke delays only a pending reply. Never start a model call
   // from a draft, a remote sync, or an interrupted/finished request.
-  typing(id,room,composing=false){
+  typing(id,room,composing=false,hasDraft=false){
     const job=this.#due
     if(!job||job.id!==id||job.kind!=='reply'||!this.current(job,room))return
-    if(composing){
+    if(composing||hasDraft){
       clearTimeout(this.#timer)
       this.#timer=undefined
-    }else this.#schedule(id,room,'reply',mergeDelay)
+    }else this.#schedule(id,room,'reply',replyDelay(room))
   }
   idle(id,room){
     const auth=this.settings(id), last=room?.messages.at(-1)
     if(this.#active!==id||!auth?.minutes||auth.invited||!auth.left||!last||last[0]==='self')return
     if(room.members.length!==1)return
     const previous=room.messages.findLast(m=>m[0]==='self'&&!room.forgotten?.includes(m[2]))
-    if(!previous||goodbye.test(previous[1]))return
+    if(!previous||goodbye.test(previous[1])||noReply(previous[1]))return
     this.#schedule(id,room,'hello',auth.minutes*60000)
   }
   #schedule(id,room,kind,delay){

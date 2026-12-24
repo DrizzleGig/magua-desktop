@@ -1,6 +1,8 @@
 ;(function () {
 'use strict'
 const $ = selector => document.querySelector(selector)
+// iPhone's native toolbar adapter owns its existing markup and safe-area layout.
+const appleUI=!!window.maguaIPhone
 const screenRoot = $('#screen'), modal = $('#sheet')
 const esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const space = {
@@ -10,6 +12,13 @@ const space = {
   creative:['创造模式','编写 Skill','Skill 项目','文件','写指令，放入样本，核对展开结果。']
 }
 const paths = {
+  inbox:'M4 6h16M4 12h11M4 18h7',
+  compose:'M11 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-5M10 11l8-8a2 2 0 0 1 3 3l-8 8-4 1z',
+  guide:'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M16 8l-2 6-6 2 2-6z',
+  storage:'M3 5h18v4H3zM5 9v11h14V9M10 13h4',
+  model:'M3 7l9-5 9 5-9 5zM3 12l9 5 9-5M3 17l9 5 9-5',
+  type:'M3 6h12m-6 0v14m-3 0h6m2-9h8m-4 0v9',
+  sync:'M2 11a10 10 0 0 1 17-6l2 2m-5 0h5V2M22 13a10 10 0 0 1-17 6l-2-2m0 5v-5h5',
   novel:'M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1v14',
   fanfic:'M6 4v12a4 4 0 0 0 4 4h0M6 14c0-6 12-2 12-9M14 7l4-4 4 4M3 17l3 3 3-3',
   roleplay:'M4 16a8 8 0 0 1-2-5c0-5 4-8 10-8s10 3 10 8-4 8-10 8q-2 0-4-1l-5 3zM8 11h.1M12 11h.1M16 11h.1',
@@ -19,11 +28,17 @@ const paths = {
   phone:'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2M10 18h4',
   pen:'m4 16 12-12a3 3 0 0 1 4 4L8 20l-5 1 1-5m10-10 4 4',
   history:'M3 12a9 9 0 1 0 2-6L3 8m0-5v5h5m4-1v6l4 2',arrow:'M12 20V4m-7 7 7-7 7 7',
+  world:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM2 12h20M12 2c6 5 6 15 0 20M12 2c-6 5-6 15 0 20',
+  more:'M5 12h.1M12 12h.1M19 12h.1',
   plus:'M12 4v16M4 12h16', back:'m15 5-7 7 7 7',next:'m9 5 7 7-7 7',close:'M5 5l14 14M19 5 5 19'
 }
 const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[key]+'"/></svg>'
 const button = (action,text,cls='',index='') => '<button type="button" data-do="'+action+'" data-index="'+index+'" class="'+cls+'">'+text+'</button>'
-const listing = (action,title,subtitle,i) => button(action,'<span>'+esc(title)+'<small>'+esc(subtitle)+'</small></span>'+icon('next'),'listing',i)
+const listing = (action,title,subtitle,i) => {
+  if(appleUI)return button(action,'<span>'+esc(title)+'<small>'+esc(subtitle)+'</small></span>'+icon('next'),'listing',i)
+  const glyph={'phone:display':'type','phone:modelSettings':'model','phone:tools':'phone','phone:profile':'profile','phone:replies':'roleplay','cloud:devices':'sync','phone:storage':'storage','phone:timer':'history','phone:clockGuide':'guide','phone:cityGuide':'world','phone:calendar':'compose','phone:open':'phone','phone:map':'guide','phone:share':'fanfic','phone:web':'model','phone:resume':'arrow'}[action]
+  return button(action,(glyph?'<i class="settingIcon">'+icon(glyph)+'</i>':'')+'<span>'+esc(title)+'<small>'+esc(subtitle)+'</small></span>'+icon('next'),'listing',i)
+}
 const field = (name,label,value='',multi=false) => '<label>'+esc(label)+(multi?'<textarea id="'+name+'">'+esc(value)+'</textarea>':'<input id="'+name+'" maxlength="80" value="'+esc(value)+'">')+'</label>'
 let mode, db, project, current, key='', working=false, friends
 let pending=0, writing=false, fault='', firstChange=true, session=0, request=0
@@ -104,6 +119,7 @@ async function flush(){
   }
 }
 function sheet(title,body){
+  agent?.release()
   modal.classList.remove('talkPage','bookDiscussion')
   phone?.clear()
   pageNo++;clearTimeout(pulse)
@@ -111,7 +127,9 @@ function sheet(title,body){
   if(phone){
     const head=modal.firstElementChild
     const back=head.querySelector('button')
-    back.innerHTML=icon('back')+'返回'
+    back.innerHTML=icon('back')
+    back.setAttribute('aria-label','返回')
+    back.classList.add('goBack')
     head.prepend(back)
   }
   if(!modal.open)modal.showModal()
@@ -119,6 +137,7 @@ function sheet(title,body){
 }
 function closeSheet(){
   agent?.leaving()
+  agent?.release()
   modal.classList.remove('talkPage','bookDiscussion')
   phone?.reset()
   pageNo++;clearTimeout(pulse)
@@ -127,7 +146,7 @@ function closeSheet(){
   modal.close()
   modal.innerHTML=''
   if(fault) error(fault)
-  if(current&&$('#bookQuestion'))$('#bookQuestion').value=current.input
+  if(current&&$('#bookQuestion')){$('#bookQuestion').value=current.input;agent.fit($('#bookQuestion'))}
   if(current && $('[data-do="proposal"]'))$('[data-do="proposal"]').textContent=current.proposal?'查看候选':'写候选稿'
 }
 function top(title,back='首页'){
@@ -157,7 +176,7 @@ function soon(ms=800){
 }
 async function exchange(owner,scope){
   if(identity!==owner)return
-  const active=mode===scope
+  const active=mode===scope,viewAtSend=db
   if(active&&(!db||db.mode!==scope||pending||writing)){soon();return}
   const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
   if(owner!==identity)return
@@ -165,7 +184,17 @@ async function exchange(owner,scope){
   const generation=opened.generation
   const result=await owner.sync(opened,Book.id)
   if(identity!==owner)return
-  if(active!==(mode===scope)||(active&&(pending||writing||db?.generation!==generation))){soon();return}
+  if(active!==(mode===scope)||(active&&(db!==viewAtSend||pending||writing||db?.generation!==generation))){
+    // Our write reached the server while the user kept typing. Save only
+    // its receipt on this same open shelf. Never apply a stale remote merge.
+    if(active&&scope==='roleplay'&&mode===scope&&db===viewAtSend&&result&&!result.updated&&
+      result.next.online.rev===(db.online?.rev||0)+1){
+      db.online=result.next.online
+      pending++
+      await flush()
+    }
+    soon();return
+  }
   if(!result){report(scope,'已同步');return}
   const {next,updated,conflict}=result
   if(active&&updated&&(modal.open||friends?.editing()||Date.now()-lastEdit<1400||
@@ -760,7 +789,7 @@ const journal=window.MaguaPhone?window.MaguaLocal(call,()=>identity?.uid,error):
 const guide=window.MaguaPhone?window.MaguaGuide(screenRoot,modal):null
 function refreshTasks(){
  const action=$('#screen [data-do="phone:tools"] small')
- if(action)action.textContent=journal.current().state.plan?'有操作待核对 · 点此继续':'计时、日程与应用'
+ if(action){const plan=journal.current().state.plan;action.textContent=plan?'待核对':'';action.hidden=!plan}
 }
 const phone=window.MaguaPhone?.({sheet,button,listing,call,esc,flush,close:closeSheet,journal,refreshTasks,selection(){
   const page=$('#page')
@@ -775,6 +804,7 @@ async function loadModel(){
  catch{device.reset();error('无法读取本机模型设置，手动写作仍可用')}
 }
 if(phone)document.documentElement.classList.add('handset')
+if(phone&&!appleUI)document.documentElement.classList.add('compactPhone')
 
 function phonePreferences(){
   phone.settings(!!mode,accountAPI||!window.maguaPublicTest?accountLabel():'账号与同步 · 当前仅本机')
@@ -782,22 +812,37 @@ function phonePreferences(){
 function phoneHome(){
   guide.end()
   const store=journal.current()
-  const tiles=modes.map((m,i)=>button('enter',icon(m)+'<span>'+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')
   const status=identity?(accountAPI?scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / '):'已登录'):'资料存于本机'
   screenRoot.className='landing'
-  screenRoot.innerHTML='<header class="brand"><img alt="" src="magua.png">麻瓜'+
-    button('agent:history',icon('history')+'记录','flat')+button('phone:settings',icon('settings')+'设置','flat')+'</header>'+
-    '<section class="home"><div class="welcome"><h1>今天，想写点什么？</h1><p>可以直接和我聊，也可以打开一本书。</p></div>'+
-    '<div class="shortcuts">'+button('phone:continue',icon('pen')+'接着写','primary')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div>'+
-    '<h2>创作空间</h2><div class="tiles">'+tiles+'</div>'+
-    '<div class="utility">'+button('phone:tools',icon('phone')+'<span>手机助手<small>计时、日程与应用</small></span>'+icon('next'),'listing')+
-    button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+
-    button('phone:guide',icon('pen')+'<span>带我操作<small>一步步找到写作、好友和工具</small></span>'+icon('next'),'listing')+'</div></section>'+
-    '<footer class="homeTalk">'+agent.bar(journal.draft('home')).replace('id="agentDraft"','id="homePrompt"')+'</footer>'
+  if(appleUI){
+    const tiles=modes.map((m,i)=>button('enter',icon(m)+'<span>'+space[m][0]+'</span><small>'+space[m][1]+'</small>','tile',i)).join('')
+    screenRoot.innerHTML='<header class="brand"><img alt="" src="magua.png">麻瓜'+
+      button('agent:history',icon('history')+'记录','flat')+button('phone:settings',icon('settings')+'设置','flat')+'</header>'+
+      '<section class="home"><div class="welcome"><h1>今天，想写点什么？</h1><p>可以直接和我聊，也可以打开一本书。</p></div>'+
+      '<div class="shortcuts">'+button('phone:continue',icon('pen')+'接着写','primary')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div>'+
+      '<h2>创作空间</h2><div class="tiles">'+tiles+'</div>'+
+      '<div class="utility">'+button('phone:tools',icon('phone')+'<span>手机助手<small>计时、日程与应用</small></span>'+icon('next'),'listing')+
+      button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+
+      button('phone:guide',icon('pen')+'<span>带我操作<small>一步步找到写作、好友和工具</small></span>'+icon('next'),'listing')+'</div></section>'+
+      '<footer class="homeTalk">'+agent.bar(journal.draft('home')).replace('id="agentDraft"','id="homePrompt"')+'</footer>'
+  }else{
+    const tiles=modes.map((m,i)=>button('enter','<i>'+icon(m)+'</i><span>'+space[m][0]+'</span>','portal',i)).join('')
+    const tool=(action,key,label)=>'<button class="topIcon" data-do="'+action+'" type="button" aria-label="'+esc(label)+'">'+icon(key)+'</button>'
+    screenRoot.innerHTML='<header class="chatHead">'+tool('agent:history','inbox','对话记录')+'<strong>麻瓜</strong>'+
+      tool('phone:settings','settings','设置')+tool('cloud:devices','profile',accountLabel()||'账号与同步')+'</header>'+
+      '<section class="home startSpace"><div class="greeting"><img src="magua.png" alt=""><h1>今天想聊点什么？</h1>'+
+      '<div class="resumeRow">'+button('phone:continue',icon('pen')+'接着写')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div></div>'+
+      '<div class="portalRow">'+tiles+'</div>'+
+      '<div class="quickTools">'+button('phone:tools',icon('phone')+'手机助手<small hidden></small>')+
+      button('phone:guide',icon('guide')+'带我操作')+'</div>'+
+      '<small id="accountStatus" role="status" '+(identity?'':'hidden')+'>'+esc(status)+'</small></section>'+
+      '<footer class="homeTalk">'+agent.bar(journal.draft('home')).replace('id="agentDraft"','id="homePrompt"')+'</footer>'
+  }
   const field=$('#homePrompt')
   void store.ready.then(()=>{
     if(!field.isConnected||store!==journal.current())return
     if(!field.value)field.value=journal.draft('home')
+    agent.fit(field)
     refreshTasks()
   })
 }
@@ -843,12 +888,21 @@ async function handsetAction(name){
   }
   if(name==='more'){
     const kind=space[mode][3]
-    return sheet(kind+'工具',button('units',kind+'目录')+button('add','新建'+kind)+
-      (mode==='fanfic'?button('phone:source','查看只读原作'):'')+
-      button('phone:inspect','本机检查')+button('partner','和麻瓜讨论')+button('proposal','候选稿')+
-      button('phone:toolsFromPage','手机助手')+button('rename','重命名')+
-      (mode==='creative'?button('trial','试跑指令'):button('export','导出当前章节'))+
-      button('history','查看历史')+button('connect','模型与连接'))
+    if(appleUI){
+      return sheet(kind+'工具',button('units',kind+'目录')+button('add','新建'+kind)+
+        (mode==='fanfic'?button('phone:source','查看只读原作'):'')+
+        button('phone:inspect','本机检查')+button('partner','和麻瓜讨论')+button('proposal','候选稿')+
+        button('phone:toolsFromPage','手机助手')+button('rename','重命名')+
+        (mode==='creative'?button('trial','试跑指令'):button('export','导出当前章节'))+
+        button('history','查看历史')+button('connect','模型与连接'))
+    }
+    const item=(action,label,glyph)=>button(action,icon(glyph)+'<span>'+label+'</span>','flat')
+    return sheet(kind+'工具','<div class="bookTools">'+item('units',kind+'目录','inbox')+item('add','新建'+kind,'plus')+
+      (mode==='fanfic'?item('phone:source','只读原作','novel'):'')+
+      item('phone:inspect','本机检查','guide')+item('partner','和麻瓜讨论','roleplay')+item('proposal','候选稿','pen')+
+      item('phone:toolsFromPage','手机助手','phone')+item('rename','重命名','compose')+
+      (mode==='creative'?item('trial','试跑指令','creative'):item('export','导出章节','storage'))+
+      item('history','查看历史','history')+item('connect','模型与连接','model')+'</div>')
   }
   if(name==='toolsFromPage')return phone.tools('','more')
   await phone.handle(name)
@@ -932,6 +986,7 @@ function catalogue(){
     const heading=screenRoot.querySelector('h1')
     const description=screenRoot.querySelector('p.muted')
     const row=screenRoot.querySelector('.row')
+    if(!appleUI)screenRoot.querySelector('.hero')?.remove()
     heading.remove()
     description.remove()
     row.querySelector('[data-do="connect"]').remove()
@@ -939,6 +994,13 @@ function catalogue(){
     if(mode!=='roleplay')row.insertAdjacentHTML('beforeend',button('phone:shelfHelp',icon('roleplay')+'麻瓜','flat'))
     if(!db.records.length){
       const empty=screenRoot.querySelector('.empty')
+      if(!appleUI){
+        const heading=empty.querySelector('h2')
+        heading.textContent=mode==='creative'?'创建第一个 Skill':mode==='fanfic'?'从一条新分支开始':'开始写第一本书'
+        heading.insertAdjacentHTML('beforebegin','<i class="shelfMark '+mode+'">'+icon(mode)+'</i>')
+        empty.querySelector('p').textContent='支持离线创作，随时接入模型。'
+        if(mode==='creative')row.querySelector('[data-do="new"]').innerHTML=icon('plus')+'新建 Skill 项目'
+      }
       empty.prepend(description)
       empty.append(row)
     }
@@ -997,11 +1059,17 @@ function room(){
   if(phone&&!role){
     const voice=(window.MaguaSpeech?.android||window.speechSynthesis)?button('listen','朗读','flat'):''
     const dictate=window.MaguaSpeech&&'processLocally' in ((window.SpeechRecognition||window.webkitSpeechRecognition)?.prototype||{})?button('dictate','听写','flat'):''
+    const tool=(action,title,glyph)=>'<button type="button" class="flat writeTool" data-do="'+action+'" aria-label="'+title+'" title="'+title+'">'+icon(glyph)+'</button>'
     content=(mode==='fanfic'?'<details class="source"><summary>原作 · 只读</summary>'+esc(project.source)+'</details>':'')+
       '<textarea aria-label="'+(mode==='creative'?'文件内容':'正文')+'" placeholder="从这里开始写…" class="page" id="page">'+esc(u.text)+'</textarea>'+
-      '<div class="row metrics"><small id="count"></small><small class="fill" id="status"></small>'+voice+dictate+button('phone:more','更多','flat')+'</div>'+
-      '<div class="row foot">'+button('partner',icon('roleplay')+'对话记录','flat')+button('proposal',current.proposal?'查看候选':'写候选稿','flat')+
-      (mode==='creative'?button('trial','试跑指令'):button('phone:tools',icon('phone')+'手机助手','flat'))+'</div>'+agent.bar(u.input,true)
+      (appleUI?
+        '<div class="row metrics"><small id="count"></small><small class="fill" id="status"></small>'+voice+dictate+button('phone:more','更多','flat')+'</div>'+
+        '<div class="row foot">'+button('partner',icon('roleplay')+'对话记录','flat')+button('proposal',current.proposal?'查看候选':'写候选稿','flat')+
+        (mode==='creative'?button('trial','试跑指令'):button('phone:tools',icon('phone')+'手机助手','flat'))+'</div>':
+        '<div class="row metrics"><small id="count"></small><small class="fill" id="status"></small>'+voice+dictate+
+        (current.proposal?button('proposal','看候选','flat reviewDraft'):tool('proposal','写候选稿','pen'))+
+        (mode==='creative'?tool('trial','试跑指令','creative'):tool('phone:tools','手机助手','phone'))+
+        tool('phone:more','更多'+space[mode][3]+'工具','more')+'</div>')+agent.bar(u.input,true)
   }
   screenRoot.innerHTML=top(project.title,'返回')+'<div class="stack">'+tabs+content+cloudRow()+'</div>'
   if(phone&&!role){
@@ -1039,11 +1107,12 @@ function connection(){
 }
 function chat(){
   if(phone){
-    const lines=current.messages.map(([who,text])=>'<div class="talkLine '+(who==='我'?'sent':'')+'"><small>'+esc(who)+'</small><div>'+esc(text)+'</div></div>').join('')
+    const lines=current.messages.map(([who,text])=>who==='我'||who==='Magua'||who==='麻瓜'?agent.say(who,text):
+      '<div class="block"><small>'+esc(who)+'</small><div>'+esc(text)+'</div></div>').join('')
     sheet(mode==='fanfic'?'讨论这条分支':'和麻瓜讨论','<small class="talkHint">'+esc(project.title)+' · '+esc(current.name)+'</small>'+
       '<div class="talkLog">'+(lines||'<div class="talkBlank"><b>想怎么往下写？</b><p>可以讨论剧情，也可以试写一段。候选稿需你确认后才会写进正文。</p></div>')+'</div>'+
       '<div class="talkActions">'+button('note','记下想法','flat')+button('phone:discuss','手机助手','flat')+button('suggest','试写候选','flat')+'</div>'+
-      '<div class="agentBar"><textarea rows="1" id="input" enterkeyhint="enter" aria-label="输入讨论内容" placeholder="问问麻瓜…">'+esc(current.input)+'</textarea>'+button('ask','发送','primary')+'</div>')
+      '<div class="agentBar"><textarea rows="1" id="input" enterkeyhint="enter" aria-label="输入讨论内容" placeholder="问问麻瓜…">'+esc(current.input)+'</textarea><button data-do="ask" class="primary talkSend" aria-label="发送">'+icon('arrow')+'</button></div>')
     modal.classList.add('talkPage','bookDiscussion')
     $('.talkLog').scrollTop=$('.talkLog').scrollHeight
     return
@@ -1072,7 +1141,8 @@ async function send(){
   review=null
   const u=current
   sheet('正在等待回复','<small>离开后将忽略本次回复，已发送的请求可能计费。</small>')
-  const answer=await call('model',{text:r.text,key})
+  const response=await call('model',{text:r.text,key})
+  const answer=agent&&r.kind==='ask'?agent.visibleAnswer(response):response
   if(session!==r.session || !modal.open || !answer?.trim())return
   if(r.kind==='suggest')u.proposal={...r.base,text:answer}
   if(r.q)u.messages.push(['我',r.q])
@@ -1293,7 +1363,7 @@ document.addEventListener('input',e=>{
   const {id,value}=e.target
   if(['bookQuestion','agentDraft','homePrompt','input'].includes(id)&&phone){
     const node=e.target
-    if(node.closest('.agentBar')){node.style.height='auto';node.style.height=Math.min(106,node.scrollHeight+2)+'px'}
+    if(node.closest('.agentBar'))agent.fit(node)
     if(id==='homePrompt'){journal.setDraft('home',value);return}
     if(id==='agentDraft'){agent.input(value);return}
   }
@@ -1340,6 +1410,9 @@ document.addEventListener('click',e=>{
   if(composing&&b.closest('.agentBar'))return
   void run(b.dataset.do,Number(b.dataset.index))
 })
+modal.addEventListener('click',e=>{
+  if(e.target===modal&&modal.querySelector('.actionList')&&e.clientY<modal.getBoundingClientRect().top)void run('close')
+})
 modal.addEventListener('cancel',e=>{e.preventDefault();void run('close')})
 $('#error').onclick=async()=>{error('');if(pending)await persist()}
 window.maguaBack=()=>{
@@ -1348,6 +1421,13 @@ window.maguaBack=()=>{
   if(modal.open)void run('close')
   else if(mode)void run('back')
   else return false
+  return true
+}
+// An Android selection may propose local steps. Never replace a sheet, touch the editor or send a model request.
+if(phone)window.maguaSelection=text=>{
+  if(working||friends||modal.open||document.hidden||mode||typeof text!=='string')return false
+  if(!text.trim()||text.length>240||/[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u.test(text))return false
+  phone.tools(text.trim(),'',true)
   return true
 }
 home()

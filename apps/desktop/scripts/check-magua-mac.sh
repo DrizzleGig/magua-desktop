@@ -28,7 +28,8 @@ node apps/desktop/scripts/probe-mac-workspace.mjs
 node apps/companion/stage-desktop-chat.mjs
 git diff --exit-code --stat -- apps/desktop/resources/companion
 pnpm run "package:desktop:mac:$arch:unsigned"
-node --import tsx --test apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs
+node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs \
+  apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
 # Exercise the POSIX lock, link and native helper cases that Windows skips.
@@ -53,7 +54,7 @@ test "$(lipo -archs "$exe")" = "$cpu"
 codesign --verify --deep --strict "$mount/Magua.app"
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 test ! -f "$resources/app-update.yml"
-for path in account/session.mjs account/projection.mjs friends/persona.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
+for path in account/session.mjs account/client.mjs account/projection.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
   cmp "apps/desktop/resources/companion/$path" "$resources/companion/$path"
 done
 ELECTRON_RUN_AS_NODE=1 "$exe" -e '

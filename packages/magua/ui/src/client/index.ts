@@ -713,7 +713,8 @@ export function apply(ctx: Context): void {
         listChapters: bookId => call(ctx.remote.novel.listChapters(bookId)),
         searchBook: (bookId, query, limit, offset) => call(ctx.remote.novel.searchBook(bookId, query, limit, offset)),
         searchBookAll: (bookId, query) => call(ctx.remote.novel.searchBookAll(bookId, query)),
-        createChapter: (bookId, title) => call(ctx.remote.novel.createChapter(bookId, { title })),
+        createChapter: (bookId, title, syncReceipt) =>
+          call(ctx.remote.novel.createChapter(bookId, syncReceipt === undefined ? { title } : { title, syncReceipt })),
         renameChapter: (bookId, chapterId, title) =>
           mutate(bookId, chapterId, ctx.remote.novel.renameChapter(bookId, chapterId, title)),
         moveChapter: (bookId, chapterId, offset) =>

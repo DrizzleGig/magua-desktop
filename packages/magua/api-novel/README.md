@@ -17,6 +17,7 @@ Magua 小说领域的 Remote 命名空间：产品客户端通过 `ctx.remote.no
 - `readDraftReviews(bookId, chapterId)` 仅向所有者提供 `DraftReviewSnapshot`。它包含作品名、章节、候选、可核对的基线正文和可选的恢复来源。聊天和写作台共用此只读方法。历史原稿缺失时界面必须标出改用当前正文比较。旧 `listDrafts` 保留。
 - 仅所有者可用 `settleChapter(bookId, chapterId)` 核对未确认的写入。它可能完成已落盘的提交日志，返回该章当前版本和正文。核对失败时继续保留手稿并重试核对，不能假定原写入已撤销。
 - `listBooks` / `getBook` / `createBook`。
+- 桌面接收章节时，`createChapter` 可附带一次性的随机标记 `syncReceipt`。若进程在建章回执到达前退出，重开后可由 `settleChapter` 读回该标记。普通手动建章沿用原参数。标记仅供本机匹配，账号同步数据不携带它。
 - `getOriginSnapshot`：只读查询一本书导入 TXT 时捕获的 `OriginSnapshot`（`version`、`sourceName`、`sourceHash`、`capturedAt`、`chars`、`textHash`、`text`）；无快照返回 `null`，书不存在或快照损坏/不属于该书时映射为 `novel/rejected`（`BOOK_NOT_FOUND` / `INVALID_INPUT`）。没有写入或更新快照的 Remote 方法；快照原文不进入任何模型 prompt 或候选证据。
 - `listChapters` / `createChapter` / `readChapter` / `writeChapter`。
 - `listDrafts` 读取候选。仅所有者可以调用 `applyDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)` 或 `discardDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)`。调用方从审阅界面取得选定章节、候选基线和未经裁剪的候选正文。书库在写入前逐字核对候选正文。客户端与 Host 需要配套更新。缺少正文的四参数请求和缺少目标的旧请求均被拒绝，需重新打开章节核对。遇到 `novel/conflict` 保留手稿和候选。回执不明时先重读章节、候选与历史，禁止自动重放。
