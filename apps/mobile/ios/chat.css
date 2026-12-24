@@ -18,3 +18,146 @@
   :host(.handsetChat) #room .thread { padding-block:3px }
   :host(.handsetChat) #room .footnote { display:none }
 }
+
+/* Use the same controls as ordinary chat while retaining character identity and backgrounds. */
+:host(.handsetChat) {
+  --ink:#202025; --paper:#fff; --sub:#696973; --line:#e7e7ed; --pale:#f0ebfa;
+  --rose:#6847a9; --surface:#f4f4f7; --sent:#eae2fb; --control:#24232b; --on-control:#fff;
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+}
+:host(.handsetChat) :is(button,input,textarea,select) { font-family:inherit; -webkit-tap-highlight-color:transparent }
+:host(.handsetChat) #room .top {
+  padding-inline:6px; gap:3px; min-height:56px; background:var(--paper); border-color:var(--line)
+}
+:host(.handsetChat) #room .top .ic, :host(.handsetChat) #room .top button {
+  min-height:44px; min-width:44px; color:var(--ink)
+}
+:host(.handsetChat) #room .top h2 { font-size:17px; font-weight:600 }
+:host(.handsetChat) #room .top small { font-size:12px; color:var(--sub) }
+:host(.handsetChat) #room .top [data-act="pace"] {
+  font-size:12px; padding:0 10px; background:transparent; position:relative;
+  isolation:isolate; color:var(--rose); white-space:nowrap
+}
+:host(.handsetChat) #room .top [data-act="pace"]::before {
+  content:""; position:absolute; inset:7px 0; z-index:-1; background:var(--pale); border-radius:18px
+}
+:host(.handsetChat) #room .thread.mist {
+  background:linear-gradient(#f4f4f7fa,#f4f4f7e9 50%,#f4f4f7ca),url(ferry.png) center 46%/cover
+}
+:host(.handsetChat) #room .message { margin-bottom:16px; gap:10px }
+:host(.handsetChat) #room .message .avatar { width:36px; height:36px; border-radius:12px; overflow:hidden }
+:host(.handsetChat) #room .bubble {
+  color:var(--ink); background:var(--paper); font-size:16px; line-height:1.58;
+  padding:10px 14px; border-radius:6px 18px 18px; border:none; box-shadow:0 1px 3px #10102008
+}
+:host(.handsetChat) #room .mine .bubble { border-radius:18px 6px 18px 18px; background:var(--sent) }
+:host(.handsetChat) #room .quoteLink { border-radius:10px; color:var(--sub); background:var(--surface) }
+:host(.handsetChat) #room .composer.compactChat,
+:host(.handsetChat) #room .composer.compactChat.quoting {
+  display:grid; grid-template-columns:44px minmax(0,1fr) 44px; gap:0 6px; align-items:end;
+  padding:8px 10px; background:var(--paper); border-top:1px solid var(--line); position:relative; overflow:visible
+}
+:host(.handsetChat) #room .composer.compactChat>.row { display:contents }
+:host(.handsetChat) #room .composer.compactChat>.row>.fill { display:none }
+:host(.handsetChat) #room .composer.compactChat .chatTools {
+  grid-column:1; grid-row:2; position:static; padding:0; margin:0; border:none; background:none;
+  width:44px; height:44px; overflow:visible; white-space:normal
+}
+:host(.handsetChat) .chatTools summary {
+  list-style:none; cursor:pointer; display:grid; place-items:center; color:var(--ink);
+  padding:0; margin:0; border-radius:50%; width:44px; height:44px
+}
+:host(.handsetChat) .chatTools summary::-webkit-details-marker { display:none }
+:host(.handsetChat) .chatTools summary svg {
+  width:36px; height:36px; padding:6px; border-radius:50%; background:var(--surface)
+}
+:host(.handsetChat) .chatTools[open] summary svg { transform:rotate(45deg) }
+:host(.handsetChat) #room .composer.compactChat textarea#draft {
+  grid-column:2; grid-row:2; min-height:44px; font-size:16px; line-height:24px; width:100%;
+  border:1px solid var(--line); border-radius:22px; padding:9px 15px; background:var(--surface);
+  color:var(--ink); outline:0; caret-color:var(--rose); resize:none; margin:0
+}
+:host(.handsetChat) #room .composer.compactChat textarea#draft:focus { border-color:var(--sub) }
+:host(.handsetChat) #room .composer.compactChat .row [data-act=send] {
+  grid-column:3; grid-row:2; background:transparent; padding:0; width:44px;
+  height:44px; border-radius:50%; color:var(--on-control); display:grid; place-items:center
+}
+:host(.handsetChat) #room .composer.compactChat [data-act=send] svg {
+  width:36px; height:36px; padding:7px; border-radius:50%; background:var(--control)
+}
+:host(.handsetChat) #room .composer.compactChat:has(#draft:placeholder-shown) [data-act=send] svg {
+  color:var(--sub); background:var(--surface)
+}
+:host(.handsetChat) #room .composer.compactChat.quoting .draftQuote {
+  grid-column:1/-1; grid-row:1; display:flex; height:44px; margin:0 4px 5px;
+  border-radius:12px; background:var(--surface)
+}
+:host(.handsetChat) #room .composer.compactChat .chatOptions {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; position:absolute; z-index:8;
+  bottom:calc(100% + 5px); left:10px; width:min(calc(100% - 20px),350px); padding:10px;
+  border-radius:20px; border:1px solid var(--line); background:var(--paper); box-shadow:0 10px 32px #10101819
+}
+:host(.handsetChat) #room .composer.compactChat .chatOptions button {
+  display:flex; flex-direction:column; width:100%; height:auto; min-height:64px;
+  grid-column:auto; grid-row:auto; gap:7px; padding:7px 2px; color:var(--ink);
+  font-size:13px; font-weight:500; line-height:1.35; border-radius:14px; white-space:normal
+}
+:host(.handsetChat) #room .chatOptions .ic svg { width:23px; height:23px; color:var(--rose) }
+:host(.handsetChat) #room .chatOptions .ic:active { background:var(--surface) }
+:host(.handsetChat) #inbox .ibhead { padding:14px 18px 10px }
+:host(.handsetChat) #inbox .ibhead h1 { font:650 24px/1.35 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif }
+:host(.handsetChat) #inbox .search { background:var(--surface); border-radius:14px; min-height:44px; border:none }
+:host(.handsetChat) #inbox .chatrow { border-color:var(--line); padding:14px 16px; box-shadow:none }
+:host(.handsetChat) #overlay { padding-inline:18px; background:var(--paper); color:var(--ink) }
+:host(.handsetChat) #overlay .head { padding-block:4px; min-height:52px; background:var(--paper); border:0 }
+:host(.handsetChat) #overlay .head h2 { color:var(--ink); font-size:17px; font-family:inherit }
+:host(.handsetChat) #overlay .head button { min-height:44px; color:var(--ink) }
+:host(.handsetChat) #overlay .stack { gap:16px }
+:host(.handsetChat) #overlay .stack label { font-size:15px; color:var(--ink) }
+:host(.handsetChat) #overlay .field, :host(.handsetChat) #overlay .stack :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+  padding:12px 14px; border:1px solid transparent; background:var(--surface);
+  border-radius:14px; color:var(--ink); font-size:16px; min-height:46px
+}
+:host(.handsetChat) #overlay .stack .field:focus { border-color:var(--sub); outline:none }
+:host(.handsetChat) #overlay .primary { background:var(--control); color:var(--on-control); border-radius:18px; min-height:46px }
+:host(.handsetChat) #overlay :is(small,.muted) { color:var(--sub); line-height:1.55 }
+:host(.handsetChat) #overlay details { border-radius:14px; background:var(--surface) }
+:host(.handsetChat) :is(button,summary):focus-visible { outline-offset:-2px }
+@media(prefers-color-scheme:dark) {
+  :host(.handsetChat) {
+    --ink:#f5f4f7; --paper:#19191c; --sub:#b1b1ba; --line:#353539; --pale:#342941;
+    --rose:#c6adff; --surface:#28282c; --sent:#49376b; --control:#f1f0f6; --on-control:#1f1f22
+  }
+  :host(.handsetChat) #room .thread.mist {
+    background:linear-gradient(#15151afc,#141416ed 55%,#181822d8),url(ferry.png) center 46%/cover
+  }
+  :host(.handsetChat) #room .bubble { background:var(--surface) }
+  :host(.handsetChat) #room .mine .bubble { background:var(--sent) }
+}
+@media(max-width:355px) {
+  :host(.handsetChat) #room .top { gap:0; padding-inline:2px }
+  :host(.handsetChat) #room .top [data-act=pace] { padding-inline:5px }
+  :host(.handsetChat) #room .composer.compactChat { padding-inline:6px; gap:0 3px }
+}
+@media(max-height:410px) {
+  :host(.handsetChat) #room .top { height:44px; min-height:44px }
+  :host(.handsetChat) #room .composer.compactChat, :host(.handsetChat) #room .composer.compactChat.quoting { padding-block:3px }
+  :host(.handsetChat) #room .bubble { padding-block:7px }
+}
+@media(min-width:560px) and (max-height:320px) {
+  :host(.handsetChat) #room .composer.compactChat.quoting { grid-template-columns:44px minmax(112px,.7fr) minmax(140px,1fr) 44px }
+  :host(.handsetChat) #room .composer.compactChat.quoting .draftQuote { grid-column:2; grid-row:2; margin:0 2px }
+  :host(.handsetChat) #room .composer.compactChat.quoting textarea#draft { grid-column:3 }
+  :host(.handsetChat) #room .composer.compactChat.quoting .row [data-act=send] { grid-column:4 }
+}
+@media(max-height:230px) {
+  :host(.handsetChat) #room .composer.compactChat .chatOptions { padding:2px 6px }
+  :host(.handsetChat) #room .composer.compactChat .chatOptions button { min-height:44px; flex-direction:row; gap:3px }
+}
+
+:host(.handsetChat) #overlay .lite { background:var(--surface); color:var(--ink) }
+:host(.handsetChat) #overlay .tint { background:var(--pale); color:var(--rose) }
+:host(.handsetChat) #overlay .stack .wide { min-height:46px; line-height:1.5 }
+:host(.handsetChat) #overlay .head button:focus:not(:focus-visible) { outline:none }
+:host(.handsetChat) #room .thread.night .bubble { color:var(--ink) }
+:host(.handsetChat) #room .chatTools summary:focus-visible { outline:2px solid var(--rose) }

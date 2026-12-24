@@ -48,13 +48,83 @@ try {
   await tap('phone:continue')
   await wait(()=>$('#page'))
   if ($('#page').value !== initial+(offline?added:'')) return 'resume-mismatch'
-  if (offline) return 'reopened'
-  phase = 'upload'
-  $('#page').value += added
-  $('#page').dispatchEvent(new Event('input',{bubbles:true}))
-  await wait(()=>$('#status').textContent === '已同步')
-  const received = (await peer.sync(base,Book.id))?.next
-  const units = received?.records[0]?.units
-  if (units?.length!==2 || units[1].text!==initial+added || !units[0].text.includes('周五')) return 'peer-mismatch'
-  return 'saved'
+  if (!offline) {
+    phase = 'upload'
+    $('#page').value += added
+    $('#page').dispatchEvent(new Event('input',{bubbles:true}))
+    await wait(()=>$('#status').textContent === '已同步')
+    const received = (await peer.sync(base,Book.id))?.next
+    const units = received?.records[0]?.units
+    if (units?.length!==2 || units[1].text!==initial+added || !units[0].text.includes('周五')) return 'peer-mismatch'
+  }
+  phase = 'friends'
+  await tap('back')
+  await wait(()=>$('#screen.shelf'))
+  await tap('back')
+  await wait(()=>$('#homePrompt'))
+  const root=()=>$('.handsetChat')?.shadowRoot
+  const find=selector=>root()?.querySelector(selector)
+  async function act(action) {
+    if(action==='memory' && !find('.chatTools[open]')) {
+      await wait(()=>find('.chatTools summary'))
+      find('.chatTools summary').click()
+    }
+    const selector='[data-act="'+action+'"]'
+    await wait(()=>find(selector))
+    find(selector).click()
+    await pause()
+  }
+  const receivedLine='周六我在桥边等你。', receivedNote='带蓝伞，周六见。'
+  if (!offline) {
+    await tap('phone:lastChat')
+    await act('card')
+    await wait(()=>find('#cardName'))
+    find('#cardName').value='季青'
+    find('#rel-persona').value='说话简短，记得约定。'
+    find('#rel-address').value='舟舟'
+    await act('saveCard:')
+    await wait(()=>find('#draft'))
+    await act('memory')
+    await wait(()=>find('#memo'))
+    find('#memo').value='周五在桥边碰面。'
+    find('[data-act^="rememberNote:"]').click()
+    await wait(()=>!find('#overlay').open)
+    find('#draft').value='带伞吗？'
+    find('#draft').dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+    await act('send')
+    await wait(()=>find('.message.mine'))
+    await act('home')
+    await wait(()=>$('#homePrompt')&&!root())
+    phase='friend-upload'
+    await wait(()=>$('#accountStatus').textContent.match(/已同步/g)?.length===2)
+    let copy,key
+    for (let attempt=0;attempt<18;attempt++) {
+      const remote=await peer.sync({format:1,generation:0,records:[],mode:'roleplay'},Book.id)
+      copy=remote?.next
+      key=Object.keys(copy?.friends?.people||{}).find(k=>copy.friends.people[k].name==='季青')
+      if (key && copy.friends.rooms[key].messages.some(m=>m[1]==='带伞吗？')) break
+      await new Promise(resolve=>setTimeout(resolve,650))
+    }
+    const room=copy?.friends?.rooms[key]
+    if (room?.card.address!=='舟舟'||room.memo!=='周五在桥边碰面。'||room.messages[0]?.[1]!=='带伞吗？') return 'friend-mismatch'
+    phase='friend-return'
+    room.memo=receivedNote
+    room.messages.push([key,receivedLine,Book.id()])
+    room.changed=Date.now()
+    await peer.sync(copy,Book.id)
+    window.dispatchEvent(new CustomEvent('maguaForeground',{detail:true}))
+  }
+  phase = offline?'friend-reopen':'friend-pull'
+  await tap('phone:lastChat')
+  await wait(()=>find('#draft'))
+  await wait(()=>[...root().querySelectorAll('#messages .bubble')].some(b=>b.textContent===receivedLine))
+  await act('memory')
+  await wait(()=>find('#memo')?.value===receivedNote)
+  await act('close')
+  await act('home')
+  await wait(()=>$('#homePrompt')&&!root())
+  await tap('phone:continue')
+  await wait(()=>$('#page'))
+  if ($('#page').value!==initial+added) return 'shelf-mismatch'
+  return offline?'reopened':'saved'
 } catch { return phase+'-failed' }

@@ -72,6 +72,8 @@
 
   function back() {
     if (!client || composing) return false
+    const tools = chat()?.querySelector('.chatTools[open]')
+    if (tools) { tools.open = false; return true }
     if (client.endGuide()) return true
     const field = active()
     if (input(field)) { field.blur(); return true }
@@ -141,4 +143,180 @@
   window.addEventListener('resize',()=>requestAnimationFrame(fit))
   document.addEventListener('focusin',()=>requestAnimationFrame(fit))
   window.maguaIPhone = {connect(api){client=api},back,shortcut,tools}
+})()
+
+// Keep presentation on the iPhone side. Move existing controls so the shared
+// controller still owns actions, disabled states, text selection and drafts.
+;(() => {
+  'use strict'
+  const glyph = (paths) => '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.85" aria-hidden="true"><path d="'+paths+'"/></svg>'
+  const up = glyph('M12 20V4M5 11l7-7 7 7')
+  const pencil = glyph('M13 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-7M16.5 4.5l3 3M10 11l8.3-8.3a2.12 2.12 0 0 1 3 3L13 14l-4 1z')
+  const add = glyph('M5 12h14M12 5v14')
+  function compact(button, label, symbol) {
+    if (!button || button.classList.contains('iosIcon')) return
+    button.setAttribute('aria-label',label)
+    button.title = label
+    button.classList.add('iosIcon')
+    if (symbol) button.innerHTML = symbol
+    else for (const node of [...button.childNodes]) if (node.nodeType===3) node.remove()
+  }
+  function observe(node, render) {
+    if (!node) return
+    const observer = new MutationObserver(render)
+    observer.observe(node,{childList:true})
+    render()
+  }
+
+  const screen = document.getElementById('screen')
+  const sheet = document.getElementById('sheet')
+  document.addEventListener('keydown',event=>{
+    if (event.key==='Tab') document.documentElement.classList.add('keyboardNav')
+  },true)
+  document.addEventListener('pointerdown',()=>document.documentElement.classList.remove('keyboardNav'),true)
+  function editorTools() {
+    const metrics=screen.querySelector('.metrics')
+    const title=screen.querySelector('nav span')
+    const foot=screen.querySelector('.foot')
+    const count=metrics?.querySelector('#count')
+    const state=metrics?.querySelector('#status')
+    if (!title || !foot || !count || !state) return
+    const line=document.createElement('span')
+    line.className='editorTitle'
+    title.replaceWith(line)
+    line.append(title,metrics)
+    if (screen.querySelector('.agentBar [data-do="partner"]')) foot.querySelector('[data-do="partner"]')?.remove()
+    const listen=metrics.querySelector('[data-do="listen"]')
+    const dictate=metrics.querySelector('[data-do="dictate"]')
+    // The speech controller replaces the label when playback starts and ends.
+    const more=metrics.querySelector('[data-do="phone:more"]')
+    compact(more,'更多',glyph('M4 12h.6m7.1 0h.6m7.1 0h.6').replace('1.85','3.3'))
+    for(const control of [listen,dictate,more]) if(control) foot.append(control)
+    foot.classList.add('editorTools')
+  }
+  const settingIcons = {
+    display:'M2 18l6-13 6 13M4 14h8M15 10h7M18.5 10v8',
+    modelSettings:'M14.5 14.5a6.5 6.5 0 1 0-5-5L2 17v5h5v-3h3v-3l1.8-1.8M16 8h.3',
+    tools:'M8 2h8q3 0 3 3v14q0 3-3 3H8q-3 0-3-3V5q0-3 3-3M11 18h2',
+    profile:'M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0',
+    replies:'M4 17a8 8 0 0 1-1-5c0-5 4-9 9-9s9 4 9 9-4 9-9 9a9 9 0 0 1-5-1l-4 1zM8 10h8m-8 4h5',
+    devices:'M6 18a4.5 4.5 0 0 1-.5-9 7 7 0 0 1 13.5 1 4 4 0 0 1-1 8M12 11v10m-4-6 4-4 4 4',
+    storage:'M3 4h18v5H3zM5 9v11h14V9M10 13h4'
+  }
+  function decorateSettings() {
+    if(!sheet.querySelector('[data-do="phone:display"]')) return
+    for(const row of sheet.querySelectorAll('.listing')) {
+      const name=row.dataset.do?.split(':').at(-1)
+      const shape=Object.hasOwn(settingIcons,name) && settingIcons[name]
+      if (!shape || row.querySelector('.settingIcon')) continue
+      const icon=document.createElement('span')
+      icon.className='settingIcon'
+      icon.setAttribute('aria-hidden','true')
+      icon.innerHTML=glyph(shape)
+      row.prepend(icon)
+    }
+  }
+  observe(screen,()=>{
+    const header = screen.querySelector('.brand')
+    if (header) {
+      compact(header.querySelector('[data-do="agent:history"]'),'对话记录')
+      compact(header.querySelector('[data-do="phone:settings"]'),'设置')
+      const mark=header.querySelector('img')
+      if (mark) screen.querySelector('.welcome')?.prepend(mark)
+      const home=screen.querySelector('#homePrompt')
+      if (home) home.placeholder='给麻瓜发消息'
+    }
+    if (screen.classList.contains('writing')) {
+      compact(screen.querySelector('nav button:first-child'),'返回')
+      compact(screen.querySelector('nav [data-do="phone:settings"]'),'设置')
+      editorTools()
+    } else if (screen.querySelector('nav [data-do="back"]')) {
+      compact(screen.querySelector('nav [data-do="back"]'),'首页')
+      compact(screen.querySelector('nav [data-do="phone:settings"]'),'设置')
+    }
+  })
+  observe(sheet,()=>{
+    const head=sheet.firstElementChild
+    if (!head?.matches('.row')) return
+    const prev=head.querySelector('button')
+    if (prev?.querySelector('svg')) compact(prev,'返回')
+    if (!sheet.classList.contains('talkPage')) { decorateSettings(); return }
+    const bar=sheet.querySelector('.agentBar')
+    if (sheet.classList.contains('bookDiscussion')) {
+      compact(bar?.querySelector('[data-do="ask"]'),'发送',up)
+      return
+    }
+    const actions=sheet.querySelector('.talkActions')
+    if (!actions || actions.parentNode===head) return
+    compact(actions.querySelector('[data-do="agent:history"]'),'对话记录')
+    compact(actions.querySelector('[data-do="agent:new"]'),'新对话',pencil)
+    head.append(actions)
+    const mark = document.createElement('img')
+    mark.src='magua.png'
+    mark.alt=''
+    head.querySelector('h2')?.prepend(mark)
+    const draft=bar?.querySelector('textarea')
+    if (draft) draft.placeholder='给麻瓜发消息'
+    const log=sheet.querySelector('.talkLog')
+    if (log) log.scrollTop=log.scrollHeight
+  })
+
+  const friendRoot = () => document.querySelector('.handsetChat')?.shadowRoot
+  const seen = new WeakSet()
+  function prepareTools(room) {
+    const bar=room.querySelector('.composer')
+    if (!bar || bar.querySelector('.chatTools')) return
+    const send=bar.querySelector('[data-act="send"]')
+    const controls=[...bar.querySelectorAll('button[data-act]')].filter(button=>
+      ['stickers','expandDraft','memory','members'].includes(button.dataset.act))
+    if (!send || controls.length!==3) return
+    const menu=document.createElement('details')
+    menu.className='chatTools'
+    menu.innerHTML='<summary aria-label="聊天工具" title="聊天工具">'+add+'</summary><div class="chatOptions"></div>'
+    const tray=menu.lastElementChild
+    for(const button of controls) {
+      const name=button.getAttribute('aria-label')||button.title
+      if (name) button.append(document.createTextNode(name))
+      tray.append(button)
+    }
+    menu.addEventListener('toggle',()=>{
+      if (menu.open && bar.querySelector('textarea')===friendRoot()?.activeElement) bar.querySelector('textarea').blur()
+    })
+    tray.addEventListener('click',event=>{
+      if(event.target.closest('button')&&!event.defaultPrevented) menu.open=false
+    })
+    bar.append(menu)
+    bar.classList.add('compactChat')
+    compact(send,'发送',up)
+  }
+  observe(document.body,()=>{
+    const root = friendRoot()
+    if (!root || seen.has(root)) return
+    seen.add(root)
+    const app=root.getElementById('app')
+    function decorate() {
+      const room=root.getElementById('room')
+      if (room) prepareTools(room)
+    }
+    const observer=new MutationObserver(records=>{
+      if (records.some(record=>record.target===app || record.target.id==='room' ||
+          [...record.addedNodes].some(node=>node.nodeType===1 && (node.id==='room'||node.matches('.composer')||node.querySelector('.composer'))))) decorate()
+    })
+    observer.observe(app,{childList:true,subtree:true})
+    decorate()
+  })
+  document.addEventListener('pointerdown',event=>{
+    const menu=friendRoot()?.querySelector('.chatTools[open]')
+    if (menu && !event.composedPath().includes(menu)) menu.open=false
+  },true)
+  document.addEventListener('keydown',event=>{
+    if (event.key!=='Escape') return
+    const menu=friendRoot()?.querySelector('.chatTools[open]')
+    if (menu) {
+      event.stopImmediatePropagation()
+      event.preventDefault()
+      menu.open=false
+      menu.querySelector('summary').focus()
+    }
+  },true)
 })()

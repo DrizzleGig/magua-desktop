@@ -106,31 +106,41 @@ for expected in saved reopened; do
   if [[ "$lab" == 1 && "$expected" == reopened ]]; then export SIMCTL_CHILD_MAGUA_LAB_OFFLINE=1; fi
   xcrun simctl launch "$device" "$bundle"
   echo "Testing $expected"
-  for attempt in {1..165}; do
-    if [[ "$(cat "$home/tmp/result.txt" 2>/dev/null || true)" == "$expected" ]]; then break; fi
-    if grep -Eq '^(failed|[a-z-]*failed|[a-z-]*mismatch|[a-z-]*missing)$' "$home/tmp/result.txt" 2>/dev/null; then break; fi
+  for attempt in {1..225}; do
+    if [[ -s "$home/tmp/result.txt" ]]; then
+      result=$(<"$home/tmp/result.txt")
+      if [[ "$result" == "$expected" ]]; then break; fi
+      if [[ "$expected" != reopened || "$result" != saved ]]; then break; fi
+    fi
+    if (( attempt % 30 == 0 )); then
+      echo "Waiting for $expected, poll $attempt"
+      for stage in home settings style tools pace chat agent writing relaunch; do
+        if test -s "$home/tmp/$stage.png"; then echo "Finished $stage"; fi
+      done
+    fi
     sleep 1
   done
+  if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
+    mkdir -p "$MAGUA_SCREENS"
+    for stage in home settings style tools pace chat agent writing relaunch; do
+      if test -s "$home/tmp/$stage.png"; then cp "$home/tmp/$stage.png" "$MAGUA_SCREENS/"; fi
+    done
+  fi
+  echo "Capturing $expected"
+  if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
   xcrun simctl io "$device" screenshot "$work/$expected.png"
   if [[ -n "${MAGUA_SCREENS:-}" ]]; then
     mkdir -p "$MAGUA_SCREENS"
     cp "$work/$expected.png" "$MAGUA_SCREENS/"
   fi
-  if ! grep -qx "$expected" "$home/tmp/result.txt"; then
-    grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true
-    for stage in home settings style tools pace chat agent writing relaunch; do
-      if test -s "$home/tmp/$stage.png"; then echo "Finished $stage"; fi
-    done
-    exit 1
-  fi
+  grep -qx "$expected" "$home/tmp/result.txt"
   xcrun simctl terminate "$device" "$bundle"
+  if [[ "$lab" == 1 ]]; then echo "Verified chapter text, friend, reply and memory ($expected)"; fi
   echo "Magua: $expected"
 done
 
 if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
-  mkdir -p "$MAGUA_SCREENS"
   for name in home settings style tools pace chat agent writing relaunch; do
-    test -s "$home/tmp/$name.png"
-    cp "$home/tmp/$name.png" "$MAGUA_SCREENS/$name.png"
+    test -s "$MAGUA_SCREENS/$name.png"
   done
 fi

@@ -60,7 +60,7 @@ jobs:
           xcrun simctl bootstatus "$device" -b
       - name: Verify save and cold launch
         if: matrix.check != 'unsigned'
-        timeout-minutes: 9
+        timeout-minutes: 13
         run: |
           export MAGUA_SCREENS="$RUNNER_TEMP/output/screens"
           bash "$RUNNER_TEMP/phone/verify-simulator.sh" ${LAB_FLAG:-} verify

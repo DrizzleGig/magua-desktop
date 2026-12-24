@@ -87,6 +87,12 @@ if(!existing){
  f('#name').value='裴舟'
  await tap('confirmAdd')
  await until(()=>f('#draft'))
+ checkpoint='chat-tools'
+ const more=await until(()=>f('.chatTools summary'))
+ more.click()
+ const tray=await until(()=>f('.chatTools[open]'))
+ if(tray.querySelectorAll('button[data-act]').length!==3||f('#draft').getBoundingClientRect().width<innerWidth*.54)return 'chat-layout-mismatch'
+ more.click()
  await tap('pace')
  await capture('pace')
  checkpoint='credential-write'
@@ -129,6 +135,7 @@ if(!existing){
  entry.dispatchEvent(new Event('input',{bubbles:true}))
  await click(d('agent:send'))
  await until(()=>q('.talkLog')?.textContent.includes('老地方等你'))
+ if(!q('#sheet>.row .talkActions')||q('.talkLog .talkLine img')?.getBoundingClientRect().width>0)return 'agent-layout-mismatch'
  await capture('agent')
  const unsent=await until(()=>q('#agentDraft:not([disabled])'))
  unsent.value='这条只属于渡口的对话'
@@ -159,6 +166,7 @@ page.value=text
 page.dispatchEvent(new Event('input',{bubbles:true}))
 await until(()=>q('#status').textContent==='已存本机')
 if(!q('#bookQuestion'))return 'composer-missing'
+if(!q('.editorTitle #status')||!q('.editorTools')||q('#page').getBoundingClientRect().height<48)return 'editor-layout-mismatch'
 await capture('writing')
 return 'saved'
 }catch{return checkpoint+'-failed'}

@@ -40,3 +40,338 @@ html.handset { -webkit-text-size-adjust:100%; overscroll-behavior:none }
   .handset #screen.writing .agentBar { display:flex }
   .handset #screen.writing .stack { gap:0 }
 }
+
+/* Shared iPhone surfaces. The native view owns both safe area insets. */
+html.handset {
+  --ios-font:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei UI",system-ui,sans-serif;
+  --ink:#202025; --sub:#686973; --accent:#6847a9; --paper:#fff;
+  --surface:#f5f5f7; --line:#e8e8ec; --pale:#f2eefb; --panel:#f5f5f7;
+  --control:#24232b; --on-control:white; --secondary:#ededf1; --key:#f0f0f2;
+  --gutter:clamp(16px,4.8vw,24px);
+}
+@media(prefers-color-scheme:dark) {
+  html.handset {
+    --paper:#161618; --ink:#f5f4f7; --sub:#aaaab4; --accent:#c6adff;
+    --surface:#242427; --pale:#322941; --line:#363639; --panel:#0e0e10;
+    --control:#f0eff5; --on-control:#1c1b22; --secondary:#343438; --key:#2a2a2e
+  }
+}
+.handset body { font-family:var(--ios-font); letter-spacing:0; line-height:1.55 }
+.handset :is(button,input,select,textarea):not(.page) { font-family:inherit }
+.handset button { min-height:44px; border-radius:14px; font-size:16px; font-weight:500; -webkit-tap-highlight-color:transparent }
+.handset .primary { background:var(--control); color:var(--on-control); font-weight:600 }
+.handset .flat { color:var(--accent) }
+.handset button.iosIcon, .handset #sheet button.iosIcon {
+  padding:0; width:44px; height:44px; flex:none; min-width:44px;
+  font-size:0; gap:0; color:var(--ink); border-radius:50%; background:transparent
+}
+.handset button.iosIcon svg { width:22px; height:22px; flex:none }
+.handset button:active:not(:disabled) { opacity:.68 }
+.handset :is(button,summary):focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
+.handset input::placeholder, .handset textarea::placeholder { color:var(--sub); opacity:.92 }
+.handset #screen nav, .handset #sheet>.row {
+  min-height:52px; padding:4px 0; gap:4px; border:none; align-items:center
+}
+.handset #screen nav span,.handset #sheet>.row h2 {
+  font:600 17px/1.4 var(--ios-font); color:var(--ink);
+  margin:0; letter-spacing:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap
+}
+.handset #sheet>.row h2 { padding:0 48px 0 0 }
+.handset #sheet>.row>.iosIcon, .handset #screen nav>.iosIcon:first-child { margin-left:-10px }
+.handset #screen nav>.iosIcon:last-child { margin-right:-10px }
+.handset #screen nav>.iosIcon:first-child svg, .handset #sheet>.row>.iosIcon svg { width:24px; height:24px }
+
+/* A single greeting and a row of workspaces above the persistent composer. */
+.handset #screen.landing .brand {
+  position:relative; display:flex; justify-content:center; align-items:center;
+  height:52px; padding:0; font:600 17px/1.3 var(--ios-font); letter-spacing:0
+}
+.handset .landing .brand button { position:absolute; top:4px; margin:0; padding:0 }
+.handset .landing .brand button:first-of-type { left:-8px }
+.handset .landing .brand button:last-of-type { right:-8px }
+.handset #screen.landing .home {
+  display:flex; flex-direction:column; align-items:stretch; gap:0;
+  padding:0 1px 14px; scrollbar-width:none
+}
+.handset .landing .home>* { flex:none }
+.handset .landing .welcome {
+  display:flex; flex-direction:column; align-items:center; text-align:center;
+  padding:clamp(14px,5.5dvh,80px) 0 clamp(14px,2.7dvh,28px)
+}
+.handset .landing .welcome img { display:block; width:66px; height:66px; object-fit:contain }
+.handset #screen.landing .welcome h1 {
+  font:650 clamp(22px,6vw,26px)/1.38 var(--ios-font); margin:14px 0 0; letter-spacing:-.025em
+}
+.handset #screen.landing .welcome p { display:none }
+.handset #screen.landing .shortcuts {
+  display:flex; justify-content:center; align-items:center; gap:12px
+}
+.handset #screen.landing .shortcuts button {
+  width:auto; padding:0 21px; height:44px; min-height:44px; background:var(--surface); color:var(--ink);
+  font-size:15px; border-radius:24px; font-weight:500; gap:7px
+}
+.handset .landing .shortcuts svg { width:18px; height:18px; color:var(--accent) }
+.handset #screen.landing .home h2 {
+  display:block; font:500 13px/1.4 var(--ios-font); margin:clamp(18px,5dvh,54px) 0 14px; color:var(--sub)
+}
+.handset #screen.landing .tiles {
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; padding:0; margin:0 -6px
+}
+.handset #screen.landing .tile {
+  gap:9px; padding:0; min-height:72px; flex-direction:column; text-align:center; align-items:center;
+  justify-content:center; display:flex; box-shadow:none; background:none; border:0; color:var(--ink)
+}
+.handset #screen.landing .tile span { font-size:14px; line-height:1.35; margin:0; font-weight:500 }
+.handset #screen.landing .tile small { display:none }
+.handset #screen.landing .tile svg {
+  width:46px; height:46px; margin:0; padding:11px; flex:none;
+  background:var(--pale); color:var(--accent); border-radius:16px
+}
+.handset #screen.landing .tile:nth-child(2) svg { background:#e5f3f1; color:#206f68 }
+.handset #screen.landing .tile:nth-child(3) svg { background:#fff1e5; color:#a75b22 }
+.handset #screen.landing .tile:nth-child(4) svg { background:#eaf1ff; color:#4064a0 }
+@media(prefers-color-scheme:dark) {
+  .handset #screen.landing .tile:nth-child(2) svg { background:#183631; color:#89d7c9 }
+  .handset #screen.landing .tile:nth-child(3) svg { background:#382b20; color:#ffbf8e }
+  .handset #screen.landing .tile:nth-child(4) svg { background:#1c2d48; color:#a2c1f2 }
+}
+.handset #screen.landing .utility {
+  border:0; background:transparent; margin:clamp(14px,3.6dvh,42px) 0 0; border-radius:0
+}
+.handset #screen.landing .utility button {
+  display:flex; margin:0; padding:8px 3px; min-height:54px; border:none;
+  gap:13px; font-weight:500; background:none; font-size:15px; position:relative
+}
+.handset #screen.landing .utility button+button::before {
+  content:""; position:absolute; inset:0 0 auto 37px; height:1px; background:var(--line)
+}
+.handset .landing .utility button>svg:first-child { width:21px; height:21px; color:var(--ink) }
+.handset .landing .utility button>svg:last-child { width:17px; height:17px; color:var(--sub); opacity:.68 }
+.handset .landing .utility span { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:2px 10px }
+.handset .landing .utility small { display:none }
+.handset .landing #accountStatus { display:block; font-size:12px; line-height:1.5; overflow-wrap:anywhere; margin:0 }
+.handset #screen.landing .homeTalk { border:none; padding:8px 0 10px; margin-inline:-3px }
+@media(max-height:710px) {
+  .handset .landing .welcome { padding:12px 0 16px }
+  .handset .landing .welcome img { width:48px; height:48px }
+  .handset #screen.landing .welcome h1 { font-size:21px; margin-top:7px }
+  .handset #screen.landing .home h2 { margin:19px 0 8px }
+  .handset #screen.landing .utility { margin-top:12px }
+  .handset #screen.landing .utility button { min-height:48px; padding-block:6px }
+}
+@media(max-height:585px) {
+  .handset .landing .welcome img, .handset #screen.landing .home h2 { display:none }
+  .handset #screen.landing .welcome { padding:4px 0 12px }
+  .handset #screen.landing .welcome h1 { margin:0; font-size:19px }
+  .handset #screen.landing .tiles { margin-top:14px }
+  .handset #screen.landing .tile span { font-size:13px }
+  .handset #screen.landing .utility button { min-height:44px }
+  .handset #screen.landing .homeTalk { padding-block:4px }
+}
+@media(max-height:390px) {
+  .handset #screen.landing .welcome { display:none }
+  .handset #screen.landing .shortcuts { margin-top:4px }
+}
+@media(max-height:510px) and (min-width:600px) {
+  .handset #screen.landing .home {
+    display:grid; grid-template-columns:1fr 1fr; grid-template-rows:max-content max-content;
+    column-gap:26px; align-content:center
+  }
+  .handset #screen.landing .home .welcome { display:none }
+  .handset #screen.landing .utility { grid-column:2; grid-row:1 / 3; margin:0 }
+  .handset #screen.landing .shortcuts { grid-column:1; grid-row:1 }
+  .handset #screen.landing .tiles { grid-column:1; grid-row:2 }
+}
+@media(max-height:295px) {
+  .handset #screen.landing .home { align-content:start }
+}
+
+/* One continuous reading column. The only avatar in regular chat is in the title. */
+.handset #sheet.talkPage[open] { background:var(--paper); padding:0 var(--gutter) 10px }
+.handset #sheet.talkPage:not(.bookDiscussion)>.row {
+  height:52px; padding:4px 0; border:0; gap:4px; align-items:center
+}
+.handset #sheet.talkPage:not(.bookDiscussion)>.row h2 {
+  display:flex; justify-content:flex-start; gap:7px; align-items:center; padding:0; text-align:left
+}
+.handset #sheet.talkPage>.row h2 img { width:27px; height:27px; object-fit:contain }
+.handset #sheet.talkPage>.row .talkActions { display:flex; gap:2px; margin-right:-8px }
+.handset #sheet.talkPage>.row .talkActions button { width:44px; height:44px; padding:0; color:var(--ink) }
+.handset #sheet.talkPage>.stack { margin:0 auto; gap:0 }
+.handset #sheet.talkPage .talkLog {
+  padding:8px 1px 16px; overflow-x:hidden; scrollbar-width:thin; -webkit-user-select:text; user-select:text
+}
+.handset #sheet .talkLine, .handset #sheet .talkLine:not(.sent) {
+  display:flex; flex-direction:column; align-items:flex-start; margin:18px 0 26px; gap:4px; width:100%
+}
+.handset #sheet .talkLine.sent { align-items:flex-end; margin:14px 0 19px }
+.handset #sheet .talkLine img { display:none }
+.handset #sheet.talkPage .talkLine div, .handset #sheet.talkPage #liveReply {
+  max-width:100%; border:0; font-size:17px; padding:0; line-height:1.68;
+  background:transparent; color:var(--ink); user-select:text; -webkit-user-select:text
+}
+.handset #sheet.talkPage .talkLine.sent div {
+  padding:10px 15px; border-radius:20px; max-width:85%; background:var(--key); line-height:1.55
+}
+.handset #sheet.talkPage .talkHint {
+  min-height:0; font-size:12px; margin:0; line-height:1.45; padding:5px 0 8px;
+  color:var(--sub); overflow-wrap:anywhere; flex:none
+}
+.handset #sheet.talkPage .talkHint.talkWarning { color:var(--ink); padding:8px; margin-bottom:6px; max-height:22dvh; display:block }
+.handset #sheet.talkPage .talkLog [data-do="agent:stop"] { background:var(--surface); margin-top:12px; color:var(--ink); border-radius:22px }
+.handset #sheet .talkBlank { padding:clamp(12px,15dvh,140px) 12px 10px }
+.handset #sheet .talkBlank b { font-size:21px; font-weight:600 }
+.handset #sheet .talkBlank p { margin:10px auto; max-width:240px }
+.handset #sheet.bookDiscussion .talkActions { display:flex; flex:none; gap:6px; padding:6px 0 }
+.handset #sheet.bookDiscussion .talkActions button { font-size:14px; color:var(--ink); background:var(--surface); border-radius:18px }
+.handset #screen .agentBar, .handset #sheet .agentBar {
+  position:relative; align-items:flex-end; gap:2px; min-height:50px; padding:4px;
+  background:var(--paper); border:1px solid var(--line); border-radius:27px;
+  box-shadow:0 2px 5px #10101805,0 5px 22px #1515200a
+}
+.handset #screen .agentBar:focus-within,.handset #sheet .agentBar:focus-within { border-color:var(--sub) }
+.handset #screen .agentBar textarea,.handset #sheet .agentBar textarea {
+  font-size:16px; line-height:24px; min-height:44px; padding:10px 5px;
+  caret-color:var(--accent); margin:0; background:transparent; letter-spacing:0
+}
+.handset #sheet.bookDiscussion .agentBar textarea { padding-left:12px }
+.handset :is(#screen,#sheet) .agentBar .talkIcon {
+  color:var(--ink); padding:0; width:44px; height:44px; background:none
+}
+.handset :is(#screen,#sheet) .agentBar .talkIcon svg {
+  padding:6px; width:34px; height:34px; border-radius:50%; background:var(--surface)
+}
+.handset :is(#screen,#sheet) .agentBar :is(.talkSend,[data-do="ask"]) {
+  height:44px; width:44px; min-width:44px; min-height:44px; padding:0;
+  background:none; color:var(--on-control)
+}
+.handset :is(#screen,#sheet) .agentBar :is(.talkSend,[data-do="ask"]) svg {
+  border-radius:50%; background:var(--control); padding:7px; height:36px; width:36px
+}
+.handset :is(#screen,#sheet) .agentBar:has(textarea:placeholder-shown) :is(.talkSend,[data-do="ask"]) svg {
+  background:var(--key); color:var(--sub)
+}
+@media(max-height:420px) {
+  .handset #sheet.talkPage[open] { padding-bottom:3px }
+  .handset #sheet.talkPage>.row, .handset #sheet.talkPage:not(.bookDiscussion)>.row { padding:0; min-height:44px; height:44px }
+  .handset #sheet.talkPage .talkLog { padding:0 0 4px }
+  .handset #sheet .talkLine, .handset #sheet .talkLine:not(.sent), .handset #sheet .talkLine.sent { margin:6px 0 10px }
+  .handset #sheet.talkPage .talkHint { padding:1px 0 4px }
+}
+@media(max-height:240px) {
+  .handset #sheet.bookDiscussion .talkActions { display:none }
+  .handset #sheet.talkPage .talkHint:not(.talkWarning) { display:none }
+}
+
+/* Inset lists, full-page forms and reading preferences. */
+.handset:not(.keyboardNav) #sheet>.row button:focus { outline:none }
+.handset #sheet[open]:not(.talkPage) .stack { margin-top:12px; gap:16px }
+.handset #sheet:not(.talkPage) :is(input:not([type=checkbox],[type=radio]),select,textarea) {
+  padding:12px 14px; background:var(--surface); border:1px solid transparent;
+  border-radius:14px; min-height:46px; color:var(--ink); caret-color:var(--accent); margin-top:7px
+}
+.handset #sheet:not(.talkPage) :is(input:not([type=checkbox],[type=radio]),select,textarea):focus {
+  border-color:var(--sub); outline:none
+}
+.handset #sheet .stack label { color:var(--ink); line-height:1.5 }
+.handset #sheet .stack small { font-size:13px; line-height:1.6 }
+.handset #sheet .stack .sectionLabel {
+  margin:8px 0 0; color:var(--sub); font-weight:500; font-size:13px; padding-left:12px
+}
+.handset #sheet .listing { border:none; background:var(--surface); border-radius:16px; line-height:1.5; min-height:50px; padding:12px 15px }
+.handset #sheet .listing>svg:last-child { color:var(--sub); width:16px; height:16px; opacity:.72 }
+.handset #sheet .primary { border-radius:22px; min-height:46px }
+.handset #sheet.phonePage:not(.talkPage):has(.sectionLabel) { background:var(--panel) }
+.handset #sheet.phonePage:not(.talkPage):has(.sectionLabel)>.row { background:var(--panel) }
+.handset #sheet.phonePage[open]:not(.talkPage) .stack:has(.sectionLabel) { gap:10px; margin-top:3px }
+.handset #sheet.phonePage .stack:has(.sectionLabel) .listing {
+  background:var(--paper); position:relative; margin:0; padding:12px 14px;
+  border-radius:16px; gap:12px; min-height:56px; align-items:center
+}
+.handset #sheet.phonePage .stack:has(.sectionLabel) .listing small { margin-top:2px; font-size:13px }
+.handset #sheet.phonePage .stack:has(.sectionLabel) .listing:has(+.listing) { border-bottom-right-radius:0; border-bottom-left-radius:0 }
+.handset #sheet.phonePage .stack:has(.sectionLabel) .listing+.listing {
+  border-top-right-radius:0; border-top-left-radius:0; margin-top:-10px
+}
+.handset #sheet.phonePage .stack:has(.sectionLabel) .listing+.listing::before {
+  content:""; position:absolute; inset:0 0 auto 15px; background:var(--line); height:1px
+}
+.handset #sheet.phonePage .stack:has(.sectionLabel) .listing+.listing:has(.settingIcon)::before { left:57px }
+.handset #sheet .listing span.settingIcon {
+  flex:0 0 32px; width:32px; height:32px; display:grid; place-items:center;
+  border-radius:10px; background:var(--pale); color:var(--accent)
+}
+.handset #sheet .settingIcon svg { color:inherit; width:20px; height:20px }
+.handset #sheet .choices { gap:2px; padding:3px; background:var(--key); border-radius:14px }
+.handset #sheet .choices span { line-height:42px; font-weight:500 }
+.handset #sheet .choices input:checked+span { background:var(--paper); color:var(--ink); box-shadow:0 1px 5px #0002 }
+.handset #sheet .steps { padding:4px 14px 4px 38px; background:var(--surface); border-radius:16px }
+.handset #sheet .steps li:last-child { border:0 }
+.handset #sheet .vaultToggle input { appearance:auto; accent-color:var(--accent); flex:none }
+.handset #sheet .todoItem { color:var(--ink); background:var(--surface); text-align:left }
+.handset #sheet .todoItem.done { color:var(--sub) }
+.handset #sheet .block, .handset #sheet details { border:none; border-radius:14px; background:var(--surface) }
+.handset #screen .shelf .listing, .handset #screen.shelf .listing {
+  background:var(--surface); box-shadow:none; border:0; border-radius:16px; padding:16px
+}
+.handset #screen .shelf .empty :is(h2,p) { font-family:var(--ios-font) }
+.handset #screen .shelf .empty h2 { font-size:22px; letter-spacing:-.02em }
+.handset #screen .shelf .empty p { line-height:1.6; margin:0 auto 4px; max-width:300px }
+.handset #screen .shelf .empty button { border-radius:24px }
+.handset #screen .shelf .empty .primary { background:var(--control); color:var(--on-control) }
+
+/* Keep chapter, live status and tools visible without a second toolbar. */
+.handset #screen.writing { --serif:"Songti SC","STSong","Noto Serif CJK SC","SimSun",serif; padding-bottom:8px }
+.handset #screen.writing nav { padding-block:5px; height:60px }
+.handset #screen.writing nav .editorTitle { display:flex; flex-direction:column; justify-content:center; gap:1px; height:50px }
+.handset #screen.writing nav .editorTitle>span { flex:none; display:block }
+.handset #screen.writing nav .metrics {
+  display:flex; min-height:0; align-items:center; color:var(--sub); justify-content:center;
+  padding:0; margin:0; border:0; gap:7px; line-height:1.3; font-weight:400
+}
+.handset #screen.writing nav .metrics :is(#status,#count) { font-size:12px; padding:0; flex:none }
+.handset #screen.writing nav .metrics #status { max-width:70%; flex:0 1 auto }
+.handset #screen.writing .stack>.row:first-child { background:none; border-bottom:1px solid var(--line); border-radius:0 }
+.handset #screen.writing .stack>.row:first-child button { padding:6px 0; min-height:44px; font-size:15px }
+.handset #screen.writing .stack [data-do="units"] { font-weight:600 }
+.handset #screen.writing .stack [data-do="add"] { color:var(--sub); font-size:14px; gap:4px }
+.handset #screen.writing textarea#page { padding:10px 2px; letter-spacing:.01em; border-radius:0; line-height:var(--leading) }
+.handset #screen.writing .editorTools {
+  padding:0 0 2px; align-items:center; justify-content:space-between; gap:2px;
+  border-top:1px solid var(--line); flex:none
+}
+.handset #screen.writing .editorTools button {
+  font-size:14px; color:var(--ink); gap:4px; flex:0 1 auto; padding-inline:2px; min-width:44px
+}
+.handset #screen.writing .editorTools .iosIcon { min-width:44px; margin-right:-7px; padding:0 }
+.handset #screen.writing .editorTools .iosIcon svg { width:20px; height:20px; display:block }
+.handset #screen.writing .editorTools [data-do="proposal"] { color:var(--accent); font-weight:600 }
+.handset #screen.writing .editorTools .primary { color:var(--on-control); padding:0 8px }
+@media(max-width:359px) {
+  .handset #screen.writing .editorTools button { padding:0; font-size:13px; min-width:40px }
+  .handset #screen.writing .editorTools button:not(.iosIcon) svg { display:none }
+}
+@media(max-height:505px) {
+  .handset #screen.writing { padding-bottom:2px }
+  .handset #screen.writing nav { height:44px; padding-block:0; min-height:44px }
+  .handset #screen.writing nav .editorTitle { height:44px; gap:0 }
+  .handset #screen.writing nav .editorTitle>span { font-size:15px }
+  .handset #screen.writing .stack>.row:first-child,.handset #screen.writing .editorTools { display:none }
+  .handset #screen.writing textarea#page { padding-block:2px }
+  .handset #screen .agentBar,.handset #sheet .agentBar { min-height:46px; padding:1px }
+}
+@media(max-height:178px) {
+  .handset #screen.writing nav { display:none }
+  .handset #screen.writing textarea#page { min-height:0 }
+}
+
+@media(min-height:493px) and (max-height:585px) and (orientation:portrait) {
+  .handset #screen.landing .welcome img { display:block; width:44px; height:44px; margin-bottom:6px }
+  .handset #screen.landing .tile svg { width:42px; height:42px; padding:10px; border-radius:14px }
+}
+.handset #sheet.talkPage .stack small.talkHint { font-size:12px }
+.handset #screen.writing nav .editorTitle .metrics #status { white-space:nowrap }
+.handset #sheet.talkPage .stack #sheetError:not([hidden]) { max-height:22dvh; overflow:auto; flex:none }
+@media(prefers-reduced-motion:reduce) {
+  .handset #screen *, .handset #sheet * { scroll-behavior:auto; transition:none }
+}
