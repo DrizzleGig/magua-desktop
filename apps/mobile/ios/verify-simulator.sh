@@ -102,6 +102,7 @@ esac
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
 xcrun simctl install "$device" "$app"
 home=$(xcrun simctl get_app_container "$device" "$bundle" data)
+screens=(home settings style tools pace chat chattools agent library writing actions relaunch)
 for expected in saved reopened; do
   if [[ "$lab" == 1 && "$expected" == reopened ]]; then export SIMCTL_CHILD_MAGUA_LAB_OFFLINE=1; fi
   xcrun simctl launch "$device" "$bundle"
@@ -114,7 +115,7 @@ for expected in saved reopened; do
     fi
     if (( attempt % 30 == 0 )); then
       echo "Waiting for $expected, poll $attempt"
-      for stage in home settings style tools pace chat agent writing relaunch; do
+      for stage in "${screens[@]}"; do
         if test -s "$home/tmp/$stage.png"; then echo "Finished $stage"; fi
       done
     fi
@@ -122,7 +123,7 @@ for expected in saved reopened; do
   done
   if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
     mkdir -p "$MAGUA_SCREENS"
-    for stage in home settings style tools pace chat agent writing relaunch; do
+    for stage in "${screens[@]}"; do
       if test -s "$home/tmp/$stage.png"; then cp "$home/tmp/$stage.png" "$MAGUA_SCREENS/"; fi
     done
   fi
@@ -140,7 +141,7 @@ for expected in saved reopened; do
 done
 
 if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
-  for name in home settings style tools pace chat agent writing relaunch; do
+  for name in "${screens[@]}"; do
     test -s "$MAGUA_SCREENS/$name.png"
   done
 fi

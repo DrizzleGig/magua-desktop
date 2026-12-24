@@ -203,6 +203,33 @@
     devices:'M6 18a4.5 4.5 0 0 1-.5-9 7 7 0 0 1 13.5 1 4 4 0 0 1-1 8M12 11v10m-4-6 4-4 4 4',
     storage:'M3 4h18v5H3zM5 9v11h14V9M10 13h4'
   }
+  const pageIcons = {
+    units:'M4 6h.5M4 12h.5M4 18h.5M9 6h11M9 12h11M9 18h11',
+    source:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+    inspect:'M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0M15 15l6 6M8 10l1.4 1.5L12 9',
+    partner:settingIcons.replies,
+    proposal:'M7 3h8l4 4v14H5V3zM14 3v5h5M9 12h6m-6 4h5',
+    toolsFromPage:settingIcons.tools,
+    export:'M4 11v10h16V11M12 15V3m-4 4 4-4 4 4',
+    trial:'M6 4l13 8-13 8z',
+    history:'M3 4v5h5M4 8a9 9 0 1 1 0 8m8-9v5l3 2',
+    connect:settingIcons.modelSettings
+  }
+  function arrangeActions() {
+    const list=sheet.querySelector(':scope>.stack')
+    if (!list?.querySelector(':scope>[data-do="units"], :scope>[data-do="agent:phone"]')) return
+    list.classList.add('actionList')
+    for(const row of list.querySelectorAll(':scope>button')) {
+      if(row.querySelector('svg')) continue
+      const name=row.dataset.do.split(':').at(-1)
+      let icon=''
+      if(name==='add') icon=add
+      else if(name==='rename') icon=pencil
+      else if(Object.hasOwn(pageIcons,name)) icon=glyph(pageIcons[name])
+      if (icon) row.insertAdjacentHTML('afterbegin',icon)
+    }
+  }
+  const spaceIcons=new Map()
   function decorateSettings() {
     if(!sheet.querySelector('[data-do="phone:display"]')) return
     for(const row of sheet.querySelectorAll('.listing')) {
@@ -219,6 +246,11 @@
   observe(screen,()=>{
     const header = screen.querySelector('.brand')
     if (header) {
+      for(const tile of screen.querySelectorAll('.tile')) {
+        const icon=tile.querySelector('svg')
+        const label=tile.querySelector('span')?.textContent
+        if(icon && label)spaceIcons.set(label,icon.cloneNode(true))
+      }
       compact(header.querySelector('[data-do="agent:history"]'),'对话记录')
       compact(header.querySelector('[data-do="phone:settings"]'),'设置')
       const mark=header.querySelector('img')
@@ -233,6 +265,13 @@
     } else if (screen.querySelector('nav [data-do="back"]')) {
       compact(screen.querySelector('nav [data-do="back"]'),'首页')
       compact(screen.querySelector('nav [data-do="phone:settings"]'),'设置')
+      const empty=screen.querySelector('.empty')
+      const icon=spaceIcons.get(screen.querySelector('nav span')?.textContent)
+      if(empty && icon && !empty.querySelector('.spaceMark')) {
+        const mark=icon.cloneNode(true)
+        mark.classList.add('spaceMark')
+        empty.prepend(mark)
+      }
     }
   })
   observe(sheet,()=>{
@@ -240,7 +279,7 @@
     if (!head?.matches('.row')) return
     const prev=head.querySelector('button')
     if (prev?.querySelector('svg')) compact(prev,'返回')
-    if (!sheet.classList.contains('talkPage')) { decorateSettings(); return }
+    if (!sheet.classList.contains('talkPage')) { decorateSettings(); arrangeActions(); return }
     const bar=sheet.querySelector('.agentBar')
     if (sheet.classList.contains('bookDiscussion')) {
       compact(bar?.querySelector('[data-do="ask"]'),'发送',up)

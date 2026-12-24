@@ -109,7 +109,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         switch op {
         #if MAGUA_SMOKE
         case "capture":
-            guard ["home","settings","style","chat","pace","agent","tools","writing","relaunch"].contains(text) else {
+            guard ["home","settings","style","chat","pace","agent","tools","writing","relaunch",
+                   "library","actions","chattools"].contains(text) else {
                 result(id,false,"invalid-stage");return
             }
             let config=WKSnapshotConfiguration()
@@ -443,7 +444,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         #if MAGUA_SMOKE
         guard let script=Bundle.main.url(forResource:"smoke",withExtension:"js"),
               let code=try? String(contentsOf:script,encoding:.utf8) else { return }
-        webView.callAsyncJavaScript(code,arguments:[:],in:nil,in:.page){ result in
+        webView.callAsyncJavaScript(code,arguments:["extraScreens":true],in:nil,in:.page){ result in
             let token=(try? result.get()) as? String ?? "failed"
             try? token.write(to:FileManager.default.temporaryDirectory.appendingPathComponent("result.txt"),
                              atomically:true,encoding:.utf8)

@@ -39,6 +39,7 @@ async function until(fn){
 const q=s=>document.querySelector(s)
 async function click(s){(await until(()=>q(s))).click();await sleep()}
 const d=name=>'[data-do="'+name+'"]'
+const extended=typeof extraScreens!=='undefined' && extraScreens===true
 const text='渡船靠岸时，雨停了。\n\n阿宁把船票翻了个面，背后的日期竟是明天。'
 async function capture(stage){
  checkpoint='capture-'+stage
@@ -92,6 +93,7 @@ if(!existing){
  more.click()
  const tray=await until(()=>f('.chatTools[open]'))
  if(tray.querySelectorAll('button[data-act]').length!==3||f('#draft').getBoundingClientRect().width<innerWidth*.54)return 'chat-layout-mismatch'
+ if(extended)await capture('chattools')
  more.click()
  await tap('pace')
  await capture('pace')
@@ -152,6 +154,15 @@ if(!existing){
  if(q('#homePrompt')?.value!=='第二天继续')return 'home-draft-mismatch'
 }
 checkpoint='book'
+if(!existing){
+ await click('[data-do="enter"][data-index="0"]')
+ const shelf=await until(()=>q('#screen.shelf .empty'))
+ const box=shelf.getBoundingClientRect()
+ if(Math.abs((box.left+box.right)/2-innerWidth/2)>3)return 'shelf-layout-mismatch'
+ if(extended)await capture('library')
+ await click(d('back'))
+ await until(()=>q('#homePrompt'))
+}
 await click(d('phone:continue'))
 if(existing){
  if((await until(()=>q('#page'))).value!==text)return 'mismatch'
@@ -168,5 +179,10 @@ await until(()=>q('#status').textContent==='已存本机')
 if(!q('#bookQuestion'))return 'composer-missing'
 if(!q('.editorTitle #status')||!q('.editorTools')||q('#page').getBoundingClientRect().height<48)return 'editor-layout-mismatch'
 await capture('writing')
+await click('.editorTools '+d('phone:more'))
+await until(()=>q('#sheet[open] .actionList'))
+if(extended)await capture('actions')
+await click(d('close'))
+if(q('#page')?.value!==text)return 'toolbar-mismatch'
 return 'saved'
 }catch{return checkpoint+'-failed'}

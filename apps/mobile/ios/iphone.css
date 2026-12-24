@@ -375,3 +375,56 @@ html.handset {
 @media(prefers-reduced-motion:reduce) {
   .handset #screen *, .handset #sheet * { scroll-behavior:auto; transition:none }
 }
+
+/* A blank shelf stays centered even when the system text size changes. */
+.handset #screen.shelf .empty {
+  width:100%; margin:0 auto; max-width:400px; min-height:72dvh; padding:20px 0;
+  text-align:center; align-items:center; justify-content:center
+}
+.handset #screen.shelf .empty .spaceMark {
+  display:block; order:-2; width:60px; height:60px; padding:15px; border-radius:20px;
+  color:var(--accent); background:var(--pale); margin:0 auto 16px
+}
+.handset #screen.shelf .empty h2 { font-size:22px; margin-bottom:8px; font-family:var(--ios-font) }
+.handset #screen.shelf .empty p { font-size:14px; line-height:1.55; text-wrap:pretty; margin:0 auto 3px }
+.handset #screen.shelf .empty .row { display:flex; flex-direction:column; margin-top:20px; width:100%; gap:5px; max-width:230px }
+.handset #screen.shelf .empty button { width:100%; min-height:44px; border-radius:22px; flex:none }
+.handset #screen.shelf .empty button.flat { color:var(--sub); margin:0 }
+.handset #screen.shelf>.row { display:flex; flex-wrap:wrap; margin:12px 0 16px; gap:4px; align-items:center }
+.handset #screen.shelf>.row button { font-size:14px; border-radius:22px; gap:4px; padding:6px 8px }
+.handset #screen.shelf>.row .primary { padding-inline:14px }
+.handset #screen.shelf>.row .flat { color:var(--sub) }
+.handset #screen.shelf .listing small { font-size:13px; margin-top:4px }
+.handset #sheet.phonePage .stack:has(.sectionLabel) input#instruction {
+  background:var(--paper); border:1px solid var(--line); min-height:52px
+}
+.handset #sheet.phonePage .stack:has(.sectionLabel) input#instruction:focus { border-color:var(--sub) }
+.handset #sheet:has(.actionList), .handset #sheet:has(.actionList)>.row { background:var(--panel) }
+.handset #sheet[open]:not(.talkPage)>.stack.actionList {
+  display:flex; flex-direction:column; gap:0; padding:0; margin-top:12px
+}
+.handset #sheet .actionList>button {
+  flex:none; position:relative; display:flex; align-items:center; justify-content:flex-start;
+  padding:10px 16px; gap:12px; font-size:16px; min-height:52px; width:100%;
+  color:var(--ink); background:var(--paper); border-radius:0; text-align:left; margin:0
+}
+.handset #sheet .actionList>button:not(:first-child)::before {
+  content:""; position:absolute; inset:0 0 auto 49px; height:1px; background:var(--line)
+}
+.handset #sheet .actionList>button::after {
+  content:""; height:7px; width:7px; margin-left:auto; transform:rotate(45deg);
+  border-top:1.5px solid var(--sub); border-right:1.5px solid var(--sub); opacity:.6
+}
+.handset #sheet .actionList>button svg { width:21px; height:21px; color:var(--accent) }
+.handset #sheet .actionList>button:first-child,
+.handset #sheet .actionList>button:is([data-do="partner"],[data-do="rename"]) {
+  border-top-left-radius:16px; border-top-right-radius:16px
+}
+.handset #sheet .actionList>button:is([data-do="partner"],[data-do="rename"]) { margin-top:18px }
+.handset #sheet .actionList>button:is([data-do="partner"],[data-do="rename"])::before { display:none }
+.handset #sheet .actionList>button:last-of-type,
+.handset #sheet .actionList>button:has(+[data-do="partner"],+[data-do="rename"]) {
+  border-bottom-right-radius:16px; border-bottom-left-radius:16px
+}
+.handset #sheet .actionList>button:active { background:var(--key) }
+.handset #screen.writing .editorTools [data-do="trial"] { padding:0 6px; background:transparent; color:var(--accent) }
