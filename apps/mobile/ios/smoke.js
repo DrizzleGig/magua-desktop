@@ -37,6 +37,7 @@ async function until(fn){
  throw Error("required control did not appear")
 }
 const q=s=>document.querySelector(s)
+const facesRight=img=>img && new DOMMatrix(getComputedStyle(img).transform).a===-1
 async function click(s){(await until(()=>q(s))).click();await sleep()}
 const d=name=>'[data-do="'+name+'"]'
 const extended=typeof extraScreens!=='undefined' && extraScreens===true
@@ -50,6 +51,7 @@ async function capture(stage){
 }
 if(first.value===null){
  await capture('home')
+ if(!facesRight(q('.welcome img[src="magua.png"]')))return 'home-mascot-mismatch'
  await click(d('phone:settings'))
  await capture('settings')
  await click(d('phone:display'))
@@ -137,7 +139,10 @@ if(!existing){
  entry.dispatchEvent(new Event('input',{bubbles:true}))
  await click(d('agent:send'))
  await until(()=>q('.talkLog')?.textContent.includes('老地方等你'))
- if(!q('#sheet>.row .talkActions')||q('.talkLog .talkLine img')?.getBoundingClientRect().width>0)return 'agent-layout-mismatch'
+ const avatar=q('.talkLog .talkLine:not(.sent) img[src="magua.png"]')
+ if(!q('#sheet>.row .talkActions')||q('#sheet>.row h2 img')||!facesRight(avatar)||
+    avatar.getBoundingClientRect().width!==32||avatar.nextElementSibling.getBoundingClientRect().left<=avatar.getBoundingClientRect().right||
+    q('.talkLog .talkLine.sent img'))return 'agent-layout-mismatch'
  await capture('agent')
  const unsent=await until(()=>q('#agentDraft:not([disabled])'))
  unsent.value='这条只属于渡口的对话'
@@ -148,6 +153,7 @@ if(!existing){
 }else{
  await click(d('agent:history'))
  await click(d('agent:resume'))
+ await until(()=>facesRight(q('.talkLog .talkLine:not(.sent) img[src="magua.png"]')))
  if(!q('.talkLog')?.textContent.includes('老地方等你'))return 'agent-mismatch'
  if(q('#agentDraft')?.value!=='这条只属于渡口的对话')return 'thread-draft-mismatch'
  await click(d('close'))

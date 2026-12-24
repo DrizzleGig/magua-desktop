@@ -186,7 +186,9 @@ html.handset {
   .handset #screen.landing .home { align-content:start }
 }
 
-/* One continuous reading column. The only avatar in regular chat is in the title. */
+/* Only the transparent web mascot faces left. The app icon already faces right. */
+.handset img[src="magua.png"] { transform:scaleX(-1) }
+/* Keep the same avatar column while streaming and when reading a saved answer. */
 .handset #sheet.talkPage[open] { background:var(--paper); padding:0 var(--gutter) 10px }
 .handset #sheet.talkPage:not(.bookDiscussion)>.row {
   height:52px; padding:4px 0; border:0; gap:4px; align-items:center
@@ -194,7 +196,6 @@ html.handset {
 .handset #sheet.talkPage:not(.bookDiscussion)>.row h2 {
   display:flex; justify-content:flex-start; gap:7px; align-items:center; padding:0; text-align:left
 }
-.handset #sheet.talkPage>.row h2 img { width:27px; height:27px; object-fit:contain }
 .handset #sheet.talkPage>.row .talkActions { display:flex; gap:2px; margin-right:-8px }
 .handset #sheet.talkPage>.row .talkActions button { width:44px; height:44px; padding:0; color:var(--ink) }
 .handset #sheet.talkPage>.stack { margin:0 auto; gap:0 }
@@ -205,13 +206,26 @@ html.handset {
   display:flex; flex-direction:column; align-items:flex-start; margin:18px 0 26px; gap:4px; width:100%
 }
 .handset #sheet .talkLine.sent { align-items:flex-end; margin:14px 0 19px }
-.handset #sheet .talkLine img { display:none }
+.handset #sheet.talkPage:not(.bookDiscussion) .talkLine:not(.sent) {
+  display:grid; grid-template-columns:32px minmax(0,1fr); align-items:start; gap:9px
+}
+.handset #sheet.talkPage .talkLine img[src="magua.png"] {
+  display:block; width:32px; height:32px; object-fit:contain; border-radius:0
+}
 .handset #sheet.talkPage .talkLine div, .handset #sheet.talkPage #liveReply {
   max-width:100%; border:0; font-size:17px; padding:0; line-height:1.68;
   background:transparent; color:var(--ink); user-select:text; -webkit-user-select:text
 }
 .handset #sheet.talkPage .talkLine.sent div {
   padding:10px 15px; border-radius:20px; max-width:85%; background:var(--key); line-height:1.55
+}
+.handset #sheet.talkPage:not(.bookDiscussion) .talkLine:not(.sent) div { min-width:0; padding-top:2px }
+.handset #sheet.talkPage:not(.bookDiscussion) #liveReply {
+  position:relative; padding:2px 0 0 41px; min-height:32px; overflow-wrap:anywhere; white-space:pre-wrap
+}
+.handset #sheet.talkPage:not(.bookDiscussion) #liveReply::before {
+  content:""; position:absolute; left:0; top:0; width:32px; height:32px; transform:scaleX(-1);
+  background:url(magua.png) center/contain no-repeat; pointer-events:none
 }
 .handset #sheet.talkPage .talkHint {
   min-height:0; font-size:12px; margin:0; line-height:1.45; padding:5px 0 8px;

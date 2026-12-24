@@ -1,4 +1,8 @@
 :host(.handsetChat) { inset:0; height:100%; -webkit-text-size-adjust:100% }
+/* Flip only the built-in mascot. Character portraits and uploaded images keep their orientation. */
+:host(.handsetChat) .logo, :host(.handsetChat) .avatar.mm:empty:not([style*="background-image"]) {
+  transform:scaleX(-1)
+}
 :host(.handsetChat) #overlay input.field, :host(.handsetChat) #overlay textarea.field,
 :host(.handsetChat) #overlay select.field, :host(.handsetChat) #room .composer textarea {
   font-size:16px; scroll-margin-block:12px

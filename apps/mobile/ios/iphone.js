@@ -290,10 +290,6 @@
     compact(actions.querySelector('[data-do="agent:history"]'),'对话记录')
     compact(actions.querySelector('[data-do="agent:new"]'),'新对话',pencil)
     head.append(actions)
-    const mark = document.createElement('img')
-    mark.src='magua.png'
-    mark.alt=''
-    head.querySelector('h2')?.prepend(mark)
     const draft=bar?.querySelector('textarea')
     if (draft) draft.placeholder='给麻瓜发消息'
     const log=sheet.querySelector('.talkLog')
