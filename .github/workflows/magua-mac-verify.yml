@@ -11,6 +11,8 @@ jobs:
     timeout-minutes: 105
     env:
       ARCH: arm64
+      # The native computer-use helper requires the newer Swift compiler.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps: &verify
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -28,6 +30,8 @@ jobs:
           set -euo pipefail
           uname -m
           sw_vers
+          xcodebuild -version
+          xcrun swift --version
           df -h .
           test "$(node -p process.arch)" = "$ARCH"
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
