@@ -1,5 +1,5 @@
 // This view belongs to the active roleplay workspace and has no novel or profile selector.
-import {WebContentsView,ipcMain,dialog,nativeImage,safeStorage} from 'electron'
+import {WebContentsView,ipcMain,dialog,nativeImage,safeStorage,powerMonitor} from 'electron'
 import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {mkdirSync,readFileSync,writeFileSync,existsSync,renameSync} from 'node:fs'
@@ -35,11 +35,25 @@ export async function open(parent,dir,access,active,onQuitGuard){
     const top=process.platform==='darwin'?48:process.platform==='win32'?36:0
     view.setBounds({x:0,y:top,width,height:Math.max(1,height-top)})
   }
+  const ready=()=>!finished&&active()&&!wc.isDestroyed()&&!parent.isDestroyed()&&wc.getURL()===index
+  const focusChat=()=>{
+    if(ready()&&parent.isFocused()&&!wc.isFocused())wc.focus()
+  }
+  const wakeChat=()=>{
+    if(!ready()||!parent.isVisible()||parent.isMinimized())return
+    void wc.executeJavaScript("window.dispatchEvent(new Event('magua:mac-resume'))")
+      .catch(()=>{ /* A closing view needs no wakeup. The next focus also schedules sync. */ })
+  }
   const finish=(target='home')=>{
     if(finished)return
     finished=true
     generating?.controller.abort()
     ipcMain.removeHandler('magua:preview')
+    if(process.platform==='darwin'){
+      parent.off('focus',focusChat)
+      parent.off('show',wakeChat)
+      powerMonitor.off('resume',wakeChat)
+    }
     parent.off('resize',layout)
     parent.off('closed',close)
     if(!parent.isDestroyed()){
@@ -70,7 +84,12 @@ export async function open(parent,dir,access,active,onQuitGuard){
       case 'state':return access('state')
       case 'sync':{
         if(m.payload?.mode!=='roleplay')throw Error()
-        return access('sync',m.payload)
+        try{return await access('sync',m.payload)}
+        catch(error){
+          if(error?.code==='ACCOUNT_REAUTH_REQUIRED')return {reauthRequired:true}
+          if(error?.code==='ROLEPLAY_UPGRADE_REQUIRED')return {upgradeRequired:true}
+          throw error
+        }
       }
       case 'exit':setImmediate(()=>finish(m.to==='old'?'old':'home'));return 'ok'
       case 'cancelReply':
@@ -137,6 +156,12 @@ export async function open(parent,dir,access,active,onQuitGuard){
     parent.contentView.addChildView(view)
     layout()
     await wc.loadURL(index)
+    if(process.platform==='darwin'&&!ready()){finish();return await end}
+    if(process.platform==='darwin'){
+      parent.on('focus',focusChat)
+      parent.on('show',wakeChat)
+      powerMonitor.on('resume',wakeChat)
+    }
     if(process.platform==='darwin'&&onQuitGuard)onQuitGuard(async freeze=>{
       if(finished||wc.isDestroyed()||wc.getURL()!==index||!active())return false
       return await wc.executeJavaScript('window.__maguaMacQuit?.('+(freeze?'true':'false')+')')===true

@@ -64,7 +64,7 @@ try{
  assert.equal(report.account,true)
  assert.equal(report.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version)
  assert(!/uncaught exception|error in main process|failed to start host/i.test(trace))
- console.log('DESKTOP_HOME_OK')
+ console.log('DESKTOP_HOME_OK', 'launch_to_home_ms', Math.floor(process.uptime()*1000))
  const click = async (selector)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled)return false;el.click();return true})()`),selector,45)
  const enter = async (selector,content)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled||el.readOnly)return false;el.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(content)});el.dispatchEvent(new Event('input',{bubbles:true}));return true})()`),selector,45)
  await click('button[data-mode="novel"]')
@@ -102,6 +102,26 @@ try{
  const file=join(registry,'workspaces','ws-roleplay','friends','friends.json')
  await until(()=>existsSync(file)&&Object.values(JSON.parse(readFileSync(file,'utf8')).friends.people).some(p=>p.name==='裴舟'),'friend not saved')
  console.log('FRIEND_SAVED')
+ const draft='云端试写。\n\n等船靠岸再见。'
+ await until(()=>page(`!![...document.body.children].find(el=>el.shadowRoot?.querySelector('#draft'))`,true),'chat composer')
+ const saved=await page(`(async()=>{
+   const input=[...document.body.children].find(el=>el.shadowRoot?.querySelector('#draft')).shadowRoot.querySelector('#draft')
+   input.focus()
+   input.value=${JSON.stringify(draft)}
+   input.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+   input.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,composed:true}))
+   const refused=await window.__maguaMacQuit(true)
+   input.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,composed:true}))
+   input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true,composed:true}))
+   const flushed=await window.__maguaMacQuit(true)
+   const resumed=await window.__maguaMacQuit(false)
+   return [refused,flushed,resumed,document.body.inert,input.value]
+ })()`,true)
+ assert.deepEqual(saved,[false,true,true,false,draft])
+ const local=JSON.parse(readFileSync(file,'utf8')).friends
+ assert.equal(Object.keys(local.people).length,1)
+ assert(Object.values(local.drafts).includes(draft))
+ console.log('MAC_MOUNTED_COMPOSITION_GUARD_AND_MULTILINE_DRAFT_OK')
  await page(`(()=>{[...document.body.children].find(el=>el.shadowRoot?.querySelector('[data-act="home"]')).shadowRoot.querySelector('[data-act="home"]').click();return true})()`,true)
  await until(async()=>!(await pages()).some(x=>x.url.includes('/companion/web/index.html'))&&await page(`document.querySelectorAll('button[data-mode]').length===4`),'return to card screen')
  await pause(3500)

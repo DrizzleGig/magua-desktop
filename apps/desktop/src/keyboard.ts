@@ -21,7 +21,7 @@ export function installDesktopShortcuts(
   overlayInput: (window: BrowserWindow) => { readonly revision: number; readonly blocked: boolean },
   authorWindow: () => boolean = () => false,
 ): {
-  fileMenu(labels: { fileMenu: string; closePage: string }): MenuItemConstructorOptions
+  fileMenu(labels: { fileMenu: string; closePage: string }, chatVisible?: () => boolean): MenuItemConstructorOptions
   settingsMenuItem(label: string, available?: boolean, focusWindow?: () => void): MenuItemConstructorOptions
   /**
    * Send a native Edit action to the editor without matching user shortcuts.
@@ -52,10 +52,15 @@ export function installDesktopShortcuts(
   const guestInputs = new Map<WebContents, { window: BrowserWindow; reset(): void }>()
   const menuAccelerator = (binding: NormalizedBinding | null): string | undefined => presentBinding(binding, platform).aria
     ?.replace('Meta+', platform === 'macos' ? 'Command+' : 'Super+').replace(/Arrow(Up|Down|Left|Right)$/u, '$1')
-  const sendMenuClose = (): void => {
+  const sendMenuClose = (chatVisible?: () => boolean): void => {
     const window = getWindow()
     if (window === undefined || window.isDestroyed() || !window.isFocused() || !window.isEnabled()
       || revision === undefined || recording || overlayInput(window).blocked) return
+    // The parent page is behind a separate chat view. Closing it would target the wrong editor.
+    if (platform === 'macos' && chatVisible?.()) {
+      window.close()
+      return
+    }
     window.webContents.send(DESKTOP_IPC.shortcutsInput, { kind: 'menu', commandId: 'page.close', revision })
   }
   let keys = new Set<string>()
@@ -277,12 +282,12 @@ export function installDesktopShortcuts(
         if (!contents.isDestroyed()) contents.setIgnoreMenuShortcuts(recording)
       }
     },
-    fileMenu: (labels) => {
+    fileMenu: (labels, chatVisible) => {
       const accelerator = menuAccelerator(closeBinding)
       return { label: labels.fileMenu, submenu: [{
         id: 'dsh-page-close', label: labels.closePage, enabled: revision !== undefined,
         ...accelerator === undefined ? {} : { accelerator },
-        click: sendMenuClose,
+        click: () => { sendMenuClose(chatVisible) },
       }] }
     },
     settingsMenuItem(label, available = true, focusWindow) {

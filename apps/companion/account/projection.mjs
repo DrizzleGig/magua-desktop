@@ -101,6 +101,7 @@ function alignedMetadata(left,right){
 // Carry a revocation only along the exact common prefix, even on a split.
 function reconcileForgotten(left,right){
  if(left.value.people.length!==1||right.value.people.length!==1)return
+ if(left.value.people[0].sourceId!==right.value.people[0].sourceId)return
  if(!left.forgotten?.length&&!right.forgotten?.length)return
  const a=left.value.messages,b=right.value.messages
  const shared=new Set()
@@ -114,6 +115,19 @@ function reconcileForgotten(left,right){
    if(ids.size)entry.forgotten=entry.value.messages.filter(m=>ids.has(m[2])).map(m=>m[2])
    entry.pins=(entry.pins||[]).filter(id=>!ids.has(id))
  }
+}
+export function preserveWithdrawals(local,previous){
+ const prior=new Map(previous.rooms.map(entry=>[entry.rid,entry]))
+ let changed=false
+ for(const entry of local.rooms){
+   const other=prior.get(entry.rid)
+   if(!other?.forgotten?.length)continue
+   const count=entry.forgotten?.length||0
+   const pinned=entry.pins?.length||0
+   reconcileForgotten(entry,other)
+   if((entry.forgotten?.length||0)>count||(entry.pins?.length||0)<pinned)changed=true
+ }
+ return changed
 }
 function combineRoom(left,right,base,changed,both){
  const key=field=>left.rid+':'+field
@@ -198,10 +212,11 @@ export function merge(local,remote,base,a,b,makeId){
    }
    for(const r of remote.rooms){
      const i=local.rooms.findIndex(t=>t.rid===r.rid)
-     if(i<0)local.rooms.push(r)
-     else if(both(r.rid)){
-       const original=local.rooms[i]
-       reconcileForgotten(original,r)
+     if(i<0){local.rooms.push(r);continue}
+     const original=local.rooms[i]
+     // A one-sided replacement from an old backup must obey the same rule.
+     reconcileForgotten(original,r)
+     if(both(r.rid)){
        const combined=combineRoom(original,r,base,changed,both)
        if(combined){local.rooms[i]=combined;continue}
        conflict=true

@@ -62,17 +62,30 @@ export function recoverFriends(state,device={}){
  }
  let rooms=state.rooms
  for(const [id,ids] of families){
-  const hidden=new Set()
   const original=state.rooms[id]
-  const known=new Set(original.messages.map(m=>m[2]))
+  // Two copies can have a common extension beyond the original. Revoke
+  // only on the same path of ids, normalized speakers and literal messages.
+  const tree=new Map()
+  const paths=new Map()
   for(const k of ids){
-   for(const mid of state.rooms[k].forgotten||[])if(known.has(mid))hidden.add(mid)
+   const room=state.rooms[k],revoked=new Set(room.forgotten)
+   let level=tree
+   const nodes=[]
+   for(const [who,text,mid] of room.messages){
+    const key=JSON.stringify([mid,who==='self',text])
+    if(!level.has(key))level.set(key,{next:new Map(),hidden:false})
+    const node=level.get(key)
+    if(revoked.has(mid))node.hidden=true
+    nodes.push(node)
+    level=node.next
+   }
+   paths.set(k,nodes)
   }
   for(const k of ids){
-   const r=state.rooms[k]
-   const revoked=new Set(r.forgotten)
-   const forgotten=r.messages.filter(m=>revoked.has(m[2])||hidden.has(m[2])).map(m=>m[2])
-   const pins=(r.pins||[]).filter(mid=>!hidden.has(mid)&&!revoked.has(mid))
+   const r=state.rooms[k],nodes=paths.get(k)
+   const forgotten=r.messages.filter((_,i)=>nodes[i].hidden).map(m=>m[2])
+   const hidden=new Set(forgotten)
+   const pins=(r.pins||[]).filter(mid=>!hidden.has(mid))
    if(same(forgotten,r.forgotten||[])&&same(pins,r.pins||[]))continue
    if(rooms===state.rooms)rooms={...rooms}
    rooms[k]={...r,forgotten,pins}

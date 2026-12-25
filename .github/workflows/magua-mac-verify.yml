@@ -1,17 +1,14 @@
 name: Magua full Mac verification
 on:
   push:
-    branches: [test/magua-mac-alpha6-20261224]
+    branches: [test/magua-mac-07a-20261225]
 permissions:
   contents: read
 jobs:
   apple-silicon:
-    # One workflow-only follow-up to the accepted Apple Silicon revision.
-    if: >-
-      github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-alpha6-20261224' &&
-      !(github.event.before == '75b6e25204195c27c4e7a0d65a4505b36c944a3b' && startsWith(github.event.head_commit.message, '[intel-recheck]'))
-    runs-on: xcode-27
-    timeout-minutes: 65
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-07a-20261225'
+    runs-on: macos-26
+    timeout-minutes: 105
     env:
       ARCH: arm64
     steps: &verify
@@ -19,12 +16,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Confirm the Intel retry changes only this workflow
-        if: github.event.before == '75b6e25204195c27c4e7a0d65a4505b36c944a3b' && startsWith(github.event.head_commit.message, '[intel-recheck]')
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 75b6e25204195c27c4e7a0d65a4505b36c944a3b
-          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/magua-mac-verify.yml
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24.22.3'
@@ -32,26 +23,30 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Prepare locked workspace
+      - name: Check native architecture and locked workspace
         run: |
           set -euo pipefail
           uname -m
           sw_vers
           df -h .
           test "$(node -p process.arch)" = "$ARCH"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           npm install --global pnpm@11.28.5 --no-audit --no-fund
           test "$(pnpm --version)" = 11.28.5
           pnpm install --frozen-lockfile
-      - name: Verify the complete desktop
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH"
+      - name: Check sandbox and generated desktop resources
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" prepare
+      - name: Build full native desktop and test disk image
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" build
+      - name: Verify account recovery, system Keychain and forced restart
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" recovery
+      - name: Mount image and exercise real packaged application
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" mounted
   intel:
     needs: apple-silicon
-    if: >-
-      !cancelled() && github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-alpha6-20261224' &&
-      (needs.apple-silicon.result == 'success' ||
-       (needs.apple-silicon.result == 'skipped' && github.event.before == '75b6e25204195c27c4e7a0d65a4505b36c944a3b' && startsWith(github.event.head_commit.message, '[intel-recheck]')))
+    if: success() && needs.apple-silicon.result == 'success' && github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-07a-20261225'
     runs-on: macos-26-intel
-    timeout-minutes: 150
+    timeout-minutes: 165
     env:
       ARCH: x64
     steps: *verify

@@ -126,6 +126,19 @@ afterEach(async () => {
 })
 
 describe('desktop upload plan', () => {
+  it.each(['win-x64', 'mac-arm64', 'mac-x64'] as const)('refuses a foreign product for %s even with valid files', async target => {
+    const paths = await fixture(target)
+    paths.environment.DSH_DESKTOP_APP_ID = target === 'win-x64' ? 'com.maguanovel.desktop.preview' : 'magua.windows.preview'
+    await expect(createDesktopUploadPlan(target, paths)).rejects.toThrow(/update identity/)
+    await expect(createDesktopUploadPlan(target, { ...paths, latest: true })).rejects.toThrow(/update identity/)
+  })
+
+  it('requires a dedicated update origin for production Mac previews', async () => {
+    const paths = await fixture('mac-arm64', '1.2.3', 'production')
+    paths.environment.DOWNLOAD_PROD_ORIGIN = 'https://download.deepseek.com'
+    await expect(createDesktopUploadPlan('mac-arm64', paths)).rejects.toThrow(/dedicated Mac update origin/)
+  })
+
   it('uploads only the selected latest installer to each deployment using the existing COS transport', async () => {
     const published = []
     for (const environment of ['production', 'test'] as const) {

@@ -186,8 +186,12 @@ export async function validateDesktopUploadFiles(targetName: DesktopPackageTarge
   const artifactsRoot = options.artifactsRoot ?? desktopTargetBuildPaths(targetName).artifacts
   const identity = maguaIdentity(await jsonFile(join(appRoot, 'package.json'), 'Magua desktop package'))
   const product = target.platform === 'darwin' ? MAGUA_MAC_PREVIEW : identity.product
-  if (target.platform === 'darwin' && environment.DSH_DESKTOP_APP_ID !== product) {
+  const configuredProduct = environment.DSH_DESKTOP_APP_ID
+  if (target.platform === 'darwin' && configuredProduct !== product) {
     throw new Error('Magua: mismatched macOS update identity')
+  }
+  if (target.platform === 'win32' && configuredProduct !== undefined && configuredProduct !== product) {
+    throw new Error('Magua: mismatched Windows update identity')
   }
   const desktopVersion = options.packagedProductVersion ?? identity.version
   const engine = await manifestVersion(join(repositoryRoot, 'package.json'), 'dsh package')

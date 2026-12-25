@@ -134,6 +134,38 @@ test('desktop and mobile retain both withdrawals after upload, sign-out, and ano
  assert.equal(await phone.sync(cold.next,id),null)
 })
 
+function mobileExchange(src,env,run){
+ const guard=src.indexOf('const bridgeHold=')
+ const report=src.indexOf('function report(',guard)
+ const start=src.indexOf('async function exchange(')
+ const end=src.indexOf('async function cycle(',start)
+ assert.ok(guard>0&&report>guard&&start>report&&end>start)
+ return run(src.slice(guard,report)+src.slice(start,end)+'\nexchange',env)
+}
+
+test('mixed phone resources reject a legacy bridge before opening either chat copy, while books still sync',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {runInNewContext}=await import('node:vm')
+ const src=readFileSync(new URL('../../mobile/web/app.js',import.meta.url),'utf8')
+ for(const roleplaySync of [undefined,1,'2']){
+   const calls=[],notices=[]
+   const owner={roleplaySync,async sync(db){calls.push(db.mode);return null}}
+   const ctx={identity:owner,mode:'novel',db:{mode:'novel',generation:2},pending:0,writing:false,Book:{id},
+     report(...args){notices.push(args)},call(){throw Error('unexpected access to local chat')}}
+   const apply=mobileExchange(src,ctx,runInNewContext)
+   await apply(owner,'roleplay')
+   assert.match(notices[0][1],/聊天组件需更新/)
+   assert.match(notices[0][2],/保留本机资料/)
+   ctx.mode='roleplay';ctx.db={mode:'roleplay',generation:5}
+   await apply(owner,'roleplay')
+   assert.equal(ctx.db.generation,5)
+   ctx.mode='novel';ctx.db={mode:'novel',generation:2}
+   await apply(owner,'novel')
+   assert.deepEqual(calls,['novel'])
+   assert.equal(notices.at(-1)[1],'已同步')
+ }
+})
+
 // Run the shipped exchange functions with a controlled in-flight edit. A real
 // account service accepts the snapshot before the UI gets its reply.
 for(const kind of ['mobile','desktop'])test(kind+' keeps the accepted revision while composing the next message',async t=>{
@@ -163,12 +195,12 @@ for(const kind of ['mobile','desktop'])test(kind+' keeps the accepted revision w
    env.version++;db.generation++
    return result
  }
- const owner={sync:send}
+ const owner={sync:send,roleplaySync:client.roleplaySync}
  const env={identity:owner,mode:'roleplay',db,Book:{id},pending:0,writing:false,version:0,
    dirty:0,closed:false,suspended:false,state:{name:'duringedit'},requesting:false,
    call:(_,params)=>send(params.payload),schedule(){},soon(){},ui:{editing:()=>false},
    async flush(){if(env.dirty||env.pending)saved=structuredClone(db)}}
- const exchange=runInNewContext('('+src.slice(from,to).trim()+')',env)
+ const exchange=mobile?mobileExchange(src,env,runInNewContext):runInNewContext('('+src.slice(from,to).trim()+')',env)
  await exchange(...(mobile?[owner,'roleplay']:[false]))
  assert.equal(saved?.online.rev,previous+1)
  assert.equal(saved.friends.rooms[b].memo,'正在编辑的资料')
@@ -177,4 +209,306 @@ for(const kind of ['mobile','desktop'])test(kind+' keeps the accepted revision w
  assert.equal(Object.keys(result.next.friends.rooms).length,2)
  assert.equal(result.next.friends.rooms[b].messages[0][1],'你好')
  assert.equal(await client.sync(result.next,id),null)
+})
+
+test('a revocation on a shared extension of two longer copies survives backup and reopening',()=>{
+ const {f,a,b}=fixture(),k=id(),mid=id(),other=id()
+ f.rooms[b].messages.push(['self','我常喝乌龙茶',mid])
+ f.people[k]={...f.people[b]}
+ const copy=structuredClone(f.rooms[b])
+ copy.members=[k]
+ copy.messages[1][0]=k
+ copy.pins=[mid]
+ f.rooms[k]=copy
+ forget(f.rooms[b],mid)
+ f.rooms[k].messages.push(['self','我还记得吗',other])
+ for(const source of [f,openBackup(backup(f),id,true)]){
+   const {state,folded}=recoverFriends(source)
+   assert.equal(folded.size,0)
+   assert.ok(!state.rooms[a].forgotten.includes(mid))
+   assert.ok(state.rooms[k].forgotten.includes(mid))
+   assert.deepEqual(state.rooms[k].pins,[])
+   assert.doesNotMatch(prompt(state,k,k,state.rooms[k].messages),/乌龙茶/)
+   assert.equal(recoverFriends(state).state,state)
+ }
+ copy.messages.at(-2)[1]='我常喝柠檬水'
+ assert.match(prompt(recoverFriends(f).state,k,k,copy.messages),/柠檬水/)
+})
+test('recovering a correction from a legacy backup also withdraws superseded pins after learning is disabled',()=>{
+ const {f,a,b}=fixture(),x=f.rooms[a],u=id(),v=id()
+ delete f.rooms[b];delete f.people[b]
+ x.messages.push(['self','我喜欢喝桂花茶',u],['self','我现在不喝桂花茶了',v])
+ x.pins.push(u);x.forgotten.push(v)
+ const restored=openBackup(backup(f),id,true)
+ const room=restored.rooms[a]
+ delete room.learning
+ assert.doesNotMatch(prompt(restored,a,a,room.messages),/桂花茶/)
+ assert.ok(!room.pins.includes(u))
+ assert.deepEqual(room.messages,x.messages)
+})
+
+async function localAccount(t,name){
+ const server=service(':memory:',{signup:true}).listen(0,'127.0.0.1')
+ await once(server,'listening')
+ t.after(()=>server.close())
+ const url='http://127.0.0.1:'+server.address().port+'/account/v1'
+ const password=randomUUID()
+ const first=await login(url,name,password,true,{cache:null})
+ return {url,name,password,first}
+}
+function manuscript(){
+ const units=['灯火','雨夜'].map(text=>({id:id(),name:text,notes:'',revision:1,text}))
+ return {mode:'novel',format:1,generation:0,records:[{id:id(),title:'归舟',units,current:units[0].id}]}
+}
+function edit(book,index,text){
+ const chapter=book.records[0].units[index]
+ chapter.revision++
+ chapter.text=text
+}
+async function settle(client,state){
+ for(let i=0;i<5;i++){
+   const result=await client.sync(state,id)
+   if(!result)return state
+   state=result.next
+ }
+ assert.fail('shelves did not converge')
+}
+
+for(const [label,client] of [['mobile',login],['desktop',desktop]]){
+ test(label+' resumes the next edit after a lost acknowledgement without hiding a real conflict',async t=>{
+   const {first,url,name,password}=await localAccount(t,'afterack')
+   const device=await client(url,name,password,false,{cache:null})
+   const doc=await settle(first,manuscript())
+   const peer=structuredClone(doc)
+   const transport=globalThis.fetch
+   let lose=false,unreachable=false
+   const retries=[]
+   t.mock.method(globalThis,'fetch',async(...args)=>{
+     if(unreachable){
+       retries.push(Boolean(JSON.parse(args[1].body).data))
+       throw Error('still offline')
+     }
+     const reply=await transport(...args)
+     if(lose){lose=false;assert.equal(reply.status,200);await reply.json();throw Error('reply lost')}
+     return reply
+   })
+   edit(doc,0,'灯火照归途')
+   lose=true
+   await assert.rejects(device.sync(doc,id),/reply lost/)
+   edit(doc,0,'灯火照归途，舟已靠岸')
+   unreachable=true
+   for(let i=0;i<8;i++)await assert.rejects(device.sync(doc,id),/still offline/)
+   unreachable=false
+   const saved=await settle(device,doc)
+   assert.equal(saved.records[0].units.length,2)
+   assert.ok(retries.every(hasData=>!hasData))
+   assert.equal(saved.records[0].units[0].text,'灯火照归途，舟已靠岸')
+   const cloud=await settle(first,peer)
+   assert.equal(cloud.records[0].units[0].text,'灯火照归途，舟已靠岸')
+   edit(saved,0,'码头的钟')
+   lose=true
+   await assert.rejects(device.sync(saved,id),/reply lost/)
+   const changed=await settle(first,cloud)
+   edit(changed,0,'对岸新稿')
+   await settle(first,changed)
+   edit(saved,0,'本机新稿')
+   const conflict=await device.sync(saved,id)
+   assert.ok(conflict.conflict)
+   assert.deepEqual(conflict.next.records[0].units.map(u=>u.text),['本机新稿','雨夜','对岸新稿'])
+ })
+ test(label+' stops a revoked session and verifies the owner before replacing device credentials',async t=>{
+   const {first,url,name,password}=await localAccount(t,'samename')
+   const changes=[]
+   const flags={cache:async(...args)=>changes.push(args),protect:async()=>changes.push('sealed')}
+   const device=await client(url,name,password,false,{cache:null})
+   await first.revokeOthers()
+   const send=t.mock.method(globalThis,'fetch')
+   const expired=e=>e.code==='ACCOUNT_REAUTH_REQUIRED'&&/过期/.test(e.message)
+   await assert.rejects(device.sync(manuscript(),id),expired)
+   await assert.rejects(device.sync(blank(),id),expired)
+   await assert.rejects(device.revokeOthers(),expired)
+   assert.equal(send.mock.callCount(),1)
+   await assert.rejects(client(url,name,password,false,{...flags,expectedUid:randomUUID()}),/账号不符/)
+   assert.deepEqual(changes,[])
+   await assert.rejects(client(url,name,randomUUID(),false,{...flags,expectedUid:first.uid}),e=>!e.code&&/密码/.test(e.message))
+   assert.deepEqual(changes,[])
+   const renewed=await client(url,name,password,false,{...flags,expectedUid:first.uid})
+   assert.equal(renewed.uid,first.uid)
+   assert.ok(changes.length)
+   await settle(renewed,manuscript())
+ })
+}
+
+test('three devices return after 45 days with independent chapters, an unsent draft and an old forgotten pin',async t=>{
+ const {first,url,name,password}=await localAccount(t,'tripleshelf')
+ let cached
+ const cache=async(k,...args)=>args.length?(cached=args[0]):cached
+ const second=await desktop(url,name,password,false,{cache:null})
+ const third=await login(url,name,password,false,{remember:true,cache})
+ const {f,a,b,n}=fixture()
+ delete f.rooms[b];delete f.people[b]
+ const story=await settle(first,manuscript())
+ const chat=await settle(first,{...blank(),friends:f})
+ const left=structuredClone(story),right=structuredClone(story)
+ const delayed=structuredClone(chat)
+ delayed.friends.drafts[a]='本机未发'
+ delayed.friends.rooms[a].messages.push(['self','久等了',id()])
+ edit(left,0,'第一台的灯')
+ edit(right,1,'第二台的雨')
+ forget(chat.friends.rooms[a],n)
+ await settle(first,chat)
+ const later=Date.now()+45*86400000
+ t.mock.method(Date,'now',()=>later)
+ await assert.rejects(login(url,name,password,false,{offline:true,cache}),/无法离线解锁/)
+ for(const stale of [first,second,third])await assert.rejects(stale.sync(story,id),{code:'ACCOUNT_REAUTH_REQUIRED'})
+ const back=fn=>fn(url,name,password,false,{cache:null,expectedUid:first.uid})
+ const a1=await back(login),a2=await back(desktop),a3=await back(login)
+ await settle(a1,left)
+ await settle(a2,right)
+ const result=await settle(a3,JSON.parse(JSON.stringify(story)))
+ assert.deepEqual(result.records[0].units.map(u=>u.text),['第一台的灯','第二台的雨'])
+ const recovered=await settle(a3,JSON.parse(JSON.stringify(delayed)))
+ assert.equal(recovered.friends.drafts[a],'本机未发')
+ const reopened=await settle(a1,chat)
+ assert.equal(reopened.friends.drafts[a],undefined)
+ for(const x of [recovered,reopened,await settle(a2,blank())]){
+   const room=x.friends.rooms[a]
+   assert.equal(room.messages.filter(m=>m[1]==='久等了').length,1)
+   assert.ok(room.forgotten.includes(n))
+   assert.ok(!room.pins.includes(n))
+   assert.doesNotMatch(prompt(x.friends,a,a,room.messages),/荔枝/)
+ }
+})
+
+// Network failures below happen on the return path, after the real service commits.
+function cutResponse(t){
+ const transport=globalThis.fetch
+ let cut=false
+ const trace=[]
+ t.mock.method(globalThis,'fetch',async(...args)=>{
+   const data=JSON.parse(args[1].body)
+   if(data.mode)trace.push({mode:data.mode,writing:!!data.data})
+   const reply=await transport(...args)
+   if(cut&&data.data){
+     cut=false
+     assert.equal(reply.status,200)
+     await reply.json()
+     throw Error('ack interrupted')
+   }
+   return reply
+ })
+ return {trace,drop(){cut=true}}
+}
+function slot(){
+ let data
+ return {load(){return data},save(value){data=value}}
+}
+for(const [kind,client] of [['phone',login],['desktop',desktop]]){
+ test(kind+' resumes an accepted chapter after losing the reply, reboot and credential expiry',async t=>{
+   const {url,name,password,first}=await localAccount(t,'restarted')
+   const open=()=>client(url,name,password,false,{cache:null,expectedUid:first.uid})
+   const pc=await open()
+   const state=await settle(first,manuscript())
+   const saved=structuredClone(state)
+   const crash=cutResponse(t),log=slot()
+   edit(state,0,'夜里第一盏灯')
+   crash.drop()
+   await assert.rejects(pc.sync(state,id,log),/ack interrupted/)
+   const disk=JSON.parse(JSON.stringify(state))
+   edit(disk,0,'夜里第一盏灯亮了')
+   const future=Date.now()+35*86400000
+   t.mock.method(Date,'now',()=>future)
+   await assert.rejects(pc.sync(disk,id,log),{code:'ACCOUNT_REAUTH_REQUIRED'})
+   const next=await open()
+   crash.trace.length=0
+   const restored=await next.sync(disk,id,log)
+   assert.equal(restored.conflict,false)
+   assert.equal(restored.next.records[0].units.length,2)
+   assert.equal(restored.next.records[0].units[0].text,'夜里第一盏灯亮了')
+   assert.equal(restored.retry,true)
+   assert.deepEqual(crash.trace,[{mode:'novel',writing:false}])
+   assert.equal(typeof log.load(),'string')
+   assert.ok(log.load().length<2048&&!log.load().includes(password)&&!log.load().includes('第一盏灯'))
+   const done=await next.sync(restored.next,id,log)
+   assert.equal(await next.sync(done.next,id,log),null)
+   const sibling=await open()
+   const result=await settle(sibling,saved)
+   assert.deepEqual(result.records[0].units.map(ch=>ch.text),['夜里第一盏灯亮了','雨夜'])
+ })
+ test(kind+' protects the original if its pre-upload record is unwritable or corrupt',async t=>{
+   const {url,name,password,first}=await localAccount(t,'damagedlog')
+   const state=await settle(first,manuscript())
+   edit(state,0,'船靠岸')
+   const crash=cutResponse(t)
+   await assert.rejects(first.sync(state,id,{load(){},save(){throw Error('disk full')}}),/disk full/)
+   assert.deepEqual(crash.trace,[])
+   const log=slot()
+   crash.drop()
+   await assert.rejects(first.sync(state,id,log),/ack interrupted/)
+   const restored=await client(url,name,password,false,{cache:null})
+   edit(state,0,'第二盏灯亮了')
+   const copy=structuredClone(state)
+   log.save('corrupt-record')
+   const result=await restored.sync(state,id,log)
+   assert.ok(result.conflict)
+   assert.deepEqual(result.next.records[0].units.map(ch=>ch.text),['第二盏灯亮了','雨夜','船靠岸'])
+   assert.deepEqual(state,copy)
+ })
+}
+
+test('a retained chat upload continues after sign-in without forking a friend or reviving a withdrawn pin',async t=>{
+ const {url,name,password,first}=await localAccount(t,'chatagain')
+ const {a,b,f,n}=fixture()
+ delete f.people[b];delete f.rooms[b]
+ const start=await settle(first,{...blank(),friends:f})
+ const before=structuredClone(start)
+ const cut=cutResponse(t),proof=slot()
+ const room=start.friends.rooms[a]
+ forget(room,n)
+ room.memo='周二去渡口'
+ room.messages.push(['self','第一趟船',id()])
+ cut.drop()
+ await assert.rejects(first.sync(start,id,proof),/ack interrupted/)
+ const local=JSON.parse(JSON.stringify(start))
+ local.friends.rooms[a].memo='周三再去'
+ local.friends.rooms[a].messages.push(['self','改明天吧',id()])
+ local.friends.drafts[a]='只留在手机'
+ const restored=await login(url,name,password,false,{cache:null})
+ const outcome=await restored.sync(local,id,proof)
+ assert.equal(outcome.conflict,false)
+ const confirmed=await settle(restored,outcome.next)
+ const peer=await settle(first,before)
+ for(const item of [confirmed,peer]){
+   assert.equal(Object.keys(item.friends.rooms).length,1)
+   const chat=item.friends.rooms[a]
+   assert.equal(chat.memo,'周三再去')
+   assert.equal(chat.messages.filter(m=>m[1]==='第一趟船').length,1)
+   assert.equal(chat.messages.at(-1)[1],'改明天吧')
+   assert.ok(chat.forgotten.includes(n)&&!chat.pins.includes(n))
+   assert.doesNotMatch(prompt(item.friends,a,a,chat.messages),/荔枝/)
+ }
+ assert.equal(confirmed.friends.drafts[a],'只留在手机')
+ assert.equal(peer.friends.drafts[a],undefined)
+})
+
+test('a receipt never swallows a different revision or an unrelated local restore',async t=>{
+ const {url,name,password,first}=await localAccount(t,'staleproof')
+ const story=await settle(first,manuscript())
+ const fork=structuredClone(story),peer=structuredClone(story)
+ const proof=slot(),cut=cutResponse(t)
+ edit(story,0,'第一台在桥边')
+ cut.drop()
+ await assert.rejects(first.sync(story,id,proof),/ack interrupted/)
+ edit(fork,0,'从更早副本继续写')
+ const restart=await login(url,name,password,false,{cache:null})
+ const separate=await restart.sync(fork,id,proof)
+ assert.ok(separate.conflict)
+ assert.equal(separate.next.records[0].units.at(-1).text,'第一台在桥边')
+ const latest=await settle(first,peer)
+ edit(latest,0,'第三台又作了修改')
+ await settle(first,latest)
+ edit(story,0,'第一台之后写的')
+ const conflict=await restart.sync(story,id,proof)
+ assert.equal(conflict.conflict,true)
+ assert.deepEqual(conflict.next.records[0].units.map(u=>u.text),['第一台之后写的','雨夜','第三台又作了修改'])
 })

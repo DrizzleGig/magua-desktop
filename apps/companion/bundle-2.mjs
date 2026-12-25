@@ -41,20 +41,26 @@ if(bridge)copyFileSync(join(mobile,kind+'-bridge.js'),join(out,'bridge.js'))
 let html=readFileSync(join(mobile,'index.html'),'utf8').replace("img-src 'self'","img-src 'self' data:").replace('<script defer src="app.js">',(bridge?'<script defer src="bridge.js"></script>\n  ':'')+'<script defer src="friends.js"></script>\n  <script defer src="app.js">')
 const api=[...(endpoint?['https://sync.maguanovel.com']:[]),...(kind==='browser'?['https://api.deepseek.com']:[])]
 if(api.length)html=html.replace("base-uri 'none'", "connect-src "+api.join(' ')+"; base-uri 'none'")
-if(kind==='browser')html=html.replace('<title>Magua</title>','<title>Magua · 随身写作</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f4"><link rel="apple-touch-icon" href="magua.png"><meta name="apple-mobile-web-app-capable" content="yes">')
+if(kind==='browser')html=html.replace('<title>Magua</title>','<title>Magua · 随身写作</title><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#faf8f4"><link rel="icon" href="magua-icon.png"><link rel="apple-touch-icon" href="magua-icon.png"><meta name="apple-mobile-web-app-capable" content="yes">')
 if(kind==='browser'){
  html=html.replace("default-src 'none'", "default-src 'none'; worker-src 'self'; manifest-src 'self'")
  const model=esbuild.buildSync({entryPoints:[join(here,'web-model.mjs')],platform:'browser',bundle:true,write:false,format:'iife',target:['es2022','safari16']})
  const bridgePath=join(out,'bridge.js')
  writeFileSync(bridgePath,model.outputFiles[0].text+'\n'+readFileSync(bridgePath,'utf8'))
- copyFileSync(join(mobile,'manifest.webmanifest'),join(out,'manifest.webmanifest'))
+ // Installed web icons cannot use the in-page CSS that orients the transparent mascot.
+ copyFileSync(join(root,'apps/desktop/resources/icon-macos.png'),join(out,'magua-icon.png'))
+ const manifest=JSON.parse(readFileSync(join(mobile,'manifest.webmanifest'),'utf8'))
+ for(const icon of manifest.icons){
+   if(icon.src==='magua.png'){icon.src='magua-icon.png';icon.sizes='512x512'}
+ }
+ writeFileSync(join(out,'manifest.webmanifest'),JSON.stringify(manifest,null,2)+'\n')
  const css=join(out,'app.css')
  writeFileSync(css,readFileSync(css,'utf8')+'\n.web-links{display:flex;gap:24px;justify-content:center;margin:12px 0}.web-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:14px;text-underline-offset:4px}.web-links a:focus-visible{outline:2px solid currentColor}\n')
 }
 writeFileSync(join(out,'index.html'),html)
 if(kind==='browser'){
  const hash=createHash('sha256')
- for(const file of ['index.html','app.js','app.css','bridge.js','friends.js','friends.css','book.js','manifest.webmanifest','magua.png','launcher-atlas.png','ferry.png','roleplay-scene.png'])hash.update(readFileSync(join(out,file)))
+ for(const file of ['index.html','app.js','app.css','bridge.js','friends.js','friends.css','book.js','manifest.webmanifest','magua-icon.png','magua.png','launcher-atlas.png','ferry.png','roleplay-scene.png'])hash.update(readFileSync(join(out,file)))
  const source=readFileSync(join(mobile,'offline.js'),'utf8')
  writeFileSync(join(out,'offline.js'),"const build='magua-try-static-"+hash.update(source).digest('hex').slice(0,20)+"'\n"+source)
 }

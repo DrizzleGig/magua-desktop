@@ -36,7 +36,7 @@ const icon = key => '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+path
 const button = (action,text,cls='',index='') => '<button type="button" data-do="'+action+'" data-index="'+index+'" class="'+cls+'">'+text+'</button>'
 const listing = (action,title,subtitle,i) => {
   if(appleUI)return button(action,'<span>'+esc(title)+'<small>'+esc(subtitle)+'</small></span>'+icon('next'),'listing',i)
-  const glyph={'phone:display':'type','phone:modelSettings':'model','phone:tools':'phone','phone:profile':'profile','phone:replies':'roleplay','cloud:devices':'sync','phone:storage':'storage','phone:timer':'history','phone:clockGuide':'guide','phone:cityGuide':'world','phone:calendar':'compose','phone:open':'phone','phone:map':'guide','phone:share':'fanfic','phone:web':'model','phone:resume':'arrow'}[action]
+  const glyph={'phone:display':'type','phone:modelSettings':'model','phone:tools':'phone','phone:profile':'profile','phone:replies':'roleplay','cloud:devices':'sync','phone:storage':'storage','phone:timer':'history','phone:clockGuide':'guide','phone:cityGuide':'world','phone:boatGuide':'guide','phone:displayGuide':'phone','phone:brightnessGuide':'settings','phone:calendar':'compose','phone:open':'phone','phone:map':'guide','phone:share':'fanfic','phone:web':'model','phone:resume':'arrow'}[action]
   return button(action,(glyph?'<i class="settingIcon">'+icon(glyph)+'</i>':'')+'<span>'+esc(title)+'<small>'+esc(subtitle)+'</small></span>'+icon('next'),'listing',i)
 }
 const field = (name,label,value='',multi=false) => '<label>'+esc(label)+(multi?'<textarea id="'+name+'">'+esc(value)+'</textarea>':'<input id="'+name+'" maxlength="80" value="'+esc(value)+'">')+'</label>'
@@ -163,43 +163,106 @@ const accountAPI=window.MaguaAccount
 const scopes=['novel','roleplay']
 const notices={novel:'',roleplay:''}
 let scheduled,activeSync,lastEdit=0
-function report(scope,text){
+let chatHold=''
+const bridgeHold='这台设备的聊天组件需要一起更新。请保留本机资料，更新应用后重试'
+let expiredOwner=null
+const waiting=new Map()
+const delays=[1500,4000,10000,20000,40000,60000]
+function paused(owner){
+  return owner&&(expiredOwner===owner||owner.reauthRequired===true)
+}
+function requireLogin(owner){
+  if(identity!==owner)return
+  expiredOwner=owner
+  clearTimeout(scheduled)
+  waiting.clear()
+  report('novel','请重新登录')
+  report('roleplay','请重新登录','请回首页点「我的账号」重新登录，核对记忆后再接话')
+}
+function incompatibleChat(owner){
+  if(owner.roleplaySync===2)return false
+  report('roleplay','聊天组件需更新 · 本机已保留',bridgeHold)
+  return true
+}
+function report(scope,text,hold){
+  if(paused(identity)&&text!=='请重新登录')return
+  if(scope==='roleplay'&&hold!==undefined)chatHold=hold
   notices[scope]=text
-  if(mode===scope){status();friends?.progress(text)}
+  if(mode===scope){status();friends?.progress(text,hold)}
+  const warning=$('#renewAccount')
+  if(warning)warning.hidden=!paused(identity)
   const badge=$('#accountStatus')
   if(badge&&identity)badge.textContent=scopes.map(k=>space[k][0]+' · '+notices[k]).join(' / ')
 }
+let due=0
 function soon(ms=800){
-  if(!accountAPI||!identity)return
+  if(!accountAPI||!identity||paused(identity))return
+  const at=Date.now()+ms
+  if(scheduled&&due<=at)return
   clearTimeout(scheduled)
-  scheduled=setTimeout(()=>void cycle(),ms)
+  due=at
+  scheduled=setTimeout(()=>{scheduled=undefined;void cycle()},ms)
+}
+function reconnect(){
+  if(!identity||paused(identity))return
+  waiting.clear()
+  soon(40)
 }
 async function exchange(owner,scope){
-  if(identity!==owner)return
+  if(identity!==owner||paused(owner))return
+  if(scope==='roleplay'&&incompatibleChat(owner))return
   const active=mode===scope,viewAtSend=db
-  if(active&&(!db||db.mode!==scope||pending||writing)){soon();return}
+  // A failed local save must finish before a fresh cloud exchange.
+  if(active&&pending&&!writing&&fault)await flush()
+  if(identity!==owner||active!==(mode===scope)||active&&(db!==viewAtSend||!db||db.mode!==scope||pending||writing)){soon();return}
   const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
-  if(owner!==identity)return
+  if(owner!==identity||paused(owner))return
   const opened=active?JSON.parse(raw):Book.open(scope,raw)
-  const generation=opened.generation
-  const result=await owner.sync(opened,Book.id)
-  if(identity!==owner)return
+  let generation=opened.generation
+  // Save an encrypted proof alongside the exact local shelf before upload.
+  // Never use the device-unlock ticket for this. A native generation check
+  // protects a newly opened workspace and edits made while sealing.
+  const currentShelf=()=>owner===identity&&!paused(owner)&&active===(mode===scope)&&
+    (!active||(db===viewAtSend&&!pending&&!writing&&db?.generation===generation))
+  const ensureCurrent=()=>{
+    if(!currentShelf())throw Object.assign(Error('本机资料已变化'),{code:'SHELF_CHANGED'})
+  }
+  const result=await owner.sync(opened,Book.id,{
+    load:()=>opened.pendingUpload,
+    async save(value){
+      ensureCurrent()
+      if(active){
+        db.pendingUpload=value
+        pending++
+        await flush()
+      }else{
+        const text=JSON.stringify({...opened,pendingUpload:value,generation:generation+1})
+        await call('save',{text,mode:scope,vault:owner.uid,base:generation})
+      }
+      generation++
+      ensureCurrent()
+    }
+  })
+  if(identity!==owner||paused(owner))return
+  if(typeof navigator!=='undefined'&&navigator.onLine===false){disconnected();return}
   if(active!==(mode===scope)||(active&&(db!==viewAtSend||pending||writing||db?.generation!==generation))){
+    if(scope==='roleplay'&&result?.updated)report(scope,'有新内容，结束编辑后更新','正在核对记忆，请先结束编辑')
     // Our write reached the server while the user kept typing. Save only
     // its receipt on this same open shelf. Never apply a stale remote merge.
-    if(active&&scope==='roleplay'&&mode===scope&&db===viewAtSend&&result&&!result.updated&&
+    if(active&&mode===scope&&db===viewAtSend&&result&&!result.updated&&
       result.next.online.rev===(db.online?.rev||0)+1){
       db.online=result.next.online
+      delete db.pendingUpload
       pending++
       await flush()
     }
     soon();return
   }
-  if(!result){report(scope,'已同步');return}
+  if(!result){report(scope,'已同步','');return}
   const {next,updated,conflict}=result
   if(active&&updated&&(modal.open||friends?.editing()||Date.now()-lastEdit<1400||
     document.activeElement?.matches('textarea,input'))){
-    report(scope,'有新内容，结束编辑后更新')
+    report(scope,'有新内容，结束编辑后更新','正在核对记忆，请先结束编辑')
     soon(2400);return
   }
   if(active){
@@ -214,33 +277,62 @@ async function exchange(owner,scope){
       else db.friends=next.friends
     }
     db.online=next.online
+    delete db.pendingUpload
     pending++
     await flush()
   }else{
-    const text=JSON.stringify({...next,generation:generation+1})
+    const text=JSON.stringify({...next,pendingUpload:undefined,generation:generation+1})
     await call('save',{text,mode:scope,vault:owner.uid,base:generation})
   }
+  if(identity!==owner||paused(owner))return
   if(conflict){
     const message='两台设备都有改动。分歧的章节或聊天已另存，个人资料以本机为准。'
     if(mode===scope&&friends)friends.notify(message);else error(message)
   }
-  report(scope,result.retry?'待同步':'已同步')
-  if(result.retry)soon(120)
+  if(result.retry){
+    report(scope,'待同步','正在确认合并结果，请稍候')
+    soon(120)
+  }else report(scope,'已同步','')
+}
+function disconnected(){
+  if(!identity||paused(identity))return
+  report('novel','离线 · 仅本机')
+  if(!incompatibleChat(identity))report('roleplay','离线 · 仅本机','恢复连接并核对记忆后再接话')
 }
 async function cycle(){
   if(!accountAPI||!identity)return
-  if(navigator.onLine===false){for(const scope of scopes)report(scope,'离线 · 仅本机');return}
+  if(paused(identity)){requireLogin(identity);return}
+  if(navigator.onLine===false){disconnected();return}
   if(activeSync){soon(1500);return activeSync}
   const owner=identity
-  activeSync=Promise.all(scopes.map(scope=>exchange(owner,scope).catch(e=>{
-    if(owner===identity)report(scope,e.message?.includes('过期')?'请重新登录':'本机保留 · 待重试')
-  }))).finally(()=>{activeSync=null})
+  activeSync=Promise.all(scopes.map(async scope=>{
+    const previous=waiting.get(scope)
+    if(previous&&previous.until>Date.now()){soon(previous.until-Date.now());return}
+    try{
+      await exchange(owner,scope)
+      if(owner===identity)waiting.delete(scope)
+    }catch(e){
+      if(owner!==identity)return
+      if(e.code==='SHELF_CHANGED'){soon();return}
+      if(e.code==='ACCOUNT_REAUTH_REQUIRED'||e.message==='账号或密码不正确，或登录已过期'||paused(owner)){requireLogin(owner);return}
+      if(scope==='roleplay'&&e.code==='ROLEPLAY_UPGRADE_REQUIRED'){
+        report(scope,'聊天同步需更新 · 本机已保留','聊天同步服务尚未更新，稍后会自动重试')
+        return
+      }
+      const step=Math.min((previous?.step??-1)+1,delays.length-1)
+      const ms=delays[step]
+      waiting.set(scope,{step,until:Date.now()+ms})
+      report(scope,'本机保留 · 待重试','连接恢复并核对记忆后再接话')
+      soon(ms)
+    }
+  })).finally(()=>{activeSync=null})
   return activeSync
 }
 if(accountAPI){
-  setInterval(()=>{if(document.visibilityState==='visible')void cycle()},15000)
+  setInterval(()=>{if(document.visibilityState==='visible'&&!paused(identity))void cycle()},15000)
   window.addEventListener('maguaForeground',event=>{if(event.detail===true)soon(40)})
-  window.addEventListener('online',()=>soon(40))
+  window.addEventListener('offline',disconnected)
+  window.addEventListener('online',reconnect)
   window.addEventListener('focus',()=>soon(40))
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)soon(40)})
 }
@@ -251,11 +343,20 @@ async function account(action){
   }
   if(action==='confirmRevoke'&&identity){
     const from=pageNo
-    await identity.revokeOthers()
+    const current=identity
+    try{await current.revokeOthers()}
+    catch(e){if(e.code==='ACCOUNT_REAUTH_REQUIRED'){requireLogin(current);return account('devices')}throw e}
     if(pageNo===from)sheet('其他在线会话已退出','<p>这台设备可以继续写作和聊天。</p>')
     return
   }
-  if(action==='devices'||action==='localUnlock'){
+  if(action==='devices'||action==='renewDialog'||action==='localUnlock'){
+    if(paused(identity)&&typeof identity.reauthRequired!=='boolean')return sheet('请更新登录组件',
+      '<p>本机资料已保留。请更新应用后重新登录原账号。</p>'+button('close','稍后再说','flat')+button('cloud:logout','退出账号','flat'))
+    if(paused(identity))return sheet('重新登录 · '+esc(identity.id),
+      '<p>本机书稿和聊天已保留。请验证原账号，恢复后会自动核对两台设备的修改。</p>'+
+      '<label>密码<input id="loginPassword" type="password" autocomplete="current-password" maxlength="128" placeholder="至少 12 位"></label>'+
+      '<label class="row"><input type="checkbox" id="rememberOffline"><span class="fill">允许在此设备离线解锁七天</span></label>'+
+      button('cloud:renew','重新登录并同步','primary wide')+button('close','稍后再说','flat')+button('cloud:logout','退出账号','flat'))
     if(identity)return sheet('我的账号 · '+identity.id,'<p>长篇整书、已发聊天、备注、私聊记忆、个人昵称与头像自动同步。原著、未发草稿、模型密钥都留在本机。</p>'+
       '<small>退出后只显示本机游客书架，登录同一账号后可继续。其他设备的离线缓存不受退出操作影响。</small>'+button('cloud:revoke','管理其他设备','flat')+button('cloud:logout','退出账号','wide'))
     let signup=false
@@ -284,22 +385,41 @@ async function account(action){
     await cycle()
     if(scopes.some(k=>notices[k]==='待同步'))await cycle()
     const owner=identity
-    identity=null
+    identity=expiredOwner=null
+    waiting.clear()
     agent?.reset();device?.reset()
     closeSheet();home()
     void owner.logout().catch(()=>error('未能清除本机离线凭据，请在此设备重新登录并退出'))
     return
   }
-  if(identity||!['login','register','offline'].includes(action))return
-  const view=pageNo
-  const owner=await accountAPI($('#loginName').value,$('#loginPassword').value,action==='register',{offline:action==='offline',remember:!!$('#rememberOffline')?.checked})
-  if(view!==pageNo){void owner.logout().catch(()=>{});return}
+  const renewal=action==='renew'&&paused(identity)&&identity.reauthRequired===true
+  if(!renewal&&(identity||!['login','register','offline'].includes(action)))return
+  const view=pageNo,previous=identity
+  if(renewal&&activeSync)await activeSync
+  if(view!==pageNo||identity!==previous)return
+  const pass=$('#loginPassword')
+  const flags={offline:action==='offline',remember:!!$('#rememberOffline')?.checked}
+  if(renewal)flags.expectedUid=previous.uid
+  let owner
+  try{owner=await accountAPI(renewal?previous.id:$('#loginName').value,pass.value,action==='register',flags)}
+  finally{if(renewal||owner)pass.value=''}
+  if(view!==pageNo||identity!==previous){void owner.logout().catch(()=>{});return}
+  if(renewal&&(owner.uid!==previous.uid||owner.id!==previous.id))throw Error('账号不符，已保留原账号资料')
   agent?.reset();device?.reset()
+  clearTimeout(scheduled)
+  scheduled=undefined
+  waiting.clear()
+  expiredOwner=null
   identity=owner
+  chatHold='正在核对记忆，请稍候'
   for(const k of scopes)notices[k]='正在同步'
   closeSheet();home()
   if(owner.cacheWarning)error('无法更新离线解锁设置，请检查本机存储')
-  if(owner.offline){for(const k of scopes)report(k,'本机已解锁 · 等待联网');soon();return}
+  if(owner.offline){
+    report('novel','本机已解锁 · 等待联网')
+    if(!incompatibleChat(owner))report('roleplay','本机已解锁 · 等待联网')
+    soon();return
+  }
   await cycle()
 }
 function accountLabel(){
@@ -829,9 +949,11 @@ function phoneHome(){
     const tiles=modes.map((m,i)=>button('enter','<i>'+icon(m)+'</i><span>'+space[m][0]+'</span>','portal',i)).join('')
     const tool=(action,key,label)=>'<button class="topIcon" data-do="'+action+'" type="button" aria-label="'+esc(label)+'">'+icon(key)+'</button>'
     screenRoot.innerHTML='<header class="chatHead">'+tool('agent:history','inbox','对话记录')+'<strong>麻瓜</strong>'+
+      (accountAPI&&identity?'<button type="button" id="renewAccount" data-do="cloud:renewDialog"'+(paused(identity)?'':' hidden')+'>重新登录</button>':'')+
       tool('phone:settings','settings','设置')+tool('cloud:devices','profile',accountLabel()||'账号与同步')+'</header>'+
       '<section class="home startSpace"><div class="greeting"><img src="magua.png" alt=""><h1>今天想聊点什么？</h1>'+
       '<div class="resumeRow">'+button('phone:continue',icon('pen')+'接着写')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div></div>'+
+      '<button type="button" class="showEntries">全部入口</button>'+
       '<div class="portalRow">'+tiles+'</div>'+
       '<div class="quickTools">'+button('phone:tools',icon('phone')+'手机助手<small hidden></small>')+
       button('phone:guide',icon('guide')+'带我操作')+'</div>'+
@@ -839,6 +961,12 @@ function phoneHome(){
       '<footer class="homeTalk">'+agent.bar(journal.draft('home')).replace('id="agentDraft"','id="homePrompt"')+'</footer>'
   }
   const field=$('#homePrompt')
+  const entries=screenRoot.querySelector('.showEntries')
+  if(entries){
+    field.addEventListener('focus',()=>screenRoot.classList.add('typingHome'))
+    field.addEventListener('blur',()=>screenRoot.classList.remove('typingHome'))
+    entries.onclick=()=>field.blur()
+  }
   void store.ready.then(()=>{
     if(!field.isConnected||store!==journal.current())return
     if(!field.value)field.value=journal.draft('home')
@@ -953,7 +1081,7 @@ async function enter(i){
   try{db=Book.open(mode,await call('load'))}
   catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,guide,call,service,device,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',makeId:Book.id,
+    friends=window.MaguaFriends({db,guide,call,service,device,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',syncHold:accountAPI&&identity?chatHold:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined
@@ -1418,6 +1546,7 @@ $('#error').onclick=async()=>{error('');if(pending)await persist()}
 window.maguaBack=()=>{
   if(guide?.back())return true
   if(friends){friends.back();return true}
+  if(agent?.collapse())return true
   if(modal.open)void run('close')
   else if(mode)void run('back')
   else return false

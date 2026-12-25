@@ -37,13 +37,13 @@ try{
   page.setDefaultTimeout(10000)
   const errors=[]
   page.on('pageerror',error=>errors.push(error.message))
-  let exited=false,failSave=false
+  let exited=false,failSave=false,syncAttempts=0
   await page.exposeFunction('bridge',async m=>{
     switch(m.op){
       case 'state':return pc('state')
       case 'load':return state()?JSON.stringify(state()):null
       case 'modelStatus':return ''
-      case 'sync':return pc('sync',m.payload)
+      case 'sync':syncAttempts++;return pc('sync',m.payload)
       case 'save':{
         if(failSave)throw Error('synthetic disk error')
         assert.equal(m.base,state()?.generation||0)
@@ -100,11 +100,50 @@ try{
   room(phoneData).messages.push(['self','周五见',id()])
   phoneData.friends.nickname='小舟Phone'
   await phone.sync(phoneData,id)
-  await page.evaluate(()=>window.dispatchEvent(new Event('online')))
+  const beforeWake=syncAttempts
+  await page.evaluate(()=>window.dispatchEvent(new Event('magua:mac-resume')))
   await wait(()=>room(state())?.memo==='周五的蓝伞')
+  assert(syncAttempts>beforeWake)
   assert.equal(state().friends.nickname,'小舟Phone')
   await page.getByText('周五见',{exact:true}).first().waitFor()
   console.log('EDGE_AUTOMATIC_RETURN_AND_DISK_OK')
+  // A network update must not take a reader from an earlier line to the newest message.
+  const latest=(await phone.sync(chat(),id)).next
+  const partner=Object.keys(latest.friends.people)[0]
+  for(let index=0;index<96;index++)room(latest).messages.push([partner,'合成来信 '+index,id()])
+  const sent=(await phone.sync(latest,id)).next
+  const wake=()=>page.evaluate(()=>window.dispatchEvent(new Event('magua:mac-resume')))
+  await wake()
+  await page.getByText('合成来信 95',{exact:true}).first().waitFor({state:'attached'})
+  const messages=page.locator('#messages')
+  const bottom=()=>messages.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)
+  assert(await bottom()<24,'readers at the latest line should stay there')
+  await page.setViewportSize({width:965,height:560})
+  await messages.evaluate(el=>{el.scrollTop=Math.round(el.scrollHeight*.28)})
+  const reading=()=>messages.evaluate(el=>{
+    const top=el.getBoundingClientRect().top
+    const row=[...el.querySelectorAll('.message')].find(m=>m.getBoundingClientRect().bottom>top+1)
+    return {line:row?.querySelector('.bubble')?.textContent,offset:Math.round(row.getBoundingClientRect().top-top)}
+  })
+  const before=await reading()
+  if(process.env.MAGUA_EDGE_EVIDENCE)await messages.screenshot({path:join(process.env.MAGUA_EDGE_EVIDENCE,'reading-before.png')})
+  assert(before.line&&await bottom()>400)
+  room(sent).messages.push([partner,'新消息到了',id()])
+  const appended=(await phone.sync(sent,id)).next
+  await wake()
+  await page.getByText('新消息到了',{exact:true}).first().waitFor({state:'attached'})
+  const after=await reading()
+  if(process.env.MAGUA_EDGE_EVIDENCE)await messages.screenshot({path:join(process.env.MAGUA_EDGE_EVIDENCE,'reading-after.png')})
+  assert.equal(after.line,before.line,'background sync should keep the same line visible')
+  assert(Math.abs(after.offset-before.offset)<=2,'avoid jumping within the visible line')
+  console.log('MAC_READING_OFFSET_DELTA_PX',after.offset-before.offset)
+  await messages.evaluate(el=>{el.scrollTop=el.scrollHeight})
+  room(appended).messages.push([partner,'继续跟随',id()])
+  await phone.sync(appended,id)
+  await wake()
+  await page.getByText('继续跟随',{exact:true}).first().waitFor({state:'attached'})
+  assert(await bottom()<24)
+  console.log('MAC_HISTORY_SCROLL_AND_NEWEST_FOLLOW_OK')
   await page.reload()
   await page.getByText('周五见',{exact:true}).first().waitFor()
   failSave=true
@@ -114,14 +153,19 @@ try{
   assert.equal(await page.locator('#draft').inputValue(),'待重试草稿')
   assert(!exited)
   failSave=false
-  await page.locator('#draft').fill('断网草稿')
+  const lines='断网草稿\n第二行，未发送。\n\n保留空行'
+  await page.locator('#draft').fill(lines)
+  await page.locator('#draft').evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,composed:true})))
+  assert.equal(await page.evaluate(()=>window.__maguaMacQuit(true)),false)
+  assert.equal(await page.locator('#draft').inputValue(),lines)
+  await page.locator('#draft').evaluate(el=>el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,composed:true})))
   assert.equal(await page.evaluate(()=>window.__maguaMacQuit(true)),true)
-  assert(Object.values(state().friends.drafts).includes('断网草稿'))
+  assert(Object.values(state().friends.drafts).includes(lines))
   assert.equal(await page.evaluate(()=>window.__maguaMacQuit(false)),true)
   assert.equal(await page.evaluate(()=>document.body.inert),false)
   await page.reload()
   await page.locator('#draft').waitFor()
-  assert.equal(await page.locator('#draft').inputValue(),'断网草稿')
+  assert.equal(await page.locator('#draft').inputValue(),lines)
   console.log('EDGE_QUIT_FLUSH_AND_RESTORE_OK')
   await page.keyboard.press('Meta+BracketLeft')
   await wait(()=>exited)

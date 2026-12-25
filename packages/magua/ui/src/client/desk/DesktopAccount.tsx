@@ -4,7 +4,7 @@ import { Dialog,type DeskProps,type Page } from './Foundation.tsx'
 import { runLeaveGuard } from '../workspace/leave-guard.ts'
 import type { Words } from './words.ts'
 
-type Reply = { name?:string; signup?:boolean; target?:string; restart?:boolean; error?:string }
+type Reply = { name?:string; reauthRequired?:boolean; signup?:boolean; target?:string; restart?:boolean; error?:string }
 type Invoke = (action:string,body?:unknown)=>Promise<Reply|null>
 function channel(){
   return (window as Window & { dshDesktopWorkspace?:{ account?:Invoke } }).dshDesktopWorkspace?.account
@@ -17,6 +17,17 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const [notice,label]=useState('')
   const [epoch,refresh]=useState(0)
   const [show,dialog]=useState(false)
+  const [expired,setExpired]=useState(false)
+  const blocked=useRef(false)
+  const failures=useRef(0)
+  const retryAt=useRef(0)
+  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  const pause=useCallback(()=>{
+    blocked.current=true
+    clearTimeout(timer.current)
+    setExpired(true)
+    label(w.signAgain)
+  },[w])
   const active=useRef(false)
   const queued=useRef(false)
   const alive=useRef(true)
@@ -25,12 +36,16 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const exchange=useCallback<Exchange>(async (data)=>{
     if(!bridge)throw Error('offline')
     const answer=await bridge('sync',data)
+    if(answer?.reauthRequired){
+      if(alive.current)pause()
+      throw Error(w.signAgain)
+    }
     if(answer?.error)throw Error(answer.error)
     return answer as Awaited<ReturnType<Exchange>>
-  },[bridge])
-  const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
+  },[bridge,pause,w])
   const run=useCallback(async(background=false)=>{
-    if(!alive.current||!name||api.mode!=='novel')return
+    if(!alive.current||!name||api.mode!=='novel'||blocked.current)return
+    if(background&&Date.now()<retryAt.current)return
     // Keep one trailing save, reconnect or return home. A slow poll alone must not keep us in a loop.
     if(active.current){
       if(!background)queued.current=true
@@ -38,14 +53,15 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     }
     queued.current=false
     active.current=true
-    let retry=false
+    let retry=false,delay=0
     try{
       if(canApply.current&&!await runLeaveGuard())return
       if(!alive.current)return
       label(w.syncing)
       const status=await syncBooks({ books:api.books,rename:api.files.renameBook,store:localStorage,exchange,
         canApply:()=>alive.current&&canApply.current })
-      if(!alive.current)return
+      if(!alive.current||blocked.current)return
+      failures.current=retryAt.current=0
       retry=status==='retry'||status==='conflict'
       if(canApply.current&&(status==='updated'||retry))refresh(n=>n+1)
       if(status==='conflict')fail(w.syncConflict)
@@ -54,48 +70,70 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     }catch(error){
       if(alive.current){
         const reason=error instanceof Error?error.message:''
-        label(reason==='missing-projection'?w.syncMissing:reason==='limit'?w.syncLimit:reason.includes('登录')?w.signAgain:w.syncLater)
+        if(blocked.current||reason.includes('登录'))pause()
+        else if(reason==='missing-projection'||reason==='limit')label(reason==='limit'?w.syncLimit:w.syncMissing)
+        else{
+          label(w.syncLater)
+          delay=Math.min(60000,1500*2**Math.min(failures.current++,6))
+          retryAt.current=Date.now()+delay
+        }
       }
     }finally{
       active.current=false
-      if(alive.current){
-        if(retry||queued.current){
+      if(alive.current&&!blocked.current){
+        if(delay){
+          clearTimeout(timer.current)
+          timer.current=setTimeout(()=>void run(true),delay)
+        }else if(retry||queued.current){
           clearTimeout(timer.current)
           label(w.syncPending)
           timer.current=setTimeout(()=>void run(),200)
         }
       }
     }
-  },[name,api,exchange,w])
+  },[name,api,exchange,w,pause])
   useEffect(()=>{
     let live=true
     alive.current=true
-    if(bridge)void bridge('state').then((v)=>{if(live&&typeof v?.name==='string')setName(v.name)})
+    if(bridge)void bridge('state').then((v)=>{
+      if(!live||typeof v?.name!=='string')return
+      setName(v.name)
+      if(v.reauthRequired)pause()
+    })
       .catch(()=>{if(live)label(w.syncLater)}).finally(()=>{if(live)check(false)})
     return ()=>{live=false;alive.current=false;clearTimeout(timer.current)}
-  },[bridge,w])
+  },[bridge,w,pause])
+  // The separate chat window can be the first to learn that a ticket expired.
+  useEffect(()=>{
+    if(!bridge||!name||!show||blocked.current)return
+    let live=true
+    void bridge('state').then(v=>{if(live&&v?.reauthRequired)pause()}).catch(()=>undefined)
+    return ()=>{live=false}
+  },[bridge,name,show,pause])
   const linked=!!name&&api.mode==='novel'
   useEffect(()=>{
-    if(!linked)return
+    if(!linked||expired)return
     const sync=()=>void run()
+    const focus=()=>{if(Date.now()>=retryAt.current)sync()}
     const pending=()=>{
+      if(blocked.current)return
       label(w.syncPending)
       clearTimeout(timer.current)
       if(active.current)queued.current=true
-      else timer.current=setTimeout(sync,1300)
+      else timer.current=setTimeout(sync,Math.max(1300,retryAt.current-Date.now()))
     }
     const poll=setInterval(()=>{if(!document.hidden)void run(true)},15000)
     window.addEventListener('online',sync)
-    window.addEventListener('focus',sync)
+    window.addEventListener('focus',focus)
     window.addEventListener('magua:chapter-saved',pending)
     return ()=>{
       clearInterval(poll)
       clearTimeout(timer.current)
-      window.removeEventListener('focus',sync)
+      window.removeEventListener('focus',focus)
       window.removeEventListener('online',sync)
       window.removeEventListener('magua:chapter-saved',pending)
     }
-  },[linked,run,w])
+  },[linked,run,w,expired])
   useEffect(()=>{if(linked&&canApply.current)void run()},[page,linked,run])
   return {
     waiting:checking,
@@ -103,13 +141,13 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     epoch,
     status:linked?notice:'',
     button:name!==undefined?<button type="button" className="m-account" onClick={()=>dialog(true)}>
-      {name||w.accountLogin}{linked&&notice?' · '+notice:''}
+      {name||w.accountLogin}{expired?' · '+w.signAgain:linked&&notice?' · '+notice:''}
     </button>:null,
-    popup:show&&bridge?<AccountDialog bridge={bridge} name={name||''} w={w} close={()=>dialog(false)} sync={run} status={linked?notice:undefined}/>:null,
+    popup:show&&bridge?<AccountDialog expired={expired} pause={pause} bridge={bridge} name={name||''} w={w} close={()=>dialog(false)} sync={run} status={linked?notice:undefined}/>:null,
   }
 }
 
-function AccountDialog({ bridge,name,w,close,sync,status }:{ bridge:Invoke;name:string;w:Words;close:()=>void;sync:()=>Promise<void>;status:string|undefined }){
+function AccountDialog({ bridge,name,w,close,sync,status,expired,pause }:{ expired:boolean;pause:()=>void;bridge:Invoke;name:string;w:Words;close:()=>void;sync:()=>Promise<void>;status:string|undefined }){
   const [busy,setBusy]=useState(false)
   const [message,report]=useState('')
   const [signup,allow]=useState<boolean>()
@@ -121,7 +159,8 @@ function AccountDialog({ bridge,name,w,close,sync,status }:{ bridge:Invoke;name:
       if(verb!=='check'&&!await runLeaveGuard())throw Error(w.blocked)
       if(verb==='logout')await sync()
       const credentials=verb==='register'||verb==='login'
-      const result=await bridge(verb,credentials?{ name:user.current?.value,password:pass.current?.value }:undefined)
+      const result=await bridge(verb,credentials?{ name:name||user.current?.value,password:pass.current?.value }:undefined)
+      if(result?.reauthRequired)pause()
       if(result?.error||!result)throw Error(result?.error||w.syncLater)
       if(verb==='check')allow(!!result.signup)
       else if(verb==='revoke')report(w.revoked)
@@ -132,7 +171,13 @@ function AccountDialog({ bridge,name,w,close,sync,status }:{ bridge:Invoke;name:
   }
   useEffect(()=>{if(!name)void action('check')},[])
   return <Dialog title={name||w.accountLogin} close={()=>{if(!busy)close()}}>
-    {name ? <>
+    {name&&expired ? <form className="m-account-form" onSubmit={e=>{e.preventDefault();void action('login')}}>
+      <p>{w.signAgain} · {name}</p>
+      <label>{w.passwordLabel}<input type="password" ref={pass} autoComplete="current-password" required minLength={12} maxLength={128}/></label>
+      <small>{w.linkedInfo}</small>
+      <button type="submit" className="m-solid" disabled={busy}>{w.loginAccount}</button>
+      <button type="button" disabled={busy} onClick={()=>void action('logout')}>{w.logoutAccount}</button>
+    </form> : name ? <>
       <p>{w.linkedInfo}</p>
       {status!==undefined&&<button type="button" disabled={busy||status===w.syncing} onClick={()=>void sync()}>{w.syncNow}</button>}
       <button disabled={busy} onClick={()=>void action('revoke')}>{w.revoke}</button>

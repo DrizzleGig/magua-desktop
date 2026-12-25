@@ -30,7 +30,9 @@ export function service(path,{signup=false,quota=100,proxy=false}={}){
  }
  async function dispatch(b,ip){
    if(b.action==='availability'){
-     return {protocol:'magua-account-v1',signup:signup&&one('SELECT count(*) AS n FROM accounts').n<quota}
+     const state={protocol:'magua-account-v1',signup:signup&&one('SELECT count(*) AS n FROM accounts').n<quota}
+     if(b.roleplaySync===2)state.roleplaySync=2
+     return state
    }
    if(['register','login'].includes(b.action)){
      ensure(typeof b.name==='string'&&/^[a-z0-9_]{4,32}$/.test(b.name))
@@ -65,7 +67,12 @@ export function service(path,{signup=false,quota=100,proxy=false}={}){
      run('DELETE FROM tickets WHERE uid=? AND digest<>?',uid,digest)
      return {}
    }
-   ensure(b.action==='sync'&&['novel','roleplay'].includes(b.mode)&&Number.isSafeInteger(b.base)&&b.base>=0)
+   // A v1 reader can fork the conversation as soon as it receives a
+   // conflicting revision. Reject before returning even the encrypted vault.
+   if(b.action==='sync'&&b.mode==='roleplay')return {upgradeRequired:true}
+   const novel=b.action==='sync'&&b.mode==='novel'
+   const chat=b.action==='syncRoleplay'&&b.mode==='roleplay'
+   ensure((novel||chat)&&Number.isSafeInteger(b.base)&&b.base>=0)
    const current=one('SELECT rev FROM vaults WHERE uid=? AND mode=?',uid,b.mode)?.rev||0
    if(current!==b.base){
      ensure(current>b.base,409)
@@ -105,6 +112,10 @@ export function service(path,{signup=false,quota=100,proxy=false}={}){
      try{data=JSON.parse(Buffer.concat(chunks).toString())}catch{ensure(false)}
      ensure(data&&typeof data==='object')
      const result=await dispatch(data,ip)
+     if(result.upgradeRequired){
+       res.writeHead(426).end(JSON.stringify({code:'ROLEPLAY_UPGRADE_REQUIRED'}))
+       return
+     }
      res.end(JSON.stringify(result))
    }catch(e){res.writeHead(e.status||500).end('{}')}
    finally{active--}

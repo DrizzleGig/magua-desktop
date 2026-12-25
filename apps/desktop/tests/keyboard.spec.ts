@@ -944,3 +944,25 @@ it('routes a Mac author command once, leaving marked text to the input method', 
   input(false, true)
   expect(f.contents.send).toHaveBeenCalledExactlyOnceWith(DESKTOP_IPC.windowsMenu, 'author-new')
 })
+
+it('routes the configured Mac close item to the visible chat window and then back to the page', async () => {
+  const f = await fixture('macos', true)
+  await f.call<ShortcutConfigSnapshot>(DESKTOP_IPC.shortcutsGet, [
+    { id: 'page.close', defaults: desktopDefaults({ code: 'KeyW', modifiers: ['primary'] }) },
+  ])
+  let chat = true
+  const items = f.keyboard.fileMenu({ fileMenu: 'File', closePage: 'Close' }, () => chat).submenu as Electron.MenuItemConstructorOptions[]
+  expect(items[0]!.accelerator).toBe('Command+W')
+  const click = items[0]!.click as () => void
+  f.contents.send.mockClear()
+  f.window.isFocused.mockReturnValue(false)
+  click()
+  expect(f.window.close).not.toHaveBeenCalled()
+  f.window.isFocused.mockReturnValue(true)
+  click()
+  expect(f.window.close).toHaveBeenCalledTimes(1)
+  expect(f.contents.send).not.toHaveBeenCalled()
+  chat = false
+  click()
+  expect(f.contents.send).toHaveBeenCalledWith(DESKTOP_IPC.shortcutsInput, expect.objectContaining({ commandId: 'page.close' }))
+})

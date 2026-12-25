@@ -11,7 +11,7 @@ window.MaguaDeviceModel=deviceModel
 import {NaturalChat,noReply} from './natural.mjs'
 import {phoneUI} from '../handset.mjs'
 import * as speech from './speech.mjs'
-import {growth,conversationPace,listeningStyle,forget,nextSpeaker,relationship} from './growth.mjs'
+import {growth,conversationPace,listeningStyle,supportStyle,forget,nextSpeaker,relationship,recentFeedback} from './growth.mjs'
 import {albumEntries,caption as stickerName,changeStar,imageOK} from './album.mjs'
 import {stickers,sticker} from './stickers.mjs'
 import {backup,openBackup} from './backup.mjs'
@@ -22,7 +22,7 @@ import {append,runtime,provenance,replay,liveReply} from './runtime.mjs'
 if(window.MaguaNative?.phoneTools?.()===true)window.MaguaPhone=phoneUI
 window.MaguaSpeech=speech
 /** One shadow root and one roleplay vault per visit. The old branching editor keeps its records. */
-window.MaguaFriends=({db,call,device,authenticated,automatic,service,save,flush,leave,makeId,guide})=>{
+window.MaguaFriends=({db,call,device,authenticated,automatic,syncHold='',service,save,flush,leave,makeId,guide})=>{
  const host=document.createElement('div')
  const mobile=Boolean(window.MaguaPhone)
  const compactChat=mobile&&!window.maguaIPhone
@@ -30,6 +30,11 @@ window.MaguaFriends=({db,call,device,authenticated,automatic,service,save,flush,
  if(compactChat)host.classList.add('compactPhone')
  const root=host.attachShadow({mode:'open'})
  root.innerHTML='<link rel="stylesheet" href="friends.css"><main id="app"></main><dialog id="overlay"></dialog><div id="toast" role="status"></div>'
+ // The shadow stylesheet loads independently of the restored chat and its draft.
+ if(compactChat)root.querySelector('link').addEventListener('load',()=>{
+   const input=root.querySelector('#draft')
+   if(host.isConnected&&input&&expanded)fitDraft(input)
+ },{once:true})
  document.body.append(host)
  const state=db.friends??=empty()
  const {people,rooms,drafts,pics,sources}=state
@@ -130,16 +135,40 @@ function go(id){
 }
 const nav=(a,k,title)=>btn(a,icon(k)+title,'nav '+(tab===a?'active':''))
 function rail(){
+ if(compactChat&&onlyHere)return ''
  return '<aside>'+btn('home','','logo pc','返回四个空间')+nav('chat','chat','聊天')+nav('friends','people','通讯录')+nav('discover','layers',mobile?'设置':'发现')+
 
   '<div class="fill"></div>'+(window.maguaPublicTest?nav('archive','data','备份'):nav('sync','data','同步'))+nav('home','tile','首页')+'</aside>'
 }
 function inbox(){
+ if(compactChat&&onlyHere){
+   return '<section id="inbox" class="findHere"><div class="row">'+ic('exitFind','back','返回这段聊天')+
+    '<label class="search">'+icon('search')+'<input id="search" type="search" autocomplete="off" aria-label="搜索当前聊天" placeholder="只查当前聊天"></label></div>'+
+    '<small id="searchInfo" role="status"></small><div id="rows" class="scroll fill"></div></section>'
+ }
  return '<section id="inbox"><div class="ibhead"><div class="row"><h1 class="fill">'+(({chat:'角色对话',friends:'通讯录',discover:mobile?'设置':'发现'})[tab])+'</h1>'+
    (mobile&&tab==='discover'?'':ic('group','people','发起群聊')+ic('add','plus','添加朋友','tint'))+
    '</div>'+(tab!=='discover'?'<label class="search">'+icon('search')+'<input id="search" type="search" autocomplete="off" placeholder="搜索好友、群聊和聊天记录"></label>':'')+'</div>'+
    (tab==='chat'?'<div class="row filters">'+[['all','全部'],['one','好友'],['many','群聊']].map(([id,t])=>btn('filter:'+id,t,filter===id?'active':'')).join('')+'</div>':'')+
    '<div id="rows" class="scroll fill"></div><small class="footnote">'+(automatic?safe(automatic):authenticated?'已登录 · 按聊天同步':window.maguaPublicTest?'仅在本机':'仅在本机 · 未登录')+'</small></section>'
+}
+function findHere(target,q,offset=0){
+ const messages=rooms[selected].messages,hits=[]
+ if(q)for(let i=messages.length-1;i>=0;i--){
+   const at=messages[i][1].indexOf(q)
+   if(at!==-1)hits.push({i,at})
+ }
+ $('#searchInfo').textContent=nickname(selected)+' · '+(q?'找到 '+hits.length+' 条':'查找聊天记录')
+ let html=offset>0?btn('matchPage:'+(offset-40),'较新的记录','wide lite'):''
+ for(const {i,at} of hits.slice(offset,offset+40)){
+   const [author,text]=messages[i]
+   const line=(at>20?'…':'')+safe(text.slice(Math.max(0,at-20),at))+'<mark>'+safe(q)+'</mark>'+
+     safe(text.slice(at+q.length,at+q.length+48))+(text.length>at+q.length+48?'…':'')
+   html+=btn('locate:'+selected+':'+i,'<small>'+safe(captionFor(author))+' · 第 '+(i+1)+' 条消息</small><span>'+line+'</span>','hit')
+ }
+ if(offset+40<hits.length)html+=btn('matchPage:'+(offset+40),'更早的记录','wide lite')
+ target.innerHTML=html||'<div class="empty">'+(q?'没有找到这句话':'输入关键词，点结果回到原话')+'</div>'
+ target.scrollTop=0
 }
 function list(q=''){
  const target=$('#rows')
@@ -150,6 +179,7 @@ function list(q=''){
   return
  }
  if(onlyHere)q=$('#search').value.trim()
+ if(compactChat&&onlyHere)return findHere(target,q)
  let out=''
  const toggle=folded.size&&!onlyHere&&filter!=='many'
    ?btn('toggleCopies',(showCopies?'收起重合记录':'查看重合记录')+' · '+folded.size,'wide lite')
@@ -192,7 +222,7 @@ function positionLatest(thread){
  const jump=$('#latestLine')
  if(!jump)return
  jump.hidden=keepBottom||thread.clientHeight<100
- jump.style.bottom=($('.composer').offsetHeight+10)+'px'
+ jump.style.bottom=($('.composer').offsetHeight+($('#holdTurn')?.offsetHeight||0)+10)+'px'
 }
 function fitDraft(el){
  if(!compactChat){
@@ -201,9 +231,10 @@ function fitDraft(el){
    return
  }
  const bar=el.closest('.composer')
+ bar.classList.toggle('emptyDraft',!el.value.trim())
  bar.classList.remove('longLine')
  el.style.height='44px'
- bar.classList.toggle('longLine',el.scrollHeight>48)
+ bar.classList.toggle('longLine',el.value.includes('\n')||el.scrollHeight>48)
  bar.querySelector('[data-act="send"]').disabled=!el.value.trim()
  el.style.height=Math.min(112,el.scrollHeight+2)+'px'
  const thread=$('#messages')
@@ -260,12 +291,41 @@ function body(){
   '</div><div class="thread scroll fill '+safe(r.bg)+'" id="messages">'+(multi?'<div class="date">私聊不会带进群里</div>':mobile?'':'<div class="date">只有你和这位朋友</div>')+
   r.messages.map((line,i)=>message(line,i,r,multi,media)).join('')+
   (!r.messages.length?'<div class="empty">'+(natural.settings(selected)?.left?'说句开场白吧。':'开启自然接话后，发完消息就能等对方回。')+'</div>':'')+'</div>'+
+  '<div id="holdTurn"'+(natural.settings(selected)?.listening?'':' hidden')+'><span>等你说完</span>'+btn('resumeTurn','说完了，让对方接话','lite')+'</div>'+
   (compactChat?'<button id="latestLine" hidden type="button" data-act="latestLine">回到最新</button>':'')+
   '<div class="composer'+(local?.draft(selected,r)?' quoting':'')+'">'+draftQuote()+
   '<textarea id="draft" maxlength="12000" rows="1" enterkeyhint="enter" autocomplete="off" aria-label="输入消息" placeholder="'+safe(multi?'发群消息…':'发消息…')+'">'+safe(drafts[selected])+'</textarea><div class="row">'+
   (ic('stickers','smile','发表情包')+(mobile?'':ic('settings','swatch','聊天背景'))+(mobile?ic('expandDraft','pen','展开编辑','expandDraft'):'')+(compactChat?'':multi?ic('members','people','群成员'):ic('memory','leaf','角色知道什么')))+
 
-  '<div class="fill"></div>'+(mobile?'':pace)+(!mobile?ic('reply','spark','预览一次回复'):'')+btn('send','发送'+(mobile?'':icon('send')),'primary')+'</div></div></section>'
+  '<div class="fill"></div>'+(mobile?'':pace)+(!mobile?ic('reply','spark','预览一次回复'):'')+
+  (compactChat?ic('chatTools','plus','聊天工具'):'')+btn('send','发送'+(mobile?'':icon('send')),'primary')+'</div></div></section>'
+}
+// A sync replaces the thread DOM. Follow new messages only if the reader was at the end.
+function macReadingPosition(){
+ if(window.MaguaNative?.macOS!==true||!selected)return
+ const thread=$('#messages'),lines=rooms[selected]?.messages
+ if(!thread||!lines?.length||thread.clientHeight===0||
+   thread.scrollHeight-thread.scrollTop-thread.clientHeight<24)return
+ const top=thread.getBoundingClientRect().top
+ let low=0,high=lines.length
+ while(low<high){
+   const i=Math.floor((low+high)/2)
+   const row=$('#m'+i)
+   if(!row)return
+   if(row.getBoundingClientRect().bottom<=top+1)low=i+1
+   else high=i
+ }
+ const row=$('#m'+low)
+ if(row&&lines[low])return {room:selected,id:lines[low][2],offset:row.getBoundingClientRect().top-top,scroll:thread.scrollTop}
+}
+function restoreMacReading(position){
+ if(!position||selected!==position.room)return
+ const thread=$('#messages')
+ if(!thread)return
+ const i=rooms[selected].messages.findIndex(line=>line[2]===position.id)
+ const row=i>=0&&$('#m'+i)
+ if(!row){thread.scrollTop=position.scroll;return}
+ thread.scrollTop+=row.getBoundingClientRect().top-thread.getBoundingClientRect().top-position.offset
 }
 function render(){
  composing=false
@@ -438,19 +498,29 @@ function growthPanel(key,offset=0){
  const r=rooms[key]
  if(!r||group(key))throw Error('仅限私聊')
  const context=relationship(r)
- const pace=[conversationPace(r,context),listeningStyle(r,context)].filter(Boolean).join(' ')
+ const feedback=recentFeedback(r,context)
+ const pace=[conversationPace(r,context),listeningStyle(r,context),feedback?'':supportStyle(r,context)].filter(Boolean).join(' ')
  const facts=context.facts.slice().reverse()
  const details='<details class="advanced"><summary>记忆怎样使用</summary><small>仅此好友使用。每次最多选 8 条相关记忆，在本机整理。忘记后，这句原话和紧接着的角色回复不再作为聊天上下文提供。聊天记录保留，手写记忆单独修改。</small></details>'
- const note=pace?'<section class="paceNote"><b>最近的聊天习惯</b><p>'+safe(pace)+'</p><small>只根据近期对话调整。你明确说的偏好优先，关闭自动记忆后停止调整。</small></section>':''
+ const learned=feedback?'<section class="paceNote"><b>最近的聊天习惯</b><p>'+(feedback.writing?'写作卡住时':'遇到烦心事时')+
+   (feedback.mode==='help'?'，一起想一个小办法。':'，先听你说，不急着出主意。')+
+   '</p><small>'+(feedback.corrected?'上次你想先说完。这次想一起想办法，随时告诉我。':'根据你最近的反馈临时调整，随时听你的。')+'</small><div class="row">'+btn('origin:'+key+':'+feedback.id,'查看依据','lite')+
+   btn('dropFeedback:'+key+':'+feedback.id,'不再参考','lite')+'</div></section>':''
+ const note=pace?'<section class="paceNote"><b>'+(feedback?'聊天节奏':'最近的聊天习惯')+'</b><p>'+safe(pace)+'</p><small>你的明确要求优先。关闭自动记忆后停止调整。</small></section>':''
  const intro='<p>只从这段私聊里你新发的话记下称呼、喜好、约定、聊天习惯和写作近况。根据最近几次对话调整回复长短和追问频率。</p>'
  if(!r.learning)return sheet('我们一起记下的事',intro+details+btn('learn:'+key,'从现在开始记住','wide primary')+btn('memory:'+key,'返回角色记忆','wide'))
  const filter=facts.length?'<input class="field" id="factSearch" type="search" placeholder="搜记忆、称呼或约定" aria-label="搜索这位好友的记忆" autocomplete="off"><small id="factCount" role="status"></small>':''
+ const kinds=['全部',...new Set(facts.map(f=>f.kind))]
+ let kind='全部'
+ const categories=kinds.length>2?'<div class="factKinds" aria-label="按内容筛选">'+kinds.map((name,i)=>'<button type="button" data-kind="'+i+'" aria-pressed="'+(!i)+'">'+safe(name)+'</button>').join('')+'</div>':''
  const manage='<details class="advanced"><summary>关闭自动记忆</summary><p>清空自动记忆并停止调整聊天习惯，保留聊天记录和手写记忆。再开启时只从新消息开始。</p>'+btn('learn:'+key,'确认关闭并清空自动记忆','wide lite')+'</details>'
- sheet('我们一起记下的事',filter+'<div id="factResults"></div>'+note+details+manage+btn('memory:'+key,'返回角色记忆','wide'))
+ sheet('我们一起记下的事',filter+categories+learned+'<div id="factResults"></div>'+note+details+manage+btn('memory:'+key,'返回角色记忆','wide'))
  const input=$('#factSearch')
  const draw=page=>{
    const query=input?.value.trim().toLowerCase()||''
-   const matched=query?facts.filter(f=>(f.kind+' '+f.text).toLowerCase().includes(query)):facts
+   const behavior=$('#overlay [data-act^="dropFeedback:"]')?.closest('.paceNote')
+   if(behavior)behavior.hidden=!!query||kind!=='全部'
+   const matched=facts.filter(f=>(kind==='全部'||f.kind===kind)&&(!query||(f.kind+' '+f.text).toLowerCase().includes(query)))
    const start=Math.min(Number(page)||0,Math.max(0,Math.floor((matched.length-1)/24)*24))
    const records=matched.slice(start,start+24)
    const content=records.map(f=>'<div class="'+(mobile?'factEntry':'pane')+'"><small>'+f.kind+' · 第 '+(f.index+1)+' 条消息</small><p>'+safe(f.text)+'</p><div class="row">'+
@@ -458,10 +528,18 @@ function growthPanel(key,offset=0){
    const pages=(start>0?btn('growth:'+key+':'+(start-24),'较新的记忆','wide lite'):'')+
      (start+24<matched.length?btn('growth:'+key+':'+(start+24),'更早的记忆','wide lite'):'')
    $('#factResults').innerHTML=(content||(query?'<p>没有匹配的记忆，试试其他词。</p>':'<p>已开启。试试「以后叫我小满」「回复短一点」或「《渡口》写到第三章」。</p>'))+pages
-   if(input)$('#factCount').textContent=(query?'匹配 '+matched.length+' 条':'共 '+facts.length+' 条')+' · 仅限这位好友'
+   if(input)$('#factCount').textContent=(query||kind!=='全部'?'匹配 '+matched.length+' 条':'共 '+facts.length+' 条')+' · 仅限这位好友'
  }
  draw(offset)
  if(input)input.oninput=()=>draw(0)
+ const tabs=$('.factKinds')
+ if(tabs)tabs.onclick=e=>{
+   const target=e.target.closest('button[data-kind]')
+   if(!target)return
+   kind=kinds[Number(target.dataset.kind)]
+   for(const item of tabs.children)item.setAttribute('aria-pressed',String(item===target))
+   draw(0)
+ }
  $('#factResults').onclick=e=>{
    const action=e.target.closest('button')?.dataset.act
    if(!action?.startsWith('growth:'))return
@@ -473,8 +551,8 @@ function memory(key){
  const p=people[key],lines=excerpts(state,key)
  sheet('角色知道什么','<b>'+safe(captionFor(key))+(p.book==='原创角色'?' · 原创角色':' · 读到第 '+p.chapter+' 章')+'</b>'+
   btn('growth:'+key,'我们一起记下的事 · '+(rooms[key].learning?growth(rooms[key]).length+' 条':'开启自动记忆'),'wide tint')+
-  (rooms[key].card?.universe==='au'?'<p>这段私聊使用独立设定，不引用原著。</p>':p.book==='原创角色'?'<p>按这位朋友的人设和你们聊过的事接话。</p>':sources[p.sourceId]?'<small>只取已读章节内提到这位好友的片段，最多 8 条。点发送时还能逐次检查。</small>'+
-    (lines.map(s=>'<div class="pane">'+safe(s)+'</div>').join('')||'暂未找到含此姓名的句子。'):
+  (rooms[key].card?.universe==='au'?'<p>这段私聊使用独立设定，不引用原著。</p>':p.book==='原创角色'?'<p>按这位朋友的人设和你们聊过的事接话。</p>':sources[p.sourceId]?'<small>只从已读章节筛选这位好友亲历或听说的片段，最多 8 条。自动判断可能遗漏或有误，发送前可检查。</small>'+
+    (lines.map(s=>'<div class="pane">'+safe(s)+'</div>').join('')||'暂未找到能确认这位好友知情的片段。'):
     '<p>这台设备没有原著。重新选择同一份 TXT 才能读取摘录。</p>'+btn('attach:'+key,'选择原著 TXT','wide tint'))+
     '<label>只让这位好友记住<textarea id="memo" class="field" rows="4" maxlength="1200" placeholder="例如，每周五见面。可以随时改正，清空后保存即可忘记。">'+safe(rooms[key].memo)+'</textarea></label>'+
     btn('rememberNote:'+key,'保存长期记忆','wide primary')+
@@ -482,6 +560,7 @@ function memory(key){
     btn('promises:'+key,'记住我们说过的话'+(memorySuggestions(rooms[key]).length?' · 有建议':''),'wide tint')+btn('person:'+key,'好友设置','wide'))
 }
 function paceLabel(){
+ if(syncHold)return '接话暂停'
  const option=natural.settings(selected)
  if(!option)return '开启接话'
  if(!option.left)return '次数用完'
@@ -490,6 +569,8 @@ function paceLabel(){
 function setPaceLabel(){
  const btn=$('[data-pace]')
  if(btn)btn.textContent=paceLabel()
+ const hold=$('#holdTurn')
+ if(hold)hold.hidden=!natural.settings(selected)?.listening
 }
 function interrupt(){
  natural.interrupt()
@@ -510,20 +591,24 @@ function showIncoming(room){
  }
 }
 function sent(){
+ if(syncHold){notice('消息已存本机。'+syncHold);return}
  if(selected&&!natural.settings(selected)&&!pausedNow.has(selected)&&apiKey===storedModel){
    restoreAutomatic(selected)
  }
  const option=natural.settings(selected)
  if(option?.left){
-   if(natural.sent(selected,rooms[selected])===false)notice('这条已记在聊天里，对方不会接话')
-   else if(drafts[selected]?.trim()||composing)natural.typing(selected,rooms[selected],true)
+   const waiting=natural.sent(selected,rooms[selected])===false
+   setPaceLabel()
+   if(waiting){
+     if(!option.listening)notice('这条已记在聊天里，对方不会接话')
+   }else if(drafts[selected]?.trim()||composing)natural.typing(selected,rooms[selected],true)
    return
  }
  if(option)notice('本次接话次数用完了，点「次数用完」可再开启')
  else if(rooms[selected].messages.length===1)notice('消息已保存，开启接话后会自动回复')
 }
 function available(id){
- return !closed&&foreground&&id===selected&&!document.hidden&&!modal.open&&tab==='chat'&&!busy&&!replyControl
+ return !syncHold&&!closed&&foreground&&id===selected&&!document.hidden&&!modal.open&&tab==='chat'&&!busy&&!replyControl
 }
 async function deliver(job){
  const {id,kind}=job,room=rooms[id]
@@ -601,6 +686,8 @@ function replyOptions(forRoom=false){
  const keep=device?.supported?persist+'<small>DeepSeek 按用量计费。可在这里清除已保存的密钥。</small>':'<small>密钥只在本次角色对话中使用，返回首页就清除。模型服务商按用量计费。</small>'
  if(!here)return sheet('接话与模型设置','<p>勾选保存后，在这台设备上进入好友或群聊即可接话。想暂停某一位，可在聊天里单独关闭。</p>'+keyField+keep+btn('sessionKey',device?.supported?'保存聊天设置':'本次使用','wide primary')+
    (apiKey||device?.saved?btn('clearSession','清除本机密钥并停止接话','wide lite'):''))
+ if(syncHold)return sheet('接话已暂停','<p>'+safe(syncHold)+'。消息保留在本机，核对完成前不会发给模型。</p>'+
+   (natural.settings(selected)?btn('endAuto','关闭这段聊天的自动接话','wide tint'):'')+btn('close','返回聊天','wide'))
  const auth=natural.settings(selected)
  const r=rooms[selected]
  const pending=r.messages.at(-1)?.[0]==='self'&&!r.forgotten?.includes(r.messages.at(-1)[2])&&!noReply(r.messages.at(-1)[1])
@@ -610,7 +697,7 @@ function replyOptions(forRoom=false){
  const previewText=chatPrompt(state,selected,nextSpeaker(state,r),replay(r,provenance(r)))
  const interval=multi?'':'<label>对方主动找我<select class="field" id="helloDelay">'+choice(0,'关闭')+choice(5,'5 分钟后')+choice(20,'20 分钟后')+choice(60,'1 小时后')+'</select></label>'
  const options='<div class="paceOptions"><label>本次最多接话<select id="replyLimit" class="field"><option value="5">5 次</option><option value="20" selected>20 次</option><option value="50">50 次</option></select></label>'+interval+'</div>'
- sheet('自然接话','<div class="paceIntro"><b>'+safe(nickname(selected))+'</b><small>连发合并回复。'+note+'</small></div>'+
+ sheet('自然接话','<div class="paceIntro"><b>'+safe(nickname(selected))+'</b><small>连发合并回复。说「等我说完」后，可连发多条，点「说完了」再接话。'+note+'</small></div>'+
    (auth?btn('endAuto','关闭这段聊天的自动接话','wide tint'):'')+keyField+options+
     (!multi&&mobile?'<label class="vaultToggle" id="quietRow"><input type="checkbox" id="quietNight" '+(auth?.quiet?'checked':'')+'>夜间免打扰 · 22 点至次日 8 点</label>':'')+persist+
    (multi?'':'<small id="helloNote">主动来信仅本次在聊天页或列表生效。每封计一次，等你回应再来。</small>')+
@@ -630,6 +717,7 @@ function replyOptions(forRoom=false){
  }
 }
 async function enableNatural(){
+ if(syncHold)throw Error(syncHold)
  let key=$('#sessionKey').value.trim()||apiKey
  if(!/^[!-~]{1,256}$/.test(key))throw Error('请先填写本次聊天使用的密钥')
  const room=rooms[selected]
@@ -657,6 +745,7 @@ function requestReply(){
   btn('round','轮流聊一轮','primary wide')+'<small>每人一句。每次请求都可以检查内容或停下来。</small>')
 }
 function preview(queue){
+ if(syncHold)throw Error(syncHold)
  const who=queue[0],room=rooms[selected]
  const range=provenance(room)
  const text=chatPrompt(state,selected,who,replay(room,range))
@@ -668,6 +757,7 @@ function preview(queue){
  btn('generate','确认并请他回复','wide primary')+btn('close','只保留我的消息','wide'))
 }
 async function generate(){
+ if(syncHold)throw Error(syncHold)
  const {who,queue,text,id,range}=waiting
  const follow=!!$('#follow')?.checked
  if(rooms[id]?.messages.length>=2000)throw Error('本段聊天已满，请先备份，换一段对话再继续')
@@ -676,6 +766,7 @@ async function generate(){
  const key=apiKey||$('#apiKey')?.value.trim()
  if(!key||!/^[!-~]{1,256}$/.test(key))throw Error('请检查 API Key')
  await flush()
+ if(syncHold)throw Error(syncHold)
  if(closed||id!==selected||document.hidden)throw Error('已暂停接话，回到聊天后可手动请求')
  apiKey=key
  const control=new AbortController()
@@ -836,11 +927,25 @@ async function act(a,k,i){
     $('#latestLine').textContent='回到最新'
     return
   }
+  case 'chatTools':{
+    if(!compactChat||!selected)return
+    const multi=group(selected)
+    const tool=(action,glyph,label)=>btn(action,icon(glyph)+'<span>'+label+'</span>','chatTool')
+    sheet('聊天工具','<div class="chatTools">'+tool('expandDraft','pen','写长消息')+
+       tool('stickers','smile','表情包')+tool('pace','spark','自然接话')+
+       (multi?tool('members','people','群成员'):tool('memory','leaf','角色记忆'))+
+       tool('searchHere','search','查找消息')+tool('settings','dots','聊天设置')+'</div>')
+    modal.classList.add('messageMenu')
+    return
+  }
+  case 'searchHere':modal.close();return act('find')
+  case 'exitFind':return go(selected)
+  case 'matchPage':return findHere($('#rows'),$('#search').value.trim(),Number(k))
   case 'expandDraft':return expandDraft()
   case 'unquote':local.select(selected,rooms[selected]);$('.draftQuote')?.remove();$('.composer').classList.remove('quoting');save();return
   case 'quote':{
     const r=rooms[selected]
-    if(!local||k!==menuMessage)return
+    if(!local||k!==menuMessage||r.forgotten?.includes(k)||!r.messages.some(m=>m[2]===k))return
     local.select(selected,r,k)
     save();modal.close();render()
     $('#draft').focus()
@@ -908,7 +1013,14 @@ async function act(a,k,i){
     onlyHere=true;tab='chat';expanded=false;render()
     $('#search').placeholder='只查当前聊天'
     $('#search').focus();return
-  case 'locate':go(k);$('#m'+i).scrollIntoView({block:'center'});$('#m'+i).animate([{background:'#f9d58c'},{}],1600);return
+  case 'locate':{
+    go(k)
+    const hit=$('#m'+i)
+    hit.scrollIntoView({block:'center'})
+    if(compactChat)hit.classList.add('marked')
+    else hit.animate([{background:'#f9d58c'},{}],1600)
+    return
+  }
   case 'add':return add()
   case 'file':{
     const result=await readFile()
@@ -1036,6 +1148,11 @@ async function act(a,k,i){
     }
     return memory(k)
   }
+  case 'dropFeedback':{
+    if(recentFeedback(rooms[k])?.id!==i)return growthPanel(k)
+    return sheet('不再参考这次反馈？','<p>保留原聊天。这句反馈和紧接着的角色回复会从自动接话的上下文中排除。</p>'+
+      btn('forgetFact:'+k+':'+i,'确认不再参考','primary wide')+btn('growth:'+k,'取消','wide'))
+  }
   case 'forgetFact':forget(rooms[k],i);repairCopies();save();await flush();return growthPanel(k)
   case 'origin':{
     const index=rooms[k].messages.findIndex(m=>m[2]===i)
@@ -1058,6 +1175,14 @@ async function act(a,k,i){
     if(pins.length>12)throw Error('最多选择 12 条')
     if(r.forgotten)r.forgotten=r.forgotten.filter(mid=>!pins.includes(mid))
     r.pins=r.messages.filter(m=>pins.includes(m[2])).map(m=>m[2]);save();await flush();modal.close();render();return
+  }
+  case 'resumeTurn':{
+    const id=selected,r=rooms[id],last=r?.messages.at(-1)?.[2]
+    if(composing||drafts[id]?.trim())return notice('输入框里还有内容，发完再接话')
+    await flush()
+    if(!closed&&foreground&&!document.hidden&&id===selected&&rooms[id]===r&&last===r.messages.at(-1)?.[2]&&
+       !composing&&!drafts[id]?.trim()&&natural.resume(id,r))setPaceLabel()
+    return
   }
   case 'pace':return replyOptions(true)
   case 'enableNatural':return enableNatural()
@@ -1173,6 +1298,32 @@ for(const event of ['compositionstart','compositionend']){
    natural.typing(selected,rooms[selected],composing,!!e.target.value.trim())
  })
 }
+if(compactChat&&local){
+ let swipe
+ const reset=()=>{if(swipe)swipe.node.style.removeProperty('transform');swipe=null}
+ root.addEventListener('pointerdown',e=>{
+   reset()
+   const node=e.target.closest('#messages .bubble[data-act^="message:"]')
+   if(!node||modal.open||!e.isPrimary||e.pointerType!=='touch'||busy||composing||natural.running||e.clientX<=24)return
+   swipe={node,x:e.clientX,y:e.clientY,id:selected,pointer:e.pointerId}
+ })
+ root.addEventListener('pointermove',e=>{
+   if(!swipe||e.pointerId!==swipe.pointer)return
+   const dx=e.clientX-swipe.x
+   if(Math.abs(e.clientY-swipe.y)>22||dx< -8||modal.open)return reset()
+   if(dx>10)swipe.node.style.transform='translateX('+Math.min(36,dx/2)+'px)'
+ })
+ root.addEventListener('pointercancel',reset)
+ root.addEventListener('pointerup',e=>{
+   if(!swipe||e.pointerId!==swipe.pointer)return
+   const {node,x,y,id}=swipe
+   reset()
+   if(e.clientX-x<58||Math.abs(e.clientY-y)>22||!node.isConnected||modal.open||
+      busy||id!==selected||composing||natural.running)return
+   menuMessage=node.dataset.act.slice(8)
+   void run('quote',menuMessage)
+ })
+}
 if(mobile){
  root.addEventListener('contextmenu',e=>{
    const bubble=e.target.closest('[data-act^="message:"]')
@@ -1204,10 +1355,21 @@ if(selected)restoreAutomatic(selected)
 render()
 const clock=setInterval(()=>{if(!busy&&!modal.open&&refreshDay())render()},30000)
 return {
- progress(label){automatic=label;if($('.footnote'))$('.footnote').textContent=label},
+ progress(label,hold){
+   automatic=label
+   if($('.footnote'))$('.footnote').textContent=label
+   if(hold===undefined||hold===syncHold)return
+   syncHold=hold
+   if(hold){
+     interrupt()
+     replyControl?.abort()
+   }
+   setPaceLabel()
+ },
  notify:notice,
  editing:()=>busy||modal.open||root.activeElement?.matches('input,textarea'),
  refresh(next){
+   const position=macReadingPosition()
    if(JSON.stringify(rooms[selected])!==JSON.stringify(next.rooms[selected]))interrupt()
    for(const id of Object.keys(pics))if(!next.pics[id])delete pics[id]
    for(const prop of ['people','rooms','pics'])Object.assign(state[prop],next[prop])
@@ -1222,6 +1384,7 @@ return {
    }
    selected??=recents()[0]?.[0]
    render()
+   restoreMacReading(position)
  },
  start(action){
    fromPreferences=action==='profile'||action==='replies'
@@ -1230,7 +1393,10 @@ return {
    if(action==='lastChat')return selected?run('open',selected):run('add')
  },
  inboxSync(){return run('sync')},
-  back(){void run(modal.open?'close':expanded?'back':tab==='chat'?'home':'chat')},
+  back(){
+    if(compactChat&&onlyHere&&!modal.open){void run('exitFind');return}
+    void run(modal.open?'close':expanded?'back':tab==='chat'?'home':'chat')
+  },
  destroy(){speech.stop();followSize?.disconnect();closed=true;natural.destroy();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('maguaForeground',onForeground);replyControl?.abort();apiKey='';clearInterval(clock);clearTimeout(notice.timer);host.remove()},
  fault(message){if(modal.open)error(message);else notice(message)}
 }

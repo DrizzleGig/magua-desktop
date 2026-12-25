@@ -4,7 +4,8 @@ import { installWindowsMenu } from '../src/preload-menu.ts'
 import { DESKTOP_IPC } from '../src/ipc.ts'
 
 const invoke = vi.hoisted(() => vi.fn<(...args: unknown[]) => Promise<void>>())
-vi.mock('electron', () => ({ ipcRenderer: { invoke } }))
+const { on, off } = vi.hoisted(() => ({ on: vi.fn(), off: vi.fn() }))
+vi.mock('electron', () => ({ ipcRenderer: { invoke, on, off } }))
 let menu: ReturnType<typeof installWindowsMenu> | undefined
 
 beforeEach(() => {
@@ -149,4 +150,11 @@ it('hides the caption menu when the document enters native fullscreen', () => {
   menu = installWindowsMenu()
   const style = document.querySelector('[data-windows-menu]')!.shadowRoot!.querySelector('style')!
   expect(style.textContent).toContain(':host-context(html[data-fullscreen]) { display: none; }')
+})
+
+it('releases the author command listener when the caption menu goes away', () => {
+  const current = installWindowsMenu()
+  expect(on).toHaveBeenCalledWith(DESKTOP_IPC.windowsMenu, expect.any(Function))
+  current.dispose()
+  expect(off).toHaveBeenCalledWith(DESKTOP_IPC.windowsMenu, on.mock.calls[0]![1])
 })

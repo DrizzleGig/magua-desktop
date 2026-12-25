@@ -2,6 +2,7 @@
  * The index contains links, revision counters and phone annotations. It never stores a second manuscript.
  */
 import type { DeskProps } from './Foundation.tsx'
+import { macSyncIndex } from './mac-sync-index.ts'
 
 type Library = Pick<DeskProps['books'],'listBooks'|'createBook'|'listChapters'|'readChapter'|'createChapter'|'writeChapter'|'renameChapter'>
 type Unit = { id:string; name:string; text:string; notes:string; revision:number;history:string[] }
@@ -28,8 +29,7 @@ const wire=(id:string)=>{
   if(!/^[a-f0-9]{32}$/.test(value))throw Error('invalid-id')
   return value
 }
-function indexFor(store:Local):Index{
-  const saved=store.getItem(indexKey)
+function indexFor(saved:string|null):Index{
   if(!saved)return { version:1,titles:{},units:{} }
   const data=JSON.parse(saved) as Index
   if(data?.version!==1||!data.units||!data.titles)throw Error('invalid-index')
@@ -56,8 +56,18 @@ type Input={ books:Library;rename:DeskProps['files']['renameBook'];store:Local; 
  * @returns The local outcome. A conflict needs a second exchange to publish both copies.
  */
 export async function syncBooks({ books,rename,store,exchange,canApply }:Input) {
-  const index=indexFor(store)
-  const save=()=>store.setItem(indexKey,JSON.stringify(index))
+  const durable=await macSyncIndex(store,indexKey)
+  const localIndex=indexFor(store.getItem(indexKey))
+  const checkpoint=durable?.initial ? indexFor(durable.initial) : undefined
+  // Keep upgrades from a newer legacy receipt. On equal revisions the strict
+  // transaction may also contain a pending local chapter creation ticket.
+  const index=checkpoint&&(checkpoint.online?.rev??0)>=(localIndex.online?.rev??0) ? checkpoint : localIndex
+  const save=async()=>{
+    const value=JSON.stringify(index)
+    if(durable)await durable.write(value)
+    if(!durable||store.getItem(indexKey)!==value)store.setItem(indexKey,value)
+  }
+  if(durable)await save()
   const records:Project[]=[]
   const titles=new Map<string,string>()
   const units=new Map<string,Destination>()
@@ -87,7 +97,7 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
         // The Host saved the chapter but its reply never arrived. A matching title alone is unsafe.
         index.units[ch.id]=pending.link
         delete index.creating
-        save()
+        await save()
       }
       const link=index.units[ch.id]
       const key=link?.remote??wire(ch.id)
@@ -144,7 +154,7 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
         local=existing&&all.some(b=>b.id===existing)?existing:(await books.createBook(project.title)).id
         index.titles[local]=project.id
         titles.set(project.id,local)
-        save()
+        await save()
       }else{
         const before=all.find(b=>b.id===local)
         if(before&&before.title!==project.title){
@@ -172,14 +182,15 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
             const link={ remote:chapter.id,base:1,revision:chapter.revision,notes:chapter.notes,
               receiving:{title:chapter.name,fingerprint:digest,fork} }
             index.creating={book:local,ticket,link}
-            save()
+            await save()
+            guard()
             const created=await books.createChapter(local,chapter.name,ticket)
             dest={ id:created.id,book:local,title:created.title,revision:created.revision,content:created.content }
             link.base=created.revision
             link.receiving.title=created.title
             index.units[dest.id]=link
             delete index.creating
-            save()
+            await save()
           }
         }
         if(dest.title!==chapter.name||dest.content!==chapter.text){
@@ -219,7 +230,7 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
   // Commit completed links with the server revision, never in the middle of another chapter's receive.
   for(const [id,link] of received)index.units[id]=link
   index.online=next.online
-  save()
+  await save()
   if(result.conflict)return 'conflict'
   if(retry)return 'retry'
   return result.updated?'updated':'synced'

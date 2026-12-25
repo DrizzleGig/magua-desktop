@@ -10,15 +10,29 @@ function appointment(line){
 }
 function fact(text){
  if(!text||text.length>96||excluded.test(text)||/[？?\n“”「」]/u.test(text))return
- const line=text.trim().replace(/^(?:不对|更正一下|说错了|我改主意了)[，,。\s]+/u,'').replace(/[。！!]+$/u,'')
+ const line=text.trim().replace(/^(?:不对|更正一下|(?:我|刚才|我刚才)?说错了|我改主意了)[，,。\s]+/u,'').replace(/[。！!]+$/u,'')
+ const retired=line.match(/^(?:以后)?(?:别|不要|不用)再?叫我([\p{L}·]{1,12}?)了?$/u)
+ if(retired&&!/吗|呢|吧|什么|试试|也行|可以/u.test(retired[1]))return ['称呼','name','retire',retired[1]]
+ const rename=line.match(/^(?:(?:还是|改成|改回|以后还是|以后就|你就|以后都|就)叫我|(?:别|不要)再?叫我[\p{L}·]{1,12}了?[，,]\s*(?:以后|改)?叫我)([\p{L}·]{1,12}?)(?:好了|就好|吧)?$/u)
+ // A tentative nickname must not fall through to the generic name matcher.
+ const candidate=rename?.[1]??line.match(/^(?:我叫|以后叫我|请叫我|现在叫我|改叫我|以后请叫我)([\p{L}·]{1,15})$/u)?.[1]
+ if(candidate&&/吗|呢|什么|或者|还是|不叫|如果|试试|也行|看看|再说|开玩笑|可以|可能|也许/u.test(candidate))return
+ if(rename)return ['称呼','name','rename',candidate]
  if(/(?:吗|么|嘛|呢|吧)$/u.test(line))return
- if(/^(?:我叫|以后叫我|请叫我|现在叫我|改叫我)[\p{L}·]{1,15}$/u.test(line))return ['称呼','name']
+ if(candidate)return ['称呼','name','rename',candidate]
+ const style=line.match(/^(?:以后|下次|今后)(?:请|你)?(?:回复|回我|说话|聊的时候)?(简短点|短一点|别太长|详细一点|多说点|展开说|别老反问|别总问我问题|别一直追问|少反问|少问点|多问点|多问我几句|先听我说完|等我说完再给建议|先别急着给建议|先给我个办法|直接给我建议)(?:就好|吧)?$/u)
+ if(style)return ['相处习惯',/问/u.test(style[1])?'style:ask':/听|建议|办法/u.test(style[1])?'style:listen':'style:length']
  if(/^(?:以后|请|以后请|我希望你)?(?:说话简短一点|回复短一点|少问一点|多说一点|慢慢说|先听我说|别急着给建议|说话直接一点|多用表情|少用表情|不用每次都反问|别每句都反问|别总追问|可以多问我一点|让我先说完|少给建议)$/u.test(line)){
    return ['相处习惯',/表情/u.test(line)?'style:emoji':/说话简短|回复短|多说/u.test(line)?'style:length':/追问|反问|多问/u.test(line)?'style:ask':'style:listen']
  }
- const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第.{1,8}章|写到.{1,5}万字|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u)
+ const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u)
  if(writing)return ['写作近况','writing:'+writing[1]]
  if(/如果|假如|也许|可能|或许|大概|暂时|开玩笑|是不是|喜欢不喜欢/u.test(line))return
+ // Match the same habit across colloquial changes without coalescing unrelated likes.
+ const drink=line.match(/^我(?:现在|最近|已经|平常|平时)?(?:(?:不再|不)?喜欢喝|爱喝|不(?:再)?喝|常喝|改喝|喜欢|不喜欢|更喜欢)([\p{Script=Han}]{0,10}(?:茶|牛奶|咖啡|果汁|豆浆|汽水|可乐|酸奶|热水|温水|冰水))(?:了)?$/u)
+ if(drink&&!/或者|除了|和|也|还是|想|才|并|有时|不会|不想|如果|打算|试试/u.test(drink[1]))return ['偏好','like:'+drink[1]]
+ const food=line.match(/^(?:其实)?我(?:现在|其实|最近|已经|平时)?(?:不再喜欢吃|不喜欢吃|喜欢吃|不再爱吃|不爱吃|爱吃|不再吃|不吃|讨厌吃)([\p{Script=Han}]{1,14}?)(?:了)?$/u)
+ if(food&&!/和|或|也|还是|但|改吃|换成|不想|因为|才|除了|有时|今天|明天|这次/u.test(food[1]))return ['偏好','like:'+food[1]]
  const taste=line.match(/^(?:其实)?我(?:现在|其实|已经|最近)?(?:不再喜欢|不喜欢|更喜欢|喜欢|讨厌|不吃|爱吃)(.{1,32}?)了?$/u)
  if(taste&&!/[，,。；;]/u.test(taste[1]))return ['偏好','like:'+taste[1]]
  const plan=appointment(line)
@@ -31,7 +45,7 @@ function fact(text){
 // Include corrections in the exclusion set even after revoking the replacement.
 export function relationship(room,priorIds){
  const hidden=new Set(room.forgotten)
- const info={facts:[],hidden,turns:0}
+ const info={facts:[],hidden,turns:0,replacedProgress:new Set()}
  if(room.members.length!==1)return info
  // An immediate answer can echo a withdrawn name or date, even after learning is turned off.
  function finish(){
@@ -63,16 +77,19 @@ export function relationship(room,priorIds){
    if(!entry)continue
    const [kind,key,action,day]=entry
    const previous=byTopic.get(key)
-   if(action&&action!=='new'&&!previous)continue
+   if(action&&action!=='new'&&action!=='rename'&&!previous)continue
+   if(action==='retire'&&previous.alias!==day)continue
    if(action==='cancel'&&previous.day!==day)continue
    if(previous){
      priorIds?.set(id,previous.id)
+     if(kind==='写作近况'&&!hidden.has(previous.id)&&!hidden.has(id))info.replacedProgress.add(previous.id)
      hidden.add(previous.id)
    }
    byTopic.delete(key)
-   if(!hidden.has(id)&&action!=='cancel'){
+   if(!hidden.has(id)&&action!=='cancel'&&action!=='retire'){
      const item={id,text,kind,index:i,topic:key.split(':')[1]}
-     if(action)item.day=day
+     if(action==='rename')item.alias=day
+     else if(action)item.day=day
      byTopic.set(key,item)
    }
  }
@@ -119,7 +136,92 @@ export function listeningStyle(room,context=relationship(room)){
    }
    reply=null
  }
- return questions>=3&&short>=3?'最近连续追问时，对方多次简短带过。这一轮先陪着聊，不追问，也别替对方猜原因。':''
+ if(questions>=3&&short>=3)return '最近连续追问时，对方多次简短带过。这一轮先陪着聊，不追问，也别替对方猜原因。'
+ return ''
+}
+// Use the last explicit choice, including a change of mind in one burst of messages.
+export function responseChoice(text){
+ let mode=''
+ for(const clause of text.split(/[。，,！!；;\n]|不过|但是|还是/u)){
+   if(/^(?:算了|当我没说|换个话题|说点别的|先不聊这个)/u.test(clause.trim()))mode=''
+   else if(/让我吐槽|只想有人听|陪我待会|听我讲讲|先陪陪我|先听我说就好|听我说就行|不求解决|先听我说|只想(?:聊聊|说说|吐槽|发发牢骚)|听我(?:说说|吐槽)|(?:别|不要|不用|不想|不需要|不必).{0,8}(?:建议|办法|劝我|安慰我|怎么办|分析|想想|出主意|解决|支招)/u.test(clause))mode='listen'
+   else if(/给我支个招|陪我捋捋|帮我捋一捋|替我想个办法|你会怎么(?:选|办|写)|有啥办法/u.test(clause))mode='help'
+   else if(/(?:怎么(?:办|做)|给(?:我)?(?:一点|点|个)?(?:建议|办法)|帮我(?:想想|分析|出个主意)|该如何|想听听你的建议)/u.test(clause))mode='help'
+ }
+ return mode
+}
+// Link clear feedback to the immediately preceding exchange. No stored profile or inferred intimacy.
+export function recentFeedback(room,context=relationship(room)){
+ if(!room.learning||room.members.length!==1||!context.turns||
+   context.facts.some(f=>f.kind==='相处习惯'&&f.topic==='listen'))return
+ let replies=0,feedback,answered=false,turn=[]
+ for(let i=room.messages.length-1;i>=0&&room.messages.length-i<=36;i--){
+   const [author,text,id]=room.messages[i]
+   if(id===room.learning)break
+   if(author===room.members[0]){
+     // Skip a complete superseded progress exchange after a feedback pair. Count it
+     // against the six replies, never inspect masked text or cross a withdrawal.
+     if(!feedback&&i>=2&&room.messages[i-2][0]===author&&
+       context.replacedProgress?.has(room.messages[i-1][2])&&!room.forgotten?.includes(id)){
+       if(++replies>6)return
+       i--
+       continue
+     }
+     // A reply may be masked because an earlier bubble in this burst was corrected.
+     // Observe only the turn boundary, never its text. An explicit withdrawal still ends the scan.
+     if(context.hidden.has(id)&&(!feedback||room.forgotten?.includes(id)))break
+     if(feedback&&answered)break
+     if(++replies>6)return
+     if(feedback)answered=true
+     continue
+   }
+   if(author!=='self')return
+   if(context.hidden.has(id)||excluded.test(text))break
+   if(answered){turn.unshift(text);continue}
+   if(feedback)return
+   const line=text.trim().replace(/[呀啊啦。！!～~\s]+$/u,'')
+   if(/^(?:这招没用|这个办法不行|没帮上忙|别再这样了|我不喜欢这样|这样没用|你没听懂|不是这个意思)$/u.test(line))return
+   if(/^(?:这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我说就好|听我说就行|我只想吐槽)$/u.test(line))feedback={id,mode:'listen',corrected:true}
+   else if(/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了)$/u.test(line))feedback={id,mode:'help'}
+   else if(/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好)$/u.test(line))feedback={id,mode:'listen'}
+   else if(responseChoice(text))return
+ }
+ if(!feedback||!turn.length||responseChoice(turn.join('\n'))!==(feedback.corrected?'help':feedback.mode))return
+ const writing=/写|稿|小说|卡文|编辑|章节|开头|结尾|情节|台词/u.test(turn.join('\n'))
+ if(!writing&&!/难过|委屈|烦|心情|累|不开心|不顺|沮丧|被拒/u.test(turn.join('\n')))return
+ return {...feedback,writing}
+}
+// Count distinct, completed conversations, not multiple bubbles in a single turn.
+// This is a temporary cue, derived on demand. Never use it as a reason to initiate a chat.
+export function supportMode(room,context=relationship(room)){
+ if(!room.learning||room.members.length!==1||context.turns<2||
+   context.facts.some(f=>f.kind==='相处习惯'&&f.topic==='listen'))return ''
+ let finished=false,sampled=0,matched=0,mode='',turn=''
+ for(let i=room.messages.length-1;i>=0&&sampled<6;i--){
+   const [author,text,id]=room.messages[i]
+   if(id===room.learning||context.hidden.has(id))break
+   if(author==='self'){
+     if(!finished||excluded.test(text)||turn)continue
+     turn=responseChoice(text)
+     continue
+   }
+   if(author!==room.members[0])continue
+   if(finished){
+     sampled++
+     if(turn&&mode&&turn!==mode)break
+     if(turn){mode=turn;matched++}
+   }
+   turn=''
+   finished=true
+ }
+ if(finished&&sampled<6&&turn&&(!mode||mode===turn)){matched++;mode=turn}
+ if(matched<2)return ''
+ return mode
+}
+export function supportStyle(room,context=relationship(room)){
+ const mode=supportMode(room,context)
+ if(mode==='help')return '最近几次遇到难题时，你想一起想办法。下次卡住时，先商量一个小办法，想倾诉时就听你说。'
+ return mode==='listen'?'最近几次聊烦心事时，你都想先被听见。再聊到烦心事，先听你说，想要办法时再一起想。':''
 }
 export function recall(room,context=relationship(room),kind='reply'){
  const facts=context.facts.filter(f=>!room.pins?.includes(f.id))
@@ -130,6 +232,7 @@ export function recall(room,context=relationship(room),kind='reply'){
    if(sender==='self'&&!context.hidden.has(id))query.push(text.slice(-240))
  }
  const latest=query.join('\n')
+ const books=new Set(Array.from(latest.matchAll(/《([^《》]{1,30})》/gu),m=>m[1]))
  const score=f=>{
    const exact=f.topic&&latest.includes(f.topic)
    if(exact)return 10
@@ -147,7 +250,7 @@ export function recall(room,context=relationship(room),kind='reply'){
  }
  // Only include relevant background. A direct request to recall memories may span topics.
  const broad=/还记得|你记得|你知道我|记住了什么/u.test(latest)
- return facts.reverse().map(f=>({f,rank:score(f)})).filter(({rank})=>rank||broad)
+ return facts.filter(f=>f.kind!=='写作近况'||!books.size||books.has(f.topic)).reverse().map(f=>({f,rank:score(f)})).filter(({rank})=>rank||broad)
    .sort((a,b)=>b.rank-a.rank).slice(0,8).map(({f})=>[f.kind,f.text])
 }
 export function forget(room,id){
@@ -182,7 +285,15 @@ export function privateSettings(room,entry){
  }
  if(entry.forgotten!==undefined){
    if(!Array.isArray(entry.forgotten)||entry.forgotten.length>known.size||entry.forgotten.some(id=>!known.has(id)))throw Error('忘记的消息不属于这段对话')
-   room.forgotten=[...new Set(entry.forgotten)]
-   room.pins=(room.pins||[]).filter(id=>!room.forgotten.includes(id))
+   const withdrawn=new Set(entry.forgotten)
+   // Older clients could withdraw only the correction. Complete the chain
+   // while the original learning boundary is still available on import.
+   if(room.learning&&withdrawn.size){
+     const prior=new Map()
+     relationship(room,prior)
+     for(const id of withdrawn)if(prior.has(id))withdrawn.add(prior.get(id))
+   }
+   room.forgotten=[...withdrawn]
+   room.pins=(room.pins||[]).filter(id=>!withdrawn.has(id))
  }
 }

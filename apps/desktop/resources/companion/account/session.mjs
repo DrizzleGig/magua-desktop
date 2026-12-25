@@ -1,5 +1,5 @@
 // Only the main process holds an account session. The renderer sees a display name and scoped data.
-import {readFileSync} from 'node:fs'
+import {readFileSync,statSync} from 'node:fs'
 import {macCredentials,writePrivate} from '../mac-credentials.mjs'
 import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
@@ -33,39 +33,72 @@ export function windowsTicket(action,bytes){
    return Buffer.from(encoded,'base64')
  }catch{throw Error('无法访问 Windows 用户安全存储，请检查本机安全设置后再试')}
 }
-export async function desktopSession(root,uid,safe,url=endpoint,platform=process.platform){
+// One encrypted checkpoint per account and workspace. No ticket or text is
+// stored here. The main process owns the path and the durable rename.
+function uploadJournal(root,uid,mode){
+ const file=join(root,uid,'pending-'+mode+'-v1.sealed')
+ return {
+   load(){
+     try{
+       if(statSync(file).size>2048)return null
+       return readFileSync(file,'utf8')
+     }catch(error){
+       if(error?.code==='ENOENT')return null
+       throw Error('请检查本机同步记录的读取权限')
+     }
+   },
+   save(value){writePrivate(file,value)}
+ }
+}
+export async function desktopSession(root,uid,safe,url=endpoint,platform=process.platform,reportMacIssue){
  const mac=platform==='darwin'?macCredentials(safe):null
  const path=join(root,'active.json')
  let owner,busy=false,changing=false
  const persist=record=>writePrivate(path,JSON.stringify(record))
  if(uid){
+   let issue='storage'
    try{
-     const record=JSON.parse(readFileSync(path,'utf8'))
+     const original=readFileSync(path,'utf8')
+     issue='invalid'
+     const record=JSON.parse(original)
      if(!valid(uid)||record.uid!==uid||(!mac&&!safe.isEncryptionAvailable()))throw Error()
      if(mac&&record.protection!==undefined&&record.protection!=='mac-keychain-v1')throw Error()
      const blob=Buffer.from(record.sealed,'base64')
+     issue='keychain'
      const opened=mac?await mac.open(blob):null
+     issue='invalid'
      const raw=opened?.text??(record.protection==='windows-user-v1'?windowsTicket('Unprotect',blob).toString('utf8'):safe.decryptString(blob))
      const secret=JSON.parse(raw)
-     if(secret.uid!==uid||!(secret.until>Date.now())||secret.url!==url)throw Error()
+     if(secret.uid!==uid||secret.url!==url||(mac&&!Number.isFinite(secret.until)))throw Error()
+     if(!(secret.until>Date.now())){issue='expired';throw Error()}
      owner=await login(url,secret.name,'',false,{resume:secret})
+     if(mac){
+       issue='storage'
+       if(readFileSync(path,'utf8')!==original)throw Error()
+     }
      if(mac&&opened.rotate){
+       issue='keychain'
        const sealed=await mac.seal(raw)
+       issue='storage'
+       if(readFileSync(path,'utf8')!==original)throw Error()
        persist({uid,sealed:sealed.toString('base64'),protection:'mac-keychain-v1'})
      }
-   }catch{
+   }catch(error){
+     if(mac&&reportMacIssue){
+       if(issue==='keychain'&&!await mac.available())issue='locked'
+       reportMacIssue(issue)
+     }
      // Never use a signed-in library after a damaged, expired or unavailable device ticket.
-     if(!mac)persist({})
      return null
    }
  }
  async function access(command,body){
    if(changing)throw Error('正在切换账号')
-   if(command==='state')return {name:owner?.id||''}
+   if(command==='state')return {name:owner?.id||'',...(owner?.reauthRequired?{reauthRequired:true}:{})}
    if(command==='check')return availability(url)
    if(command==='sync'){
      if(!owner||!['novel','roleplay'].includes(body?.mode))throw Error('请登录')
-     return owner.sync(body,id)
+     return owner.sync(body,id,uploadJournal(root,owner.uid,body.mode))
    }
    if(busy)throw Error('请稍候')
    busy=true
@@ -77,12 +110,14 @@ export async function desktopSession(root,uid,safe,url=endpoint,platform=process
        return {restart:true}
      }
      if(command==='revoke'&&owner){await owner.revokeOthers();return {done:true}}
-     if(!owner&&['register','login'].includes(command)){
+     const renewing=owner?.reauthRequired&&command==='login'
+     if(renewing||(!owner&&['register','login'].includes(command))){
        if(mac?!await mac.available():!safe.isEncryptionAvailable())throw Error('系统安全存储不可用，请解锁后重试')
        if(typeof body?.name!=='string'||typeof body.password!=='string')throw Error('请填写账号密码')
+       if(renewing&&body.name.trim().toLowerCase()!==owner.id)throw Error('账号不符，请重新登录原账号')
        const state=await availability(url)
        if(command==='register'&&!state.signup)throw Error('注册暂未开放')
-       await login(url,body.name,body.password,command==='register',{protect:async secret=>{
+       await login(url,body.name,body.password,command==='register',{expectedUid:owner?.uid,protect:async secret=>{
          if(!valid(secret.uid))throw Error('账号标识无效')
          const raw=JSON.stringify({...secret,url,until:Date.now()+7*86400000})
          if(mac){

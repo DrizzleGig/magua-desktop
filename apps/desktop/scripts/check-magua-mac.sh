@@ -26,12 +26,22 @@ test ! -e "$registry"
 test ! -e "$HOME/Library/Application Support/Magua Mac 2 Preview Accounts"
 export DSH_DESKTOP_BUILD_ROOT="$PWD/apps/desktop/.desktop-build"
 export CSC_IDENTITY_AUTO_DISCOVERY=false
+case "${2:?verification phase required}" in
+prepare)
 echo "Verifying the workspace sandbox and generated chat code"
 node apps/desktop/scripts/probe-mac-workspace.mjs
 node apps/companion/stage-desktop-chat.mjs
 git diff --exit-code --stat -- apps/desktop/resources/companion
+check_clean
+  ;;
+build)
 pnpm run "package:desktop:mac:$arch:unsigned"
+check_clean
+  ;;
+recovery)
 node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs \
+  apps/desktop/tests/mac-profile-recovery.test.mjs apps/desktop/tests/mac-vault-reopen.test.mjs \
+  apps/companion/account/compatibility.test.mjs apps/companion/relationship.test.mjs apps/companion/natural.test.mjs \
   apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
@@ -39,8 +49,16 @@ node --import tsx apps/desktop/tests/mac-snapshots.mts
 pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
   apps/desktop/tests/macos-notarization-proxy.spec.ts apps/desktop/tests/macos-runtime.spec.ts \
   apps/desktop/tests/installer-packaging.spec.ts apps/desktop/tests/keyboard.spec.ts \
+  apps/desktop/tests/preload-menu.client.spec.ts apps/desktop/tests/desktop-upload-plan.spec.ts \
+  packages/magua/ui/tests/macSyncIndex.client.spec.ts packages/magua/ui/tests/desktopAccount.client.spec.tsx \
   apps/desktop/tests/preload-app.spec.ts apps/desktop/tests/desktop-package-environment.spec.ts
 check_clean
+echo "Checking Electron Keychain persistence across fresh processes"
+node apps/desktop/tests/mac-keychain-runner.mjs
+node apps/desktop/tests/mac-index-crash.mjs
+check_clean
+  ;;
+mounted)
 version=$(node -p 'require("./apps/desktop/package.json").version')
 output="$DSH_DESKTOP_BUILD_ROOT/targets/mac-$arch/unsigned-artifacts"
 image="$output/magua-$version-mac-$arch-unsigned.dmg"
@@ -57,7 +75,7 @@ test "$(lipo "$exe" -archs)" = "$cpu"
 codesign --verify --deep --strict "$mount/Magua.app"
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 test ! -f "$resources/app-update.yml"
-for path in account/session.mjs account/client.mjs account/projection.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
+for path in account/session.mjs account/sync.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
   cmp "apps/desktop/resources/companion/$path" "$resources/companion/$path"
 done
 ELECTRON_RUN_AS_NODE=1 "$exe" -e '
@@ -84,10 +102,11 @@ copy="$RUNNER_TEMP/Magua.app"
 test ! -e "$copy"
 ditto "$mount/Magua.app" "$copy"
 codesign --verify --strict --deep "$copy"
-echo "Checking Electron Keychain persistence across fresh processes"
-node apps/desktop/tests/mac-keychain-runner.mjs
 dest="$RUNNER_TEMP/mac-test"
 mkdir "$dest"
 (cd "$output" && shasum -a 256 "$(basename "$image")") | tee "$dest/SHA256SUMS.txt"
 printf 'Magua %s %s\nSource %s\nTest only. Ad-hoc signature, no Developer ID or notarization.\n' "$version" "$arch" "$GITHUB_SHA" > "$dest/BUILD.txt"
 cat "$dest/BUILD.txt" "$dest/SHA256SUMS.txt" >> "$GITHUB_STEP_SUMMARY"
+  ;;
+*) exit 2 ;;
+esac

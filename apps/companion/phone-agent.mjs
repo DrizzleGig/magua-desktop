@@ -61,6 +61,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
   const prompt=editor?'问问麻瓜这一段…':'给麻瓜发消息…'
   return '<div class="agentBar">'+buttonIcon(editor?'partner':'agent:tools',editor?'roleplay':'plus',editor?'本章对话记录':'工具与常用操作')+
    '<textarea id="'+name+'" rows="1" aria-label="'+prompt+'" placeholder="'+prompt+'" maxlength="6000" enterkeyhint="enter" autocomplete="off">'+esc(draft)+'</textarea>'+
+   (!editor&&!window.maguaIPhone?'<button type="button" class="expandQuestion" aria-label="展开编辑" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4h6v6M20 4l-7 7m-3 9H4v-6m0 6 7-7"/></svg><span>完成</span></button>':'')+
    '<button data-do="'+(editor?'agent:ask':'agent:send')+'" class="primary talkSend" aria-label="发送">'+icon('arrow')+'</button></div>'
  }
  async function open(){
@@ -81,7 +82,19 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
  }
  function fit(node){
   if(!node||window.maguaIPhone)return
+  const bar=node.closest('.agentBar'),expand=bar?.querySelector('.expandQuestion')
+  if(expand){
+    expand.onclick=()=>{
+      const open=bar.classList.toggle('fullQuestion')
+      expand.setAttribute('aria-label',open?'完成编辑':'展开编辑')
+      if(!open)fit(node)
+      node.focus({preventScroll:true})
+    }
+    if(bar.classList.contains('fullQuestion'))return
+    expand.hidden=true
+  }
   node.style.height='44px'
+  if(expand)expand.hidden=(!node.value.includes('\n')&&node.scrollHeight<=50)||!!working
   node.style.height=Math.min(152,node.scrollHeight+2)+'px'
   const send=node.closest('.agentBar')?.querySelector('[data-do="agent:send"]')
   if(send)send.disabled=!node.value.trim()
@@ -129,7 +142,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
     $('#sheet').classList.add('talkPage')
   }else{
     const info=working?'<div class="talkLine receiving"><img src="magua.png" alt="麻瓜" width="30" height="30"><div id="liveReply" role="status">正在回复…</div></div>':''
-    const hint=warning||(!getKey()?'本机工具可直接用，聊天需配置模型':'')
+    const hint=warning
     sheet('麻瓜','<div class="talkLog">'+(lines.length>80?'<small>显示最近 80 条</small>':'')+excerpt.map(([who,line])=>say(who,line,true)).join('')+
       (!lines.length&&!working?'<div class="talkBlank"><img src="magua.png" alt=""><b>想从哪里聊起？</b><small>聊到作品时，可以到书里接着问。</small></div>':'')+
       (working?say('我',entry):'')+info+'</div><button id="jumpLatest" type="button" hidden class="jumpLatest" aria-label="回到最新回答">'+icon('arrow')+'</button>'+(hint?'<small class="talkHint '+(warning?'talkWarning':'')+'">'+esc(hint)+'</small>':'')+bar(working?'':entry))
@@ -140,6 +153,7 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
     tools.innerHTML=buttonIcon('agent:history','history','对话记录')+buttonIcon('agent:new','compose','新对话')
     header.append(tools)
     if(getKey())header.querySelector('h2').insertAdjacentHTML('beforeend','<small>DeepSeek · 使用模型额度</small>')
+    else header.querySelector('h2').insertAdjacentHTML('beforeend','<small>本机工具可用 · 聊天需配置模型</small>')
     if(working){
       const send=$('#sheet .talkSend')
       send.dataset.do='agent:stop'
@@ -262,6 +276,12 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
  }
  return {
   bar,fit,release,say,visibleAnswer,act,stop,reset,show,busy:()=>!!working,
+  collapse(){
+    const expand=$('.agentBar.fullQuestion .expandQuestion')
+    if(!expand)return false
+    expand.click()
+    return true
+  },
   input:remember,
   back(){
     if(!parent)return false

@@ -1,5 +1,6 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
+import { MacAccountTransition, openMacProfile, switchFromMacChat, type MacOpenIssue } from './mac-account-lifecycle.ts'
 import { macAccountId } from './mac-workspace-command.ts'
 import { trialCopy, type TrialCopy } from './workspace-trial.ts'
 import { installFileActions } from './file-actions.ts'
@@ -100,14 +101,14 @@ function selectedAccount(): string | undefined {
   if (typeof record.uid !== 'string' || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(record.uid)) throw new Error('Invalid desktop profile')
   return record.uid
 }
-// Chromium's storage partition must be fixed before ready. A damaged Mac
+// Chromium's storage partition must be fixed before ready. A damaged account
 // selector never authorizes starting a workspace or its Host.
 function launchProfile(): { id?: string, unreadable?: true } {
   try {
     const id = selectedAccount()
     return id ? { id } : {}
   } catch (error) {
-    if (!packagedMac) throw error
+    if (!previewAccount) throw error
     return { unreadable: true }
   }
 }
@@ -523,16 +524,33 @@ async function main(): Promise<void> {
   if (previewAccount) {
     const base = join(process.resourcesPath, 'companion')
     const sessionModule = await import(pathToFileURL(join(base,'account','session.mjs')).href) as {
-      desktopSession: (root:string, id:string|undefined, safe:typeof safeStorage) => Promise<AccountCall|null>
+      desktopSession: (root:string, id:string|undefined, safe:typeof safeStorage, url?:string, platform?:NodeJS.Platform,
+        report?: (issue: MacOpenIssue) => void) => Promise<AccountCall|null>
     }
-    const opened = initialProfile.unreadable ? null : await sessionModule.desktopSession(accountDirectory,accountId,safeStorage)
+    let opened: AccountCall | null
+    if (packagedMac) {
+      const profile = await openMacProfile({
+        file: join(accountDirectory, 'active.json'), uid: accountId, unreadable: !!initialProfile.unreadable,
+        open: report => sessionModule.desktopSession(accountDirectory, accountId, safeStorage, undefined, 'darwin', report),
+        show: options => dialog.showMessageBox(options),
+      })
+      if (profile.kind !== 'opened') {
+        if (profile.kind === 'relaunch') app.relaunch()
+        app.quit()
+        return
+      }
+      opened = profile.session
+    } else {
+      opened = initialProfile.unreadable ? null : await sessionModule.desktopSession(accountDirectory,accountId,safeStorage)
+    }
     if (!opened) {
-      if (packagedMac) {
+      if (packagedWindows) {
         const { response } = await dialog.showMessageBox({
           type: 'warning', buttons: ['重新打开', '退出麻瓜', '移除登录凭据并回到游客'],
           defaultId: 0, cancelId: 1, noLink: true,
           message: '暂时无法打开账号资料',
-          detail: '请检查 Mac 钥匙串是否已解锁，或登录是否已过期。重试和退出都会保留凭据。回到游客只移除本机登录凭据，原账号的书稿和聊天仍保留在本机。',
+          detail: '请检查 Windows 安全存储是否可用。' +
+            '若登录已过期，可移除登录凭据并回到游客，再登录原账号。书稿和聊天保留在本机。重试和退出都会保留凭据。',
         })
         if (response === 1) { app.quit(); return }
         if (response === 2) {
@@ -775,6 +793,7 @@ async function main(): Promise<void> {
     }
     return mainWindow
   }
+  const macAccountChange = new MacAccountTransition()
   let inFriends = false
   let friendQuitGuard: FriendQuitGuard | undefined
   ipcMain.handle('magua:account', async (event, action:unknown, payload:unknown) => {
@@ -783,8 +802,12 @@ async function main(): Promise<void> {
     if (!account || typeof action !== 'string' || !workspace || workspace.workspaceId !== 'ws-'+workspace.modeId) {
       return action === 'state' ? null : { error:'请回到主工作区' }
     }
+    if (macAccountChange.pending) return { error: '正在切换账号，请稍候' }
     try {
       if (action === 'friends') {
+        if (packagedMac && (workspaceSwitchInFlight || lifecycleGate.reason || snapshotBusy || quitting)) {
+          return { error: '正在保存或切换工作区，请稍后重试' }
+        }
         if (workspace.modeId !== 'roleplay' || !friendsView || inFriends) return { error:'请先进入角色对话' }
         inFriends = true
         try {
@@ -799,6 +822,30 @@ async function main(): Promise<void> {
         if (workspace.modeId !== 'novel' || !payload || typeof payload !== 'object'
           || !('mode' in payload) || payload.mode !== 'novel') throw new Error('Invalid workspace')
       } else if (!['state','check','register','login','logout','revoke'].includes(action)) throw new Error('Invalid action')
+      if (packagedMac && ['login', 'register', 'logout'].includes(action)) {
+        if (lifecycleGate.reason || snapshotBusy || workspaceSwitchInFlight || checkingWorkspaceQuit || quitting || shuttingDown) {
+          return { error: '正在保存或切换工作区，请稍后重试' }
+        }
+        const call = account
+        const release = lifecycleGate.begin('quit')
+        try {
+          return await macAccountChange.run({
+            confirm: () => quitConfirmation.confirm(),
+            current: () => mainWindow === window && !window.isDestroyed() && activeWorkspace === workspace &&
+              !inFriends && !quitting && !shuttingDown && !sessionEnding && !shellInstallerOwnsQuit &&
+              !recovery.active && enteredWorkspace && backend.state.phase === 'ready' && !!workspaceBackend,
+            freeze: checkWorkspaceQuit,
+            change: () => call(action, payload),
+            resume: async () => { await setWorkspaceFrozen(window, false) },
+            restart: () => {
+              app.once('will-quit', () => { app.relaunch() })
+              setImmediate(finishQuit)
+            },
+          })
+        } finally {
+          if (!macAccountChange.pending) release()
+        }
+      }
       const result = await account(action,payload)
       if (result && typeof result === 'object' && 'restart' in result && result.restart) {
         app.once('will-quit', () => { app.relaunch() })
@@ -807,6 +854,9 @@ async function main(): Promise<void> {
       if (activeWorkspace !== workspace || mainWindow !== window) return { error:'工作区已改变' }
       return result
     } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ACCOUNT_REAUTH_REQUIRED') {
+        return { reauthRequired:true, error:'账号登录已过期，请重新登录' }
+      }
       const reason = error instanceof Error ? error.message : ''
       return { error:/^(账号|注册|请|系统安全|书架|请求过多)/.test(reason) ? reason : '暂时无法连接，已保留本机资料' }
     }
@@ -1327,7 +1377,7 @@ async function main(): Promise<void> {
   const updates = new DesktopUpdateCoordinator(
     publishUpdate,
     async () => {
-      if (snapshotBusy) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
+      if (snapshotBusy || macAccountChange.pending) throw new DesktopUpdatePreparationError('tasks-unavailable', locale.messages.updateTasksUnavailable)
       const releaseUpdateGate = lifecycleGate.begin('update')
       let completed = false
       try {
@@ -1991,7 +2041,7 @@ async function main(): Promise<void> {
     { label: messages.speechMenu, submenu: [{ role: 'startSpeaking' }, { role: 'stopSpeaking' }] },
   ] })
   const platformMenus = (): MenuItemConstructorOptions[] => darwin
-    ? [shortcuts.fileMenu(currentDesktopLocale().messages), macEditMenu(currentDesktopLocale().messages), { role: 'windowMenu' }]
+    ? [shortcuts.fileMenu(currentDesktopLocale().messages, () => packagedMac && inFriends), macEditMenu(currentDesktopLocale().messages), { role: 'windowMenu' }]
     : [{ role: 'editMenu' }]
   const hideCommands: MenuItemConstructorOptions[] = darwin
     ? [{ role: 'hide', label: currentDesktopLocale().messages.hideApplication },
@@ -2180,7 +2230,20 @@ async function main(): Promise<void> {
       console.warn('desktop: workspace switch ignored while another switch is in progress')
       return false
     }
-    const task = performWorkspaceSwitch(workspaceId, arrival, copy)
+    const perform = (): Promise<boolean> => performWorkspaceSwitch(workspaceId, arrival, copy)
+    const chat = friendQuitGuard
+    const source = activeWorkspace
+    const leaveChat = packagedMac && inFriends && workspaceId !== activeWorkspace?.workspaceId
+    if (leaveChat && (quitting || shuttingDown || lifecycleGate.reason || checkingWorkspaceQuit)) return false
+    const task = leaveChat
+      ? switchFromMacChat({
+        guard: chat, active: () => inFriends && activeWorkspace === source && friendQuitGuard === chat,
+        switchWorkspace: perform,
+      }).catch((error: unknown) => {
+        console.warn('desktop: chat could not prepare a workspace change', error)
+        return false
+      })
+      : perform()
     workspaceSwitchInFlight = task
     try {
       return await task
@@ -3024,7 +3087,7 @@ if (process.platform === 'win32') {
     if (quitting) return
     event.preventDefault()
     if (skipQuitConfirmation || sessionEnding) { finishQuit(); return }
-    if (checkingWorkspaceQuit || snapshotBusy) return
+    if (checkingWorkspaceQuit || snapshotBusy || macAccountChange.pending) return
     const releaseQuitGate = lifecycleGate.begin('quit')
     void quitConfirmation.confirm().then(async (approved) => {
       if (quitting || shellInstallerOwnsQuit) return

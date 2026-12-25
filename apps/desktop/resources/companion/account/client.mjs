@@ -1,6 +1,6 @@
-import {recoverFriends} from '../friends/recovery.mjs'
+import {roleplaySync,syncShelf} from './sync.mjs'
 import {localTicket} from './ticket.mjs'
-import {bytes,encode,digest,fingerprints,project,restore,merge} from './projection.mjs'
+import {bytes,encode,digest} from './projection.mjs'
 export {project,restore,merge} from './projection.mjs'
 
 const pack=(mode,rev,uid)=>bytes(JSON.stringify(['magua-1',uid,mode,rev]))
@@ -13,10 +13,23 @@ export async function availability(url){
  if(reply?.protocol!=='magua-account-v1'||typeof reply.signup!=='boolean')throw Error('账号服务版本不符')
  return {signup:reply.signup}
 }
-export async function login(url,name,password,register=false,{offline=false,remember=false,cache=localTicket,resume,protect}={}){
+export async function login(url,name,password,register=false,{offline=false,remember=false,expectedUid,cache=localTicket,resume,protect}={}){
+ let expired=false
+ const attempts=new Map()
+ const reauth=()=>Object.assign(Error('账号登录已过期，请重新登录'),{code:'ACCOUNT_REAUTH_REQUIRED'})
  const post=async fields=>{
+   if(expired&&fields.token)throw reauth()
    const response=await fetch(url,{method:'POST',credentials:'omit',redirect:'error',cache:'no-store',
      headers:{'Content-Type':'application/json'},body:JSON.stringify(fields),signal:AbortSignal.timeout(20000)})
+   if(fields.token&&response.status===401){
+     expired=true
+     attempts.clear()
+     throw reauth()
+   }
+   if(expired&&fields.token)throw reauth()
+   if(fields.action==='syncRoleplay'&&[400,426].includes(response.status)){
+     throw Object.assign(Error('聊天同步需更新，已保留本机记录'),{code:'ROLEPLAY_UPGRADE_REQUIRED'})
+   }
    if(!response.ok)throw Error(({401:'账号或密码不正确，或登录已过期',403:'注册暂未开放',409:'账号已存在或云端版本不符',413:'书架超过大小限制',429:'请求过多，请稍后重试'})[response.status]||'服务暂不可用')
    return response.json()
  }
@@ -27,6 +40,8 @@ export async function login(url,name,password,register=false,{offline=false,reme
  const record=resume?resume:offline?await cache(accountKey):await post({action:register?'register':'login',name,password})
  if(!record&&offline)throw Error('这台设备尚未开启离线解锁，请联网登录后勾选')
  const {uid,salt}=record
+ // Verify the previous vault before changing either local unlock or the native selector.
+ if(expectedUid!==undefined&&uid!==expectedUid)throw Error('账号不符，请保留本机资料并检查登录账号')
  if(!/^[a-f0-9-]{36}$/.test(uid)||typeof salt!=='string'||salt.length!==43)throw Error('无法验证服务')
  let key
  if(resume){
@@ -66,44 +81,15 @@ export async function login(url,name,password,register=false,{offline=false,reme
      await cache(accountKey,remember?{uid,salt,cipher}:null)
    }catch{cacheWarning=true}
  }
- return {uid,id:name,offline,cacheWarning,async revokeOthers(){
+ return {uid,id:name,offline,cacheWarning,roleplaySync,get reauthRequired(){return expired},async revokeOthers(){
    await post({action:'revokeOthers',token})
  },async logout(){
    const removal=cache?cache(accountKey,null):Promise.resolve()
    const revoked=post({action:'logout',token}).catch(()=>null)
    await removal
    return revoked
- },async sync(db,makeId){
-   const mode=db.mode
-   // A previous client may have uploaded two separate ids. Repair even when
-   // this device already has the server's revision, without mutating its input.
-   const friends=mode==='roleplay'?recoverFriends(db.friends).state:db.friends
-   const repaired=friends!==db.friends
-   const source=repaired?{...db,friends}:db
-   const local=project(source),base=db.online||{rev:0,hashes:{}}
-     const hashes=await fingerprints(local)
-     const dirty=JSON.stringify(hashes)!==JSON.stringify(base.hashes)
-     const body={action:'sync',token,mode,base:base.rev}
-     if(dirty)body.data=await seal(mode,base.rev+1,local)
-     const reply=await post(body)
-     if(!reply.data){
-       if(reply.rev!==base.rev+(dirty?1:0))throw Error('服务返回版本错误')
-       if(!dirty)return repaired?{next:source,conflict:false,updated:true}:null
-       const next=restore(db,local,makeId)
-       next.online={rev:reply.rev,hashes}
-       return {next,conflict:false,updated:repaired}
-     }
-     if(!Number.isSafeInteger(reply.rev)||reply.rev<=base.rev)throw Error('版本异常，原稿已保留')
-     const cloud=await unseal(mode,reply.rev,reply.data)
-     // Compare against the raw validated revision. Hashing its repaired
-     // form here would suppress the retry that protects other devices.
-     const remote=project(restore(db,cloud,makeId,false))
-     const other=await fingerprints(remote)
-     const merged=merge(local,remote,base.hashes,hashes,other,makeId)
-     // Persist merged data before attempting any network write. A stale UI cannot publish a fork.
-     const next=restore(db,merged.value,makeId)
-     next.online={rev:reply.rev,hashes:other}
-     const retry=JSON.stringify(await fingerprints(project(next)))!==JSON.stringify(other)
-     return {next,updated:true,conflict:merged.conflict,retry}
+ },async sync(db,makeId,journal){
+   if(expired)throw reauth()
+   return syncShelf(db,makeId,{post,token,seal,unseal,attempts,journal,origin:url})
  }}
 }

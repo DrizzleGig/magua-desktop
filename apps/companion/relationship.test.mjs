@@ -1,0 +1,370 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {empty,newRoom,memorySuggestions,remembered,prompt} from './friends/library.mjs'
+import {growth,relationship,forget,recall,recentFeedback} from './friends/growth.mjs'
+import {phoneChat} from './friends/phone-chat.mjs'
+import {NaturalChat,mergeDelay} from './friends/natural.mjs'
+
+function setup(){
+ const f=empty()
+ f.people.p={name:'小江',book:'渡口',chapter:1}
+ f.people.q={name:'阿元',book:'远方',chapter:2}
+ const room=f.rooms.p=newRoom('小江',['p'])
+ f.rooms.q=newRoom('阿元',['q'])
+ f.rooms.g=newRoom('邻里',['p','q'])
+ const say=(text,author='self')=>{
+   const id='m'+room.messages.length
+   room.messages.push([author,text,id])
+   return id
+ }
+ return {f,room,say,request:()=>prompt(f,'p','p',room.messages.slice(-24))}
+}
+test('作者报新进度按书名更正，查上回写到哪不混进另一本，撤回不退回旧章',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ const old=say('《回声》写到第三章');say('第三章呀。','p')
+ const current=say('《回声》写到第八章了');say('有进展了！','p')
+ say('《远山》写到第七章');say('嗯','p')
+ for(const text of ['如果《回声》写到第十章了','《回声》写到第几章了','《回声》写到第九章了吗','《回声》写到第几章？'])say(text)
+ assert.deepEqual(growth(room).map(f=>f.id),[current,'m4'])
+ assert.ok(relationship(room).hidden.has(old))
+ for(let i=0;i<16;i++){say('今天有风');say('是呢','p')}
+ say('还记得《回声》上次写到哪了吗？')
+ assert.deepEqual(recall(structuredClone(room)),[['写作近况','《回声》写到第八章了']])
+ assert.match(request(),/第八章/)
+ assert.doesNotMatch(request(),/第三章|第七章/)
+ forget(room,current)
+ assert.doesNotMatch(request(),/第三章|第八章|第七章/)
+ assert.equal(room.messages[0][1],'《回声》写到第三章')
+})
+test('卡文求助后明确改口希望先听，能解释、按处境使用、让位给本次要求和撤回',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('写不下去了，帮我捋一捋');say('换个开头试试？','p')
+ const id=say('这招没用，先听我说就好');say('好，我先听你说。','p')
+ assert.deepEqual(recentFeedback(structuredClone(room)),{id,mode:'listen',writing:true,corrected:true})
+ say('开头又卡住了')
+ assert.match(request(),/上回对方不想继续试办法/)
+ assert.doesNotMatch(request(),/说舒服了|对方明确说有用/)
+ say('还是帮我想想')
+ assert.doesNotMatch(request(),/上回对方不想继续试办法/)
+ assert.match(request(),/做得到的办法/)
+ say('试着从声音写起。','p');say('我今天有点烦')
+ assert.doesNotMatch(request(),/上回对方不想继续试办法/)
+ forget(room,id);assert.equal(recentFeedback(room),undefined)
+ const other=setup()
+ other.room.learning='begin'
+ other.say('我想吃饭');other.say('面条？','p');other.say('这招没用，先听我说就好')
+ assert.equal(recentFeedback(other.room),undefined)
+})
+test('更正书稿进度不吞掉仍在六轮内的接话依据，明示遗忘仍会截断',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('等我打完再回');say('开头又卡住了');say('帮我捋一捋');say('我讲完了，你怎么看？')
+ say('从动作开始？','p')
+ const id=say('这招没用，先听我说就好');say('你慢慢说。','p')
+ say('开头又卡住了');say('我在。','p')
+ const old=say('《回声》写到第三章');say('第三章了呀','p')
+ say('《回声》写到第八章了');say('进展很快','p')
+ say('还记得《回声》上次写到哪了吗？');say('第八章','p')
+ assert.equal(recentFeedback(structuredClone(room))?.id,id)
+ assert.doesNotMatch(request(),/第三章/)
+ const withdrawn=structuredClone(room)
+ forget(withdrawn,old)
+ assert.equal(recentFeedback(withdrawn),undefined)
+ const noSource=structuredClone(room)
+ forget(noSource,id)
+ assert.equal(recentFeedback(noSource),undefined)
+ say('晚风真舒服');say('嗯。','p')
+ assert.equal(recentFeedback(room),undefined)
+})
+test('分条中途换话题，先前的求助或情绪不影响后面的新话题',()=>{
+ const {say,request}=setup()
+ say('我有点委屈，帮我想想');say('换个话题吧');say('窗外的猫又来了')
+ assert.doesNotMatch(request(),/做得到的办法|上次静静听完/)
+ assert.match(request(),/只接换题之后的新内容/)
+})
+test('从明确的回应学习一次具体相处方式，可查看原话，切换话题、反悔、遗忘和群聊都受限',()=>{
+ const {room,say,request,f}=setup()
+ room.learning='begin'
+ say('我分两条说');say('开头又卡住了');say('帮我捋一捋');say('好啦，你说')
+ assert.match(request(),/做得到的办法/)
+ say('把信放在桌上。','p')
+ const id=say('这招有用');say('好呀。','p')
+ assert.deepEqual(recentFeedback(structuredClone(room)),{id,mode:'help',writing:true})
+ say('我有点委屈')
+ assert.doesNotMatch(request(),/对方明确说有用/)
+ say('我在呢。','p');say('写到这里又卡住了')
+ assert.match(request(),/对方明确说有用/)
+ say('今天只想吐槽')
+ assert.match(request(),/只想被听见/)
+ assert.doesNotMatch(request(),/对方明确说有用/)
+ say('换个话题吧')
+ assert.match(request(),/对方想换个话题/)
+ assert.equal(recentFeedback({...room,members:['p','q']}),undefined)
+ assert.doesNotMatch(prompt(f,'p','p',room.messages,'hello'),/对方明确说有用/)
+ forget(room,id)
+ assert.doesNotMatch(request(),/这招有用|对方明确说有用|好呀。/)
+ assert.equal(recentFeedback(room),undefined)
+ assert.equal(room.messages.find(m=>m[2]===id)[1],'这招有用')
+})
+test('已有消息后开启学习也可从第一轮反馈调整，不回溯授权前的内容',()=>{
+ const {room,say}=setup()
+ room.learning=say('之前的消息')
+ say('开头卡住了，帮我想想');say('从动作开始呢？','p')
+ const id=say('这招有用')
+ assert.deepEqual(recentFeedback(room),{id,mode:'help',writing:true})
+ room.learning=room.messages[1][2]
+ assert.equal(recentFeedback(room),undefined)
+})
+test('撤下旧名字不影响之后完整的求助反馈，不拼接跨撤回边界的两段话',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('以后叫我阿澄');say('别再叫我阿澄了');say('以后回复详细一点')
+ const question=say('我分两条说\n开头又卡住了\n帮我捋一捋')
+ say('从动作开始吧。','p')
+ const id=say('这招有用');say('好呀。','p');say('开头又卡住了')
+ assert.deepEqual(recentFeedback(room),{id,mode:'help',writing:true})
+ assert.match(request(),/对方明确说有用/)
+ assert.doesNotMatch(request(),/以后叫我阿澄|从动作开始吧/)
+ const copy=structuredClone(room)
+ forget(copy,copy.messages[4][2])
+ assert.equal(recentFeedback(copy),undefined)
+ forget(room,question)
+ assert.equal(recentFeedback(room),undefined)
+ const second=setup()
+ second.room.learning='begin'
+ second.say('开头卡住了');const cut=second.say('别的事');second.say('帮我想想')
+ second.say('写一下。','p');second.say('这招有用')
+ forget(second.room,cut)
+ assert.equal(recentFeedback(second.room),undefined)
+})
+test('情绪反馈只影响同类处境，超过六次回复或明确表示没帮助就失效',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('今天好烦，先陪陪我');say('我在呢','p');say('说出来舒服多了');say('嗯。','p')
+ say('今天很难过');assert.match(request(),/上次静静听完/)
+ const copy=structuredClone(room)
+ say('我不喜欢这样');assert.equal(recentFeedback(room),undefined)
+ for(let i=0;i<6;i++)copy.messages.push(['p','是呀','p'+i],['self','好','s'+i])
+ assert.equal(recentFeedback(copy),undefined)
+ const partial=setup()
+ partial.room.learning='begin'
+ partial.say('我卡住了');partial.say('这招有用')
+ assert.equal(recentFeedback(partial.room),undefined)
+})
+test('明确撤掉称呼只撤对应名字，以后的长短偏好相互覆盖，原话仍保留',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ const name=say('以后叫我阿澄')
+ room.pins=[name]
+ say('阿澄，晚上好。','p')
+ say('别再叫我小满了')
+ assert.equal(growth(room)[0].text,'以后叫我阿澄')
+ say('别再叫我阿澄了')
+ assert.deepEqual(growth(structuredClone(room)),[])
+ assert.deepEqual(remembered(room),[])
+ assert.doesNotMatch(request(),/以后叫我阿澄|晚上好/)
+ say('回复短一点');say('今天回复详细一点')
+ assert.equal(growth(room).at(-1).text,'回复短一点')
+ const recent=say('以后回复详细一点')
+ for(let i=0;i<80;i++){say('在吗');say('在','p')}
+ assert.match(request(),/以后回复详细一点/);assert.doesNotMatch(request(),/回复短一点/)
+ forget(room,recent)
+ assert.deepEqual(growth(room),[])
+ assert.ok(room.messages.some(m=>m[2]===name))
+})
+
+test('自愿开启后根据实际交流形成相处习惯，久远的偏好和作品进度可再次被想起',()=>{
+ const {f,room,say,request}=setup()
+ room.learning=say('以后叫我旧名字')
+ say('请叫我小芽')
+ say('以后回复短一点')
+ say('我喜欢桂花茶')
+ say('《城外》写到第五章')
+ say('《城外》写完了')
+ for(let i=0;i<36;i++){
+   say('我喜欢甜点'+i)
+   say('嗯，听到了','p')
+ }
+ say('还记得桂花茶吗？');say('还有《城外》呢？')
+ const text=request()
+ assert.equal(relationship(room).turns,36)
+ assert.equal(recall(room).length,8)
+ assert.ok(growth(room).length>24)
+ for(const expected of ['我喜欢桂花茶','《城外》写完了','回复短一点','小芽','调整语气'])assert.ok(text.includes(expected),expected)
+ assert.doesNotMatch(text,/旧名字|第五章/)
+ for(const k of ['g','q'])assert.doesNotMatch(prompt(f,k,f.rooms[k].members[0],[]),/小芽|城外|桂花茶|调整语气/)
+ delete room.learning
+ assert.deepEqual(growth(room),[])
+ assert.doesNotMatch(request(),/我喜欢桂花茶|《城外》写完了|回复短一点|调整语气/)
+})
+test('偏好纠正后原话仍在本地历史，旧标记、旧引用和近期消息不能再把过期偏好带进提示',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ const old=say('我喜欢红茶')
+ room.pins=[old]
+ const last=say('我不喜欢红茶了')
+ const local=phoneChat({chatDevice:{p:{quotes:{[last]:old}}}})
+ assert.equal(local.context('p',room,{}),'')
+ assert.deepEqual(remembered(room),[])
+ assert.doesNotMatch(request(),/我喜欢红茶/)
+ assert.match(request(),/我不喜欢红茶了/)
+ forget(room,last)
+ assert.doesNotMatch(request(),/红茶/)
+ assert.equal(local.context('p',room,{}),'')
+ assert.deepEqual(memorySuggestions(room),[])
+ assert.equal(room.messages.length,2)
+})
+test('不从角色的发言、敏感话题或含糊的提问形成新事实',()=>{
+ const {room,say}=setup()
+ room.learning='begin'
+ say('请记住验证码０１２３４５')
+ say('请记住我的支付信息')
+ say('我喜欢桂花茶吗？')
+ say('我叫小鱼','p')
+ say('我喜欢《渡口》里的角色吗？')
+ assert.deepEqual(growth(room),[])
+})
+test('输入法选词与连续输入不抢答，已中断任务不会通过草稿复活',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const {room,say}=setup(),jobs=[]
+ const chat=new NaturalChat(j=>jobs.push(j))
+ const wait=ms=>t.mock.timers.tick(ms)
+ chat.enable('p',room,5,0)
+ chat.visit('p',room)
+ say('等等');chat.sent('p',room);wait(1300)
+ chat.typing('p',room,true);wait(5000)
+ assert.equal(jobs.length,0)
+ chat.typing('p',room);wait(1200);chat.typing('p',room);wait(1200)
+ assert.equal(jobs.length,0)
+ say('我还没说完');chat.sent('p',room);wait(mergeDelay*3)
+ assert.equal(jobs.length,0)
+ const last=say('现在可以说了')
+ chat.sent('p',room);wait(mergeDelay)
+ assert.equal(jobs.length,1)
+ assert.equal(jobs[0].last,last)
+ assert.ok(chat.start(jobs[0],room))
+ chat.finish(jobs[0])
+ say('先停一下');chat.sent('p',room);chat.interrupt()
+ chat.typing('p',room);wait(3000)
+ assert.equal(jobs.length,1)
+ assert.equal(chat.settings('p').left,4)
+})
+test('用户说晚安后不主动打扰，等本人重新说话再恢复来信',t=>{
+ t.mock.timers.enable({apis:['setTimeout']})
+ const {room,say}=setup(),jobs=[]
+ const chat=new NaturalChat(j=>jobs.push(j))
+ chat.enable('p',room,5,5)
+ say('今天先这样吧，晚安啦。');say('好梦','p');chat.visit('p',room)
+ t.mock.timers.tick(300001)
+ assert.equal(jobs.length,0)
+ assert.equal(chat.settings('p').left,5)
+ say('早呀');say('早，吃过了吗','p')
+ chat.idle('p',room);t.mock.timers.tick(300001)
+ assert.equal(jobs[0].kind,'hello')
+})
+
+test('跨七次重开后仍识别饮品更正和新称呼，忘记时不把原偏好带回来',()=>{
+ const {f,room,say,request}=setup()
+ room.learning='begin'
+ say('以后请叫我青禾')
+ room.pins=[say('我喜欢喝桂花茶')]
+ say('下次给你留桂花茶。','p')
+ let correction
+ for(let day=1;day<=7;day++){
+   if(day===4)correction=say('我现在不喝桂花茶了')
+   for(let j=0;j<9;j++){say('路过了第'+day+'个路口');say('嗯','p')}
+   Object.assign(room,JSON.parse(JSON.stringify(room)))
+ }
+ say('还记得我喝不喝桂花茶吗？')
+ assert.match(request(),/我现在不喝桂花茶了/)
+ assert.match(request(),/青禾/)
+ assert.doesNotMatch(request(),/喜欢喝桂花茶|给你留桂花茶/)
+ assert.doesNotMatch(prompt(f,'g','p',[]),/桂花茶|青禾/)
+ forget(room,correction)
+ assert.equal(growth(room).some(f=>f.text.includes('桂花茶')),false)
+ assert.deepEqual(room.pins,[])
+ assert.doesNotMatch(request(),/不喝桂花茶了|喜欢喝桂花茶|给你留桂花茶/)
+})
+
+test('改昵称和饮食习惯按同一个主题更正，重开、置顶与遗忘都不会复活旧内容',()=>{
+ const {f,room,say,request}=setup()
+ room.learning='begin'
+ const old=say('我喜欢吃香菜');say('我也喜欢香菜','p')
+ const first=say('以后叫我青禾');say('好的，青禾','p')
+ room.pins=[first,old]
+ const food=say('我最近不吃香菜了');say('我知道了','p')
+ assert.doesNotMatch(request(),/对方刚说了自己的偏好/)
+ say('我现在不吃香菜了')
+ assert.match(request(),/对方刚说了自己的偏好/)
+ room.messages.pop()
+ const name=say('以后还是叫我小满吧');say('好，小满','p')
+ for(let i=0;i<80;i++){say('聊聊桥边的景色');say('水声很轻','p')}
+ Object.assign(room,JSON.parse(JSON.stringify(room)))
+ say('你还记得我的称呼和偏好吗')
+ assert.deepEqual(growth(room).map(x=>x.id),[food,name])
+ assert.match(request(),/小满/);assert.match(request(),/不吃香菜了/)
+ assert.doesNotMatch(request(),/青禾|喜欢吃香菜/)
+ assert.doesNotMatch(prompt(f,'g','q',[]),/小满|青禾|香菜/)
+ forget(room,name);forget(room,food)
+ assert.deepEqual(room.pins,[])
+ assert.doesNotMatch(request(),/小满|青禾|香菜/)
+ assert.equal(room.messages[0][1],'我喜欢吃香菜')
+})
+test('短句反复和原话更正分别影响本轮提示，不拿遗忘内容做判断',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ const old=say('聊两句');say('好。','p')
+ say('还有一件事');say('好！','p')
+ say('以后还是叫我小满吧')
+ assert.match(request(),/前两次回答相同/)
+ assert.match(request(),/刚指定的新称呼/)
+ forget(room,old)
+ assert.doesNotMatch(request(),/前两次回答相同/)
+ say('还是帮我想想')
+ assert.match(request(),/做得到的办法/)
+ assert.doesNotMatch(request(),/刚指定的新称呼/)
+})
+test('多次求助后才试着提办法，临时倾诉优先，重复回复和撤回都不继续套用',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ const first=say('帮我想想');say('给点建议');say('先看看人物动机。','p')
+ say('今天卡文');say('先看看人物动机。','p')
+ say('又卡住了')
+ assert.doesNotMatch(request(),/最近有难题/)
+ assert.match(request(),/前两次回答相同/)
+ say('先听我说，不过还是帮我出个主意');assert.match(request(),/做得到的办法/)
+ say('换个场景看看。','p');say('开头又卡住了')
+ assert.match(request(),/最近有难题/)
+ say('帮我分析');say('不，不用给我建议');say('我说完了')
+ assert.match(request(),/这次只想被听见/)
+ assert.doesNotMatch(request(),/最近有难题|做得到的办法/)
+ say('那还是帮我想想吧');assert.match(request(),/做得到的办法/)
+ say('别急着分析');assert.match(request(),/这次只想被听见/)
+ say('今天又卡住了','p');say('又卡文了');assert.doesNotMatch(request(),/最近有难题/)
+ forget(room,first);delete room.learning
+ assert.doesNotMatch(request(),/最近有难题/)
+})
+test('同一轮重复不学习，只有多次完整倾诉才在下次难过时先听，建议、好消息、遗忘和关闭均优先',()=>{
+ const {f,room,say,request}=setup()
+ room.learning='begin'
+ const first=say('我只想吐槽')
+ say('只想吐槽');say('慢慢说','p')
+ say('过桥了');say('好','p')
+ say('有点烦')
+ assert.doesNotMatch(request(),/多次选择先说说/)
+ say('今天只想说说');say('我听着','p')
+ say('这章又被拒了，很难过')
+ assert.match(request(),/多次选择先说说/)
+ assert.doesNotMatch(prompt(f,'g','q',[]),/多次选择先说说/)
+ say('那你帮我想想');say('我说完了')
+ assert.match(request(),/做得到的办法/)
+ assert.doesNotMatch(request(),/多次选择先说说/)
+ say('好','p');say('好消息，我终于写完了')
+ assert.match(request(),/一起高兴/)
+ say('真好','p');say('今天也有点烦')
+ assert.doesNotMatch(request(),/多次选择先说说/)
+ forget(room,first);delete room.learning
+ assert.doesNotMatch(request(),/多次选择先说说/)
+})

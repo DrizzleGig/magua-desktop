@@ -40,7 +40,7 @@ aside{background:var(--pale);border-right:1px solid var(--line);display:flex;ali
 .shen{background-image:url(ferry.png);background-size:185%;background-position:44% 55%}
 .self{background:linear-gradient(147deg,#f4c78f,#b6737d 52%,#68425d)}.mm{background-color:#fbecf3}
 .mm:empty:not([style*="background-image"])::before{content:"";position:absolute;inset:0;background:url(magua.png) center/94% no-repeat}
-:host(:not(.handsetChat)) .mm:empty::before,:host(.compactPhone) .mm:empty::before,.logo{transform:scaleX(-1)}
+.mm:empty:not([style*="background-image"])::before,.logo,img[src="magua.png"]{transform:scaleX(-1)}
 button.avatar{padding:0;background:none}
 .group{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;gap:2px;background:#e3e0eb;padding:3px}
 .group .avatar{width:100%;height:100%;border-radius:5px;font-size:10px}
@@ -347,7 +347,24 @@ button:disabled{opacity:.6}
 :host(.handsetChat:where(.compactPhone)) #room .composer textarea{border-radius:17px;padding:10px 13px;line-height:22px;resize:none;overflow-y:auto;overscroll-behavior:contain}
 :host(.handsetChat:where(.compactPhone)) #room .composer textarea:focus{box-shadow:none;outline:none}
 :host(.handsetChat:where(.compactPhone)) #room .composer [data-act=send]{min-width:52px;height:44px;padding:0 10px;font-size:15px;border-radius:16px;font-weight:600}
-:host(.handsetChat:where(.compactPhone)) #room .composer:has(#draft:placeholder-shown) [data-act=send]{background:transparent;color:var(--sub);box-shadow:none}
+:host(.handsetChat:where(.compactPhone)) #room .composer.emptyDraft [data-act=send],
+:host(.handsetChat:where(.compactPhone)) #room .composer:not(.emptyDraft) [data-act=chatTools]{display:none}
+:host(.handsetChat:where(.compactPhone)) #room .composer [data-act=chatTools]{grid-column:-2;min-width:44px;color:var(--ink);background:transparent}
+:host(.compactPhone) #overlay .chatTools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px;padding:6px 0}
+:host(.compactPhone) #overlay .chatTool{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:84px;border-radius:18px;background:var(--pale);color:var(--ink);font-size:14px;padding:8px 0}
+:host(.compactPhone) #overlay .chatTool svg{width:24px;height:24px;color:var(--rose)}
+:host(.compactPhone) #inbox.findHere>.row{padding:6px 14px 4px 4px;gap:4px}
+:host(.compactPhone) #inbox.findHere .search{flex:1;margin:0;min-width:0}
+:host(.compactPhone) #inbox.findHere .search input{outline:none;min-width:0}
+:host(.compactPhone) #inbox.findHere .search:focus-within{box-shadow:inset 0 0 0 1px var(--rose)}
+:host(.compactPhone) #searchInfo{padding:8px 18px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex-shrink:0}
+:host(.compactPhone) .findHere .hit{display:flex;flex-direction:column;align-items:stretch;text-align:left;gap:6px;padding:12px 10px;background:transparent;color:var(--ink);font-size:16px;line-height:1.55;border-bottom:1px solid var(--line);border-radius:0;width:100%}
+:host(.compactPhone) .findHere .hit span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+:host(.compactPhone) .findHere mark{background:#ffe6a5;color:#402500;border-radius:3px}
+@media(max-height:310px) and (min-width:480px){
+ :host(.compactPhone) #overlay .chatTools{grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+ :host(.compactPhone) #overlay .chatTool{min-height:60px;font-size:12px}
+}
 :host(.handsetChat:where(.compactPhone)) #room .composer [data-act=stickers] svg{width:23px;height:23px}
 :host(.handsetChat:where(.compactPhone)) #room .thread{overflow-anchor:none}
 :host(.handsetChat:where(.compactPhone)) #room{position:relative}
@@ -368,3 +385,49 @@ button:disabled{opacity:.6}
 :host(.handsetChat) #overlay #quietRow[hidden],:host(.handsetChat) #overlay #helloNote[hidden]{display:none}
 :host(.handsetChat) #overlay #factResults .factEntry:first-child{padding-top:0}
 :host(.handsetChat) #overlay #factCount{font-size:13px}
+#holdTurn:not([hidden]){display:flex;align-items:center;justify-content:space-between;padding:0 12px 0 18px;background:var(--pale);color:var(--sub);font-size:13px;flex-shrink:0}
+#holdTurn button{background:none;min-height:44px;color:var(--rose);font-weight:500;font-size:14px;padding:6px}
+.factKinds{display:flex;gap:8px;overflow:auto;scrollbar-width:none;padding:0 0 4px;flex:none}
+.factKinds button{flex:none;padding:6px 14px;min-height:42px;background:var(--pale);color:var(--ink);font-size:14px;border-radius:22px}
+.factKinds button[aria-pressed=true]{background:var(--ink);color:var(--paper)}
+:host(.compactPhone) #room .bubble{touch-action:pan-y pinch-zoom}
+@media(max-height:205px) and (min-width:480px){
+ :host(.handsetChat) #room:has(#holdTurn:not([hidden])) .top{padding-right:158px}
+ #holdTurn:not([hidden]){position:absolute;z-index:3;right:6px;top:0;padding:0 4px;background:transparent}
+ #holdTurn span{display:none}
+}
+@media(max-height:300px){#holdTurn button{min-height:40px}}
+
+/* Keep the input, selection and IME connection when switching from one line to paragraphs. */
+@media(min-height:340px){
+ :host(.handsetChat.compactPhone) #room .composer.longLine{grid-template-columns:44px 44px minmax(0,1fr) auto;gap:2px 4px;padding:8px 12px max(6px,env(safe-area-inset-bottom))}
+ :host(.handsetChat.compactPhone) #room .composer.longLine textarea{grid-column:1/-1;grid-row:1;width:100%;border-radius:16px;padding:9px 12px;max-height:min(112px,24dvh)}
+ :host(.handsetChat.compactPhone) #room .composer.longLine .row button{grid-row:2}
+ :host(.handsetChat.compactPhone) #room .composer.longLine.quoting textarea{grid-row:2}
+ :host(.handsetChat.compactPhone) #room .composer.longLine.quoting .row button{grid-row:3}
+ :host(.handsetChat.compactPhone) #room .composer.longLine .expandDraft{grid-column:2}
+}
+:host(.handsetChat.compactPhone) #room .composer textarea{font-size:16px;caret-color:var(--rose);border-radius:20px}
+:host(.handsetChat.compactPhone) #room .composer textarea:focus-visible{outline:0;box-shadow:inset 0 0 0 1px #8563da54}
+:host(.handsetChat.compactPhone) #room .composer .ic{width:44px;color:var(--ink);border-radius:50%}
+:host(.handsetChat.compactPhone) #room .composer .ic:active{background:var(--pale)}
+:host(.handsetChat.compactPhone) #room .composer .ic svg{width:23px;height:23px}
+@media(min-height:340px){
+ :host(.handsetChat.compactPhone) #room .composer.longLine [data-act=chatTools]{display:flex;grid-column:3;justify-self:start}
+ :host(.handsetChat.compactPhone) #room .composer.longLine textarea{border-radius:15px}
+ :host(.handsetChat.compactPhone) #room .composer.longLine{padding-bottom:max(4px,env(safe-area-inset-bottom))}
+ :host(.handsetChat.compactPhone) #room #holdTurn{background:var(--paper);border-top:1px solid var(--line)}
+ :host(.handsetChat.compactPhone) #room #holdTurn button{padding-inline:12px}
+}
+:host(.handsetChat.compactPhone) #room .message .bubble{font-size:16px;line-height:1.52;overflow-wrap:anywhere}
+:host(.handsetChat.compactPhone) #room .mine .bubble{border-radius:16px 6px 16px 16px}
+:host(.handsetChat.compactPhone) #room .composer [data-act=send]{border-radius:22px;min-width:60px}
+:host(.handsetChat.compactPhone) #room .message:has(+.message.mine).mine{margin-bottom:7px}
+:host(.handsetChat.compactPhone) #room .quoteLink{border-left-width:3px;text-align:left;line-height:1.5}
+:host(.handsetChat.compactPhone) #overlay .paceNote{background:var(--pale);color:var(--ink);padding:14px 16px}
+:host(.handsetChat.compactPhone) #overlay .paceNote .row{margin-top:6px;gap:10px}
+:host(.handsetChat.compactPhone) #overlay .paceNote .row button{min-height:44px;padding:6px 12px;background:var(--paper);color:var(--rose);font-size:14px}
+:host(.handsetChat.compactPhone) #overlay .factEntry .row button{background:none;min-height:44px;color:var(--rose);padding-inline:12px}
+:host(.handsetChat.compactPhone) #overlay .factEntry .row [data-act^="forgetFact:"]{color:var(--sub)}
+:host(.handsetChat.compactPhone) #overlay #factSearch{min-height:46px;border-radius:16px;background:var(--pale);border-color:transparent}
+:host(.handsetChat.compactPhone) #overlay #factSearch:focus{border-color:var(--rose)}
