@@ -52,8 +52,12 @@ node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-device.test
   apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
+# A macOS temporary directory can be under /var while the filesystem reports
+# /private/var. Build fixture manifests from the same physical path as the host.
+suite_tmp=$(node -p 'require("node:fs").realpathSync.native(require("node:os").tmpdir())')
+test -d "$suite_tmp"
 # Exercise the POSIX lock, link and native helper cases that Windows skips.
-pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
+TMPDIR="$suite_tmp" pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
   apps/desktop/tests/macos-notarization-proxy.spec.ts apps/desktop/tests/macos-runtime.spec.ts \
   apps/desktop/tests/installer-packaging.spec.ts apps/desktop/tests/keyboard.spec.ts \
   apps/desktop/tests/preload-menu.client.spec.ts apps/desktop/tests/desktop-upload-plan.spec.ts \
