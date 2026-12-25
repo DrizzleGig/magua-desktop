@@ -24,6 +24,7 @@ export async function checkRestoredChat(root,guest){
   const unlocks=powerMonitor.listenerCount('unlock-screen')
   const restores=parent.listenerCount('restore')
   let guard
+  const trace=event=>console.log('MAC_CHAT_WINDOW',event,'minimized',parent.isMinimized(),'visible',parent.isVisible())
   const end=open(parent,join(root,'guest-view'),guest,()=>true,fn=>{guard=fn})
   try{
     await until(()=>guard,'guest chat did not open')
@@ -39,13 +40,21 @@ export async function checkRestoredChat(root,guest){
     assert.equal(await count(),0)
     parent.show()
     await until(async()=>parent.isVisible() && await count()>0,'show')
+    trace('shown')
+    // A true isMinimized flag alone can precede completion of the Dock animation.
+    let minimized=false,restored=false
+    parent.once('minimize',()=>{trace('minimize-event');minimized=true})
+    parent.once('restore',()=>{trace('restore-event');restored=true})
     parent.minimize()
-    await until(()=>parent.isMinimized(),'minimize')
+    await until(()=>minimized&&parent.isMinimized(),'minimize event')
     const before=await count()
     powerMonitor.emit('unlock-screen')
     assert.equal(await count(),before)
     parent.restore()
-    await until(async()=>!parent.isMinimized() && parent.isVisible() && await count()>before,'restore')
+    await until(()=>restored,'restore event')
+    await until(()=>!parent.isMinimized()&&parent.isVisible(),'visible after restore')
+    trace('restored')
+    await until(async()=>await count()>before,'chat wake after restore')
     assert.equal(parent.contentView.children[0].webContents.id,view.id)
     const after=await count()
     powerMonitor.emit('unlock-screen')

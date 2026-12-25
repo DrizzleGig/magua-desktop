@@ -39,10 +39,29 @@ export async function open(parent,dir,access,active,onQuitGuard){
   const focusChat=()=>{
     if(ready()&&parent.isFocused()&&!wc.isFocused())wc.focus()
   }
+  let restoreTimer
+  const cancelRestore=()=>{
+    clearTimeout(restoreTimer)
+    restoreTimer=undefined
+  }
   const wakeChat=()=>{
-    if(!ready()||!parent.isVisible()||parent.isMinimized())return
+    if(!ready()||!parent.isVisible()||parent.isMinimized())return false
+    cancelRestore()
     void wc.executeJavaScript("window.dispatchEvent(new Event('magua:mac-resume'))")
       .catch(()=>{ /* A closing view needs no wakeup. The next focus also schedules sync. */ })
+    return true
+  }
+  const restoreChat=()=>{
+    // Cocoa can report restore before the window is visible. Retry only the
+    // visibility check, for at most two seconds. Never reveal the window.
+    cancelRestore()
+    const delays=[32,64,128,256,512,1000]
+    const whenVisible=()=>{
+      if(!ready()||wakeChat())return
+      const delay=delays.shift()
+      if(delay!==undefined)restoreTimer=setTimeout(whenVisible,delay)
+    }
+    whenVisible()
   }
   const finish=(target='home')=>{
     if(finished)return
@@ -51,8 +70,11 @@ export async function open(parent,dir,access,active,onQuitGuard){
     ipcMain.removeHandler('magua:preview')
     if(process.platform==='darwin'){
       parent.off('focus',focusChat)
-      parent.off('show',wakeChat)
-      parent.off('restore',wakeChat)
+      cancelRestore()
+      parent.off('show',restoreChat)
+      parent.off('restore',restoreChat)
+      parent.off('hide',cancelRestore)
+      parent.off('minimize',cancelRestore)
       powerMonitor.off('unlock-screen',wakeChat)
       powerMonitor.off('resume',wakeChat)
     }
@@ -163,8 +185,10 @@ export async function open(parent,dir,access,active,onQuitGuard){
       parent.on('focus',focusChat)
       // Restoring a minimized window and unlocking a running Mac can skip show/resume.
       // The visible chat coalesces these signals before retrying.
-      parent.on('show',wakeChat)
-      parent.on('restore',wakeChat)
+      parent.on('show',restoreChat)
+      parent.on('restore',restoreChat)
+      parent.on('hide',cancelRestore)
+      parent.on('minimize',cancelRestore)
       powerMonitor.on('unlock-screen',wakeChat)
       powerMonitor.on('resume',wakeChat)
     }
