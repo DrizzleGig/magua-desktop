@@ -82,6 +82,18 @@ const root=await until(()=>Array.from(document.body.children).find(x=>x.shadowRo
 const f=selector=>root.querySelector(selector)
 async function tap(action){(await until(()=>f('[data-act="'+action+'"]'))).click();await sleep()}
 await until(()=>f('#inbox'))
+checkpoint='friend-mascot'
+const badge=document.createElement('span')
+badge.className='avatar mm'
+badge.style.cssText='position:absolute;visibility:hidden'
+root.append(badge)
+try{
+ await until(()=>getComputedStyle(badge,'::before').backgroundImage.includes('magua.png'))
+ const scale=style=>style.transform==='none'?1:new DOMMatrix(style.transform).a
+ if(scale(getComputedStyle(badge))*scale(getComputedStyle(badge,'::before'))!==-1)return 'double-mirror'
+ badge.append(document.createElement('img'))
+ if(scale(getComputedStyle(badge))!==1||getComputedStyle(badge,'::before').backgroundImage.includes('magua.png'))return 'portrait-mismatch'
+}finally{badge.remove()}
 const existing=!!f('.chatrow')
 if(existing!==(first.value!==null))return 'incomplete-relaunch'
 if(!existing){
