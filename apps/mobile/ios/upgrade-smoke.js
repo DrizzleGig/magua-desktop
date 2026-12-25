@@ -40,15 +40,30 @@ try {
     })
     return value==null?null:JSON.parse(value)
   }
-  const memory=async()=>{
-    if(!find('.chatTools[open]'))await tap(()=>find('.chatTools summary'))
-    await act('memory')
-    await wait(()=>find('#memo'))
+  // The 20010 chat ignores taps during its asynchronous native save. A
+  // visible message (or a hidden dialog left in the DOM) isn't a receipt.
+  const savedRoom=async check=>wait(async()=>{
+    const rooms=Object.values((await load('roleplay'))?.friends?.rooms||{})
+    return rooms.length===1&&check(rooms[0])
+  })
+  const closed=()=>wait(()=>!find('#overlay[open]'))
+  // A save may flush a second generation for cursor and read state. Probe
+  // only read-only navigation while the chat finishes. Never replay edits.
+  const openPanel=async (key,field)=>{
+    await closed()
+    await wait(()=>{
+      if(find('#overlay[open]'))return find('#overlay[open] '+field)
+      if(key==='memory'&&!find('.chatTools[open]'))find('.chatTools summary')?.click()
+      find('[data-act="'+key+'"]')?.click()
+    })
   }
+  const memory=()=>openPanel('memory','#memo')
   const closeMemory=async()=>{
+    const panel=await wait(()=>find('#overlay[open] [data-act^="learn:"]'))
     await act('close')
+    await wait(()=>!panel.isConnected||!find('#overlay[open]'))
     if(find('#overlay[open] #memo'))await act('close')
-    await wait(()=>!find('#overlay[open]'))
+    await closed()
   }
   const one='邮差又走过那条旧街。', two='这封信迟了十五年。', extra='\n补记：桥边那棵树长高了。'
   const author='小舟',note='会把回信留在码头。',alias='老朋友'
@@ -90,26 +105,49 @@ try {
     await type(()=>find('#rel-address'),'宁宁')
     await act('saveCard:')
     await wait(()=>find('#draft'))
-    await act('settings')
+    step='card-save'
+    await savedRoom(room=>room.card?.address==='宁宁')
+    step='remark'
+    await openPanel('settings','#remark')
     await type(()=>find('#remark'),alias)
     await prefix('apply')
+    await closed()
+    await savedRoom(room=>room.remark===alias)
+    step='note'
     await memory()
     await type(()=>find('#memo'),note)
     await prefix('rememberNote')
+    await closed()
+    await savedRoom(room=>room.memo===note)
+    step='enable-learning'
     await memory()
     await prefix('growth')
+    const disabled=await wait(()=>find('#overlay[open] [data-act^="learn:"]'))
     await prefix('learn')
+    // growthPanel replaces the button only after flush() resolves.
+    await wait(()=>!disabled.isConnected&&find('#overlay[open] [data-act^="learn:"]'))
+    await savedRoom(room=>room.learning==='begin')
+    step='leave-learning'
     await closeMemory()
     for(const msg of [lost,kept]){
+      step=msg===lost?'send-first':'send-second'
       await type(()=>find('#draft'),msg)
       await act('send')
       await wait(()=>find('#messages')?.textContent.includes(msg))
+      await savedRoom(room=>room.messages?.at(-1)?.[1]===msg)
+      if(msg===lost){
+        await memory()
+        if(find('#memo').value!==note)return 'note-mismatch'
+        await act('close')
+        await closed()
+      }
     }
     step='withdraw'
     await memory()
     await prefix('growth')
     await tap(()=>[...find('#overlay').querySelectorAll('.pane,.factEntry')].find(el=>el.textContent.includes(lost))?.querySelector('[data-act^="forgetFact:"]'))
     await wait(()=>!find('#overlay')?.textContent.includes(lost))
+    await savedRoom(room=>room.forgotten?.includes(room.messages[0][2]))
     await closeMemory()
     await type(()=>find('#draft'),draft)
   }
@@ -126,6 +164,7 @@ try {
      r.messages[1][1]!==kept||!r.forgotten?.includes(r.messages[0][2]))return 'chat-mismatch'
   await memory()
   if(find('#memo').value!==note)return 'note-mismatch'
+  step='check-growth'
   await prefix('growth')
   const shown=await wait(()=>find('#overlay')?.textContent.includes(kept)&&find('#overlay').textContent)
   if(shown.includes(lost))return 'withdrawal-lost'

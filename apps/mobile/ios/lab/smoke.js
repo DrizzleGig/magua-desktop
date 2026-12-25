@@ -65,14 +65,25 @@ try {
   const root=()=>$('.handsetChat')?.shadowRoot
   const find=selector=>root()?.querySelector(selector)
   async function act(action) {
-    if(action==='memory' && !find('.chatTools[open]')) {
-      await wait(()=>find('.chatTools summary'))
-      find('.chatTools summary').click()
-    }
     const selector='[data-act="'+action+'"]'
     await wait(()=>find(selector))
     find(selector).click()
     await pause()
+  }
+  // Rendering a card or message precedes the native flush. Only retry
+  // navigation if it was ignored while saving. Never repeat a write.
+  async function openMemory() {
+    await wait(()=>{
+      if(find('#overlay[open]'))return find('#overlay[open] #memo')
+      if(!find('.chatTools[open]'))find('.chatTools summary')?.click()
+      find('[data-act="memory"]')?.click()
+    })
+  }
+  async function leaveRoom() {
+    await wait(()=>{
+      if(!root())return $('#homePrompt')
+      if(!find('#overlay[open]'))find('[data-act="home"]')?.click()
+    })
   }
   const receivedLine='周六我在桥边等你。', receivedNote='带蓝伞，周六见。'
   if (!offline) {
@@ -84,17 +95,17 @@ try {
     find('#rel-address').value='舟舟'
     await act('saveCard:')
     await wait(()=>find('#draft'))
-    await act('memory')
-    await wait(()=>find('#memo'))
+    phase='friend-note'
+    await openMemory()
     find('#memo').value='周五在桥边碰面。'
     find('[data-act^="rememberNote:"]').click()
     await wait(()=>!find('#overlay').open)
+    phase='friend-send'
     find('#draft').value='带伞吗？'
     find('#draft').dispatchEvent(new Event('input',{bubbles:true,composed:true}))
     await act('send')
     await wait(()=>find('.message.mine'))
-    await act('home')
-    await wait(()=>$('#homePrompt')&&!root())
+    await leaveRoom()
     phase='friend-upload'
     await wait(()=>$('#accountStatus').textContent.match(/已同步/g)?.length===2)
     let copy,key
@@ -106,7 +117,7 @@ try {
       await new Promise(resolve=>setTimeout(resolve,650))
     }
     const room=copy?.friends?.rooms[key]
-    if (room?.card.address!=='舟舟'||room.memo!=='周五在桥边碰面。'||room.messages[0]?.[1]!=='带伞吗？') return 'friend-mismatch'
+    if (room?.card.address!=='舟舟'||room.memo!=='周五在桥边碰面。'||room.messages.length!==1||room.messages[0]?.[1]!=='带伞吗？') return 'friend-mismatch'
     phase='friend-return'
     room.memo=receivedNote
     room.messages.push([key,receivedLine,Book.id()])
@@ -118,11 +129,10 @@ try {
   await tap('phone:lastChat')
   await wait(()=>find('#draft'))
   await wait(()=>[...root().querySelectorAll('#messages .bubble')].some(b=>b.textContent===receivedLine))
-  await act('memory')
+  await openMemory()
   await wait(()=>find('#memo')?.value===receivedNote)
   await act('close')
-  await act('home')
-  await wait(()=>$('#homePrompt')&&!root())
+  await leaveRoom()
   await tap('phone:continue')
   await wait(()=>$('#page'))
   if ($('#page').value!==initial+added) return 'shelf-mismatch'
