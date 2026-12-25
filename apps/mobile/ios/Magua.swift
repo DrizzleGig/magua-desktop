@@ -42,6 +42,12 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
     private let api = URLSession(configuration:.ephemeral,delegate:NoRedirect(),delegateQueue:nil)
     private var pageReady = false
     private var appActive = false
+    private var needsRecovery = false
+    private var recovering = false
+    // JavaScript request numbers restart at 1 on every load. Keep native work
+    // unique across WebKit restarts so a late reply cannot enter a new vault.
+    private var nextNativeID = 0
+    private var replyIDs: [Int:Int] = [:]
     override func viewDidLoad() {
         super.viewDidLoad()
         let config = WKWebViewConfiguration()
@@ -93,10 +99,17 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         decisionHandler(local && action.targetFrame?.isMainFrame == true ? .allow : .cancel)
     }
 
-    private func result(_ id: Int, _ ok: Bool, _ value: String?) {
+    private func result(_ nativeID: Int, _ ok: Bool, _ value: String?) {
+        guard let id = replyIDs.removeValue(forKey:nativeID) else { return }
         let data: Any = value as Any? ?? NSNull()
         web.callAsyncJavaScript("window.maguaResult(id,ok,value)",arguments:["id":id,"ok":ok,"value":data],
                                 in:nil,in:.page,completionHandler:nil)
+    }
+
+    private func finishStream(_ nativeID: Int, _ text: String) {
+        guard let id = replyIDs.removeValue(forKey:nativeID) else { return }
+        web.callAsyncJavaScript("window.maguaChunk(id,text);window.maguaResult(id,true,text)",
+                                arguments:["id":id,"text":text],in:nil,in:.page,completionHandler:nil)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -104,7 +117,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
               message.frameInfo.request.url?.path == files.appendingPathComponent("index.html").path,
               let json = message.body as? String,
               let obj = try? JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any],
-              let id = obj["id"] as? Int, let op = obj["op"] as? String else { return }
+              let pageID = obj["id"] as? Int, let op = obj["op"] as? String else { return }
+        nextNativeID += 1
+        let id = nextNativeID
+        replyIDs[id] = pageID
         let text = obj["text"] as? String ?? ""
         switch op {
         #if MAGUA_SMOKE
@@ -136,7 +152,11 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             choose(id,name:op == "export" ? obj["name"] as? String : nil,text:text,
                    persona:op == "pick" && obj["persona"] as? Bool == true)
         case "cancelReply":
-            if let target=obj["target"] as? Int { tasks.removeValue(forKey:target)?.cancel() }
+            if let target=obj["target"] as? Int,
+               let nativeID=tasks.keys.first(where:{ replyIDs[$0] == target }) {
+                replyIDs.removeValue(forKey:nativeID)
+                tasks.removeValue(forKey:nativeID)?.cancel()
+            }
             result(id,true,"ok")
         case "model","modelStream":
             if obj["natural"] as? Bool == true && view.window?.windowScene?.activationState != .foregroundActive {
@@ -153,8 +173,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                 result(id,false,"unexpected-fixture");return
             }
             let line="那就还坐早班船。我在老地方等你。"
-            web.callAsyncJavaScript("window.maguaChunk(id,text);window.maguaResult(id,true,text)",
-                                  arguments:["id":id,"text":line],in:nil,in:.page,completionHandler:nil)
+            finishStream(id,line)
             #else
             ask(id,text,stream:op=="modelStream",key:bearer)
             #endif
@@ -174,8 +193,30 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         }
     }
 
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === web else { return }
+        pageReady = false
+        needsRecovery = true
+        replyIDs.removeAll()
+        for task in tasks.values { task.cancel() }
+        tasks.removeAll()
+        // Do not interrupt the storage queue. It finishes outstanding atomic
+        // saves before the fresh page can load. Never replay a phone action.
+        if appActive && !recovering { restoreContent() }
+    }
+
+    private func restoreContent() {
+        needsRecovery = false
+        recovering = true
+        web.loadFileURL(files.appendingPathComponent("index.html"),allowingReadAccessTo:files)
+    }
+
     func foreground(_ active:Bool) {
         appActive = active
+        if needsRecovery {
+            if active { restoreContent() }
+            return
+        }
         web?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('maguaForeground',{detail:\(active)}))")
         if active { openShortcut() }
     }
@@ -429,7 +470,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
             DispatchQueue.main.async {
                 guard self.tasks.removeValue(forKey:id) != nil else { return }
                 if stream,let text=value {
-                    self.web.callAsyncJavaScript("window.maguaChunk(id,text);window.maguaResult(id,true,text)",arguments:["id":id,"text":text],in:nil,in:.page,completionHandler:nil)
+                    self.finishStream(id,text)
                     return
                 }
                 self.result(id,value != nil,value ?? "请求未完成，请检查网络、密钥和余额。正文未改变")
@@ -439,7 +480,12 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         task.resume()
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === web, !needsRecovery else { return }
         pageReady = true
+        if recovering {
+            recovering = false
+            webView.evaluateJavaScript("window.maguaIPhone?.recovered()")
+        }
         openShortcut()
         #if MAGUA_SMOKE
         guard let script=Bundle.main.url(forResource:"smoke",withExtension:"js"),

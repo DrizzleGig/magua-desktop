@@ -8,7 +8,7 @@ python3 prepare_device.py "$work/phone"
 cd "$work/phone"
 build() {
   local sdk="$1" label="$2" dir="$work/$1"
-  local zip="$out/Magua-iPhone-20010-$label.zip"
+  local zip="$out/Magua-iPhone-20011-$label.zip"
   test ! -e "$zip"
   xcodebuild -quiet -project Magua.xcodeproj -target Magua -configuration Release -sdk "$sdk" \
     CONFIGURATION_BUILD_DIR="$dir" OBJROOT="$dir/obj" SYMROOT="$dir/sym" \
@@ -23,4 +23,4 @@ build() {
 }
 build iphonesimulator simulator-arm64
 build iphoneos device-unsigned
-(cd "$out" && shasum -a 256 Magua-iPhone-20010-*.zip > SHA256SUMS.txt)
+(cd "$out" && shasum -a 256 Magua-iPhone-20011-*.zip > SHA256SUMS.txt)

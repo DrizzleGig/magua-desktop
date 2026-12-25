@@ -1,5 +1,6 @@
 """Build an isolated, editable iPhone source project. No accounts, signing or uploads."""
 import argparse
+import hashlib
 import json
 import plistlib
 from pathlib import Path
@@ -64,8 +65,30 @@ def project():
     return dict(archiveVersion="1", classes={}, objectVersion="56", objects=objects, rootObject=ref)
 
 
+def paired(ui, client, server):
+    # Direct prepare_device.py calls must also refuse stale pairs before mkdir.
+    files = {"public-ui/"+name: ui/name for name in ("app.js","app.css","friends.js","friends.css")}
+    for name in ("docx.js", "fflate-LICENSE.txt"):
+        files["public-ui/"+name] = IOS/"public-ui"/name
+    files.update({"lab/client.js": client, "lab/server.mjs": server})
+    expected = json.loads((IOS/"paired-resources.json").read_text(encoding="utf-8"))
+    actual = {key: hashlib.sha256(path.read_bytes().replace(b"\r\n",b"\n")).hexdigest()
+              for key, path in files.items()}
+    if actual != expected:
+        raise ValueError("Mixed iPhone resources. Refresh and verify the page, bridge and service together.")
+
+
 def prepare(out, ui):
     """Use only public UI resources and the iOS bridge, even with a newer public frontend."""
+    service = IOS.parents[1]/"companion/account/server.mjs"
+    shadow = IOS/"lab/server.mjs"
+    # The iPhone-only Actions branch ships the frozen service under lab.
+    # Both layouts require the exact same paired-resources.json digest.
+    if not service.exists():
+        service = shadow
+    if shadow.exists() and shadow.read_bytes() != service.read_bytes():
+        raise ValueError("Unexpected iPhone service override")
+    paired(ui, IOS/"lab/client.js", service)
     if 'window.maguaPublicTest=true' not in (ui/"app.js").read_text(encoding="utf-8")[:80]:
         raise ValueError("Expected the public client")
     for name, required in {"app.js": ("maguaIPhone", "maguaForeground", "MaguaGuide", "MaguaAccount"),
@@ -85,6 +108,11 @@ def prepare(out, ui):
     copyfile(IOS/"iphone.js", out/"web/iphone.js")
     for name in ("docx.js","fflate-LICENSE.txt"):
         copyfile(IOS/"public-ui"/name, out/"web"/name)
+    (out/"lab").mkdir()
+    for name in ("client.js", "smoke.js"):
+        copyfile(IOS/"lab"/name, out/"lab"/name)
+    copyfile(service, out/"lab/server.mjs")
+    paired(out/"web", out/"lab/client.js", out/"lab/server.mjs")
     for name, override in (("app.css", "iphone.css"), ("friends.css", "chat.css")):
         with (out/"web"/name).open("ab") as dest:
             dest.write(b"\n" + (IOS/override).read_bytes() + b"\n" + (IOS/"notice.css").read_bytes())
@@ -94,14 +122,8 @@ def prepare(out, ui):
         raise ValueError("Expected the bundled Apple entry point")
     scripts = '<script defer src="docx.js"></script>\n  <script defer src="iphone.js"></script>\n  '
     (out/"web/index.html").write_bytes(html.replace(anchor,scripts+anchor).encode("utf-8"))
-    for name in (*SWIFT, "TESTING-20010.md", "verify-simulator.sh", "smoke.js", "verify-device.sh"):
+    for name in (*SWIFT, "TESTING-20010.md", "verify-simulator.sh", "smoke.js", "upgrade-smoke.js", "verify-device.sh"):
         copyfile(IOS/name, out/name)
-    (out/"lab").mkdir()
-    for name in ("client.js", "smoke.js", "server.mjs"):
-        source = IOS/"lab"
-        if name == "server.mjs" and not (source/name).is_file():
-            source = IOS.parents[1]/"companion/account"
-        copyfile(source/name, out/"lab"/name)
     copyfile(IOS.parents[2]/"LICENSE", out/"LICENSE")
     info = plistlib.loads((IOS/"Info.plist").read_bytes())
     for key in ("CFBundleIconFiles", "UIDeviceFamily", "MinimumOSVersion"):

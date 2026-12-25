@@ -14,8 +14,12 @@
 :host(.handsetChat) #overlay { max-height:100%; overscroll-behavior:contain }
 @media (max-height:400px) {
   :host(.handsetChat) #room .composer { padding-block:3px }
-  :host(.handsetChat) #room .composer textarea { max-height:66px }
+  /* One, two or three 24px lines plus the existing 20px border and padding. */
+  :host(.handsetChat) #room .composer textarea { max-height:92px }
   :host(.handsetChat) #room .top { height:44px; min-height:44px }
+}
+@media (max-height:319px) {
+  :host(.handsetChat) #room .composer textarea { max-height:68px }
 }
 @media (max-height:240px) {
   :host(.handsetChat) #room .composer textarea { max-height:44px }

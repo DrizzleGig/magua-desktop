@@ -20,7 +20,7 @@ class IPhoneExport(unittest.TestCase):
     def test_current_version_and_offline_target(self):
         info = plistlib.loads((project / "Info.plist").read_bytes())
         self.assertEqual(info["CFBundleShortVersionString"], "2.0.0")
-        self.assertEqual(info["CFBundleVersion"], "20010")
+        self.assertEqual(info["CFBundleVersion"], "20011")
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
         pbx = plistlib.loads((project / "Magua.xcodeproj/project.pbxproj").read_bytes())
@@ -32,6 +32,11 @@ class IPhoneExport(unittest.TestCase):
             return {objects[objects[f]["fileRef"]]["path"] for f in phases[phase]}
         self.assertEqual(paths("PBXResourcesBuildPhase"), {"web", "Assets.xcassets"})
         self.assertEqual(paths("PBXSourcesBuildPhase"), set(prepare.SWIFT))
+        configs = objects[targets[0]["buildConfigurationList"]]["buildConfigurations"]
+        self.assertTrue(configs)
+        for config in configs:
+            self.assertEqual(objects[config]["buildSettings"]["PRODUCT_BUNDLE_IDENTIFIER"],
+                             "com.maguanovel.mobile.preview2")
         for item in objects.values():
             if item["isa"] != "XCBuildConfiguration":
                 continue
@@ -81,6 +86,40 @@ class IPhoneExport(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     prepare.prepare(temp/"wrong",temp)
                 self.assertFalse((temp/"wrong").exists())
+
+    def test_paired_bridge_and_service(self):
+        client, server = project/"lab/client.js", project/"lab/server.mjs"
+        prepare.paired(UI, client, server)
+        self.assertIn("roleplaySync===2", (project/"web/app.js").read_text(encoding="utf-8"))
+        self.assertIn("maguaIPhoneChatVersion=2", (project/"web/app.js").read_text(encoding="utf-8"))
+        self.assertIn("maguaIPhoneChatVersion", client.read_text(encoding="utf-8"))
+        self.assertIn("syncRoleplay", client.read_text(encoding="utf-8"))
+        self.assertIn("syncRoleplay", server.read_text(encoding="utf-8"))
+        with TemporaryDirectory() as scratch:
+            for path in (client, server):
+                altered = Path(scratch)/path.name
+                altered.write_bytes(path.read_bytes()+b"\n// stale, but with all markers present\n")
+                with self.assertRaisesRegex(ValueError, "Mixed iPhone"):
+                    prepare.paired(UI, altered if path == client else client,
+                                   altered if path == server else server)
+
+    def test_local_upgrade_contract(self):
+        swift = (project/"Magua.swift").read_text(encoding="utf-8")
+        for marker in (".applicationSupportDirectory", "Bundle.main.bundleIdentifier!",
+                       'appendingPathComponent("accounts"', 'appendingPathComponent("shelf.json")',
+                       "generation == base", "8 * 1024 * 1024", ".atomic,.completeFileProtection",
+                       "safeAreaLayoutGuide", "keyboardLayoutGuide", "UIScreenEdgePanGestureRecognizer"):
+            self.assertIn(marker, swift)
+        self.assertEqual((project/"Shortcuts.swift").read_bytes(), (IOS/"Shortcuts.swift").read_bytes())
+        self.assertIn("trackReading", (project/"web/app.js").read_text(encoding="utf-8"))
+        self.assertIn("webViewWebContentProcessDidTerminate", swift)
+        self.assertIn("replyIDs.removeAll()", swift)
+        self.assertIn("replyIDs.removeValue(forKey:nativeID)", swift)
+        self.assertNotIn("upgrade-smoke.js", {p.name for p in (project/"web").iterdir()})
+        script = (project/"verify-simulator.sh").read_text(encoding="utf-8")
+        self.assertIn("seeded upgraded reopened", script)
+        self.assertNotIn("simctl uninstall", script)
+        self.assertNotIn("simctl erase", script)
 
 
 if __name__ == "__main__":

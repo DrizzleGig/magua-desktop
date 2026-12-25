@@ -72,6 +72,7 @@
 
   function back() {
     if (!client || composing) return false
+    saveReading()
     const tools = chat()?.querySelector('.chatTools[open]')
     if (tools) { tools.open = false; return true }
     if (client.endGuide()) return true
@@ -130,19 +131,79 @@
     page('专注提醒',status+button('phone:notificationSettings','打开麻瓜的通知设置','flat'),'tools')
   }
 
+  function fitChatDraft() {
+    const root=chat(), field=root?.querySelector('#room .compactChat #draft')
+    if (!field || !field.clientWidth || composing) return
+    const thread=root.querySelector('#messages')
+    const pinned=thread && thread.scrollHeight-thread.scrollTop-thread.clientHeight<24
+    const offset=field.scrollTop
+    // The shared renderer sized the draft before we moved the controls. Remeasure
+    // at its actual width without focusing it or invoking a synthetic input.
+    field.style.height='44px'
+    field.style.height=Math.min(112,field.scrollHeight+2)+'px'
+    field.scrollTop=offset
+    if (pinned) thread.scrollTop=thread.scrollHeight
+  }
   function fit() {
+    fitChatDraft()
     const field = active()
     if (!input(field) || composing) return
-    if (field.id==='draft' && field.getRootNode()===chat()) {
-      field.style.height='auto'
-      field.style.height=Math.min(112,field.scrollHeight+2)+'px'
-    }
     const bounds = field.getBoundingClientRect()
     if (bounds.bottom > innerHeight || bounds.top < 0) field.scrollIntoView({block:'nearest'})
   }
   window.addEventListener('resize',()=>requestAnimationFrame(fit))
   document.addEventListener('focusin',()=>requestAnimationFrame(fit))
-  window.maguaIPhone = {connect(api){client=api},back,shortcut,tools}
+  function saveReading(){
+    document.getElementById('page')?.dispatchEvent(new Event('maguaReadingCheckpoint'))
+  }
+  function trackReading(field,mark,unit,version,save) {
+    if (!field) return
+    const restored = mark?.unit===unit && mark.revision===version() &&
+      Number.isInteger(mark.cursor) && mark.cursor>=0 && mark.cursor<=field.value.length &&
+      Number.isFinite(mark.scroll) && mark.scroll>=0 && mark.scroll<=1
+    let timer, ready=false, changed=false, current=restored?mark:null
+    const height = () => Math.max(0,field.scrollHeight-field.clientHeight)
+    const remember = () => {
+      clearTimeout(timer)
+      if (!ready || !changed || !field.isConnected || composing || field.clientHeight===0) return
+      const scroll=Math.min(1,Math.max(0,field.scrollTop/Math.max(1,height())))
+      const cursor=field.selectionStart
+      changed=false
+      const revision=version()
+      if (current && current.revision===revision && current.cursor===cursor && Math.abs(current.scroll-scroll)*height()<1) return
+      current={unit,revision,cursor,scroll}
+      save(current)
+    }
+    const schedule = () => {
+      if (!ready || composing) return
+      changed=true
+      clearTimeout(timer)
+      timer=setTimeout(remember,550)
+    }
+    // Limit listeners to the actual editor. Do not retain a previous vault after leaving.
+    field.addEventListener('maguaReadingCheckpoint',remember)
+    for (const name of ['scroll','keyup','pointerup','select','input','selectionchange']) field.addEventListener(name,schedule)
+    field.addEventListener('blur',remember)
+    // The normal resume route focuses the editor and sets the shared cursor first.
+    // Never take focus or move the caret after the user has started typing.
+    let interrupted=false
+    for(const name of ['beforeinput','compositionstart','pointerdown','keydown']) {
+      field.addEventListener(name,()=>{interrupted=true},{once:true})
+    }
+    requestAnimationFrame(()=>{
+      if (!field.isConnected) return
+      if (restored && !interrupted && !composing) {
+        field.setSelectionRange(mark.cursor,mark.cursor)
+        field.scrollTop=Math.round(height()*mark.scroll)
+      }
+      requestAnimationFrame(()=>{ready=true})
+    })
+  }
+  window.addEventListener('maguaForeground',event=>{if(event.detail===false)saveReading()})
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveReading()})
+  document.addEventListener('pointerdown',event=>{if(touchesAction(event))saveReading()},true)
+  window.maguaIPhone = {connect(api){client=api},back,shortcut,tools,trackReading,fitChatDraft,
+    recovered(){notice('麻瓜已重新打开。请从首页继续上次保存的写作或聊天。')}}
 })()
 
 // Keep presentation on the iPhone side. Move existing controls so the shared
@@ -323,6 +384,19 @@
     bar.append(menu)
     bar.classList.add('compactChat')
     compact(send,'发送',up)
+    // The shadow stylesheet can finish after the first frame on a cold launch.
+    // Recompute on width changes only so changing the height cannot create a loop.
+    const draft=bar.querySelector('#draft')
+    let lastWidth=0
+    const size=new ResizeObserver(([entry])=>{
+      if (!draft.isConnected) { size.disconnect(); return }
+      if (entry.contentRect.width===lastWidth) return
+      lastWidth=entry.contentRect.width
+      window.maguaIPhone.fitChatDraft()
+    })
+    if (draft) size.observe(draft)
+    const css=room.getRootNode().querySelector('link[rel="stylesheet"]')
+    if (css && !css.sheet) css.addEventListener('load',window.maguaIPhone.fitChatDraft,{once:true})
   }
   observe(document.body,()=>{
     const root = friendRoot()

@@ -1,7 +1,14 @@
 #!/bin/bash
 # Build from the exported source project and run only on a newly created simulator.
 set -euo pipefail
+upgrade=
+if [[ ${1:-} == --upgrade ]]; then
+  [[ $# == 2 && -d "$2/Magua.xcodeproj" ]] || exit 2
+  upgrade=$(cd "$2" && pwd -P)
+  shift 2
+fi
 cd "$(dirname "$0")"
+here=$(pwd -P)
 work=$(mktemp -d "${TMPDIR:-/tmp}/magua-iphone.XXXXXXXX")
 echo "Logs and test build: $work"
 plutil -lint Info.plist Magua.xcodeproj/project.pbxproj
@@ -9,6 +16,13 @@ plutil -lint Info.plist Magua.xcodeproj/project.pbxproj
 phase=all
 lab=0
 flags=MAGUA_SMOKE
+if [[ -n "$upgrade" ]]; then
+  [[ "$upgrade" != "$here" && -f "$here/upgrade-smoke.js" ]]
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$upgrade/Info.plist") == 20010 ]]
+  # No build products or derived project data in the retained original.
+  ditto "$upgrade" "$work/old-source"
+  mkdir "$work/old-build"
+fi
 if [[ ${1:-} == --sync ]]; then
   lab=1
   flags="MAGUA_SMOKE MAGUA_SYNC_LAB"
@@ -47,8 +61,13 @@ print(d[0]["deviceTypeIdentifier"] if d else "com.apple.CoreSimulator.SimDeviceT
   device=$(xcrun simctl create "Magua Test $$" "$phone" "$runtime")
   [[ "$device" =~ ^[A-Fa-f0-9-]{36}$ ]] || exit 1
   cleanup() {
+    local status=$?
     if [[ -n "${lab_pid:-}" ]]; then stop_lab; fi
     xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+    if [[ -n "$upgrade" && $status != 0 ]]; then
+      echo "Upgrade failed. Retained isolated simulator $device for investigation."
+      return
+    fi
     xcrun simctl delete "$device"
   }
   trap cleanup EXIT
@@ -69,7 +88,9 @@ compile_app() {
   app="$work/build/Magua.app"
   test -f "$app/web/index.html"
   test ! -e "$app/smoke.js"
-  if [[ "$lab" == 1 ]]; then
+  if [[ -n "$upgrade" ]]; then
+    cp "$here/upgrade-smoke.js" "$app/smoke.js"
+  elif [[ "$lab" == 1 ]]; then
     cp lab/smoke.js "$app/"
     cp lab/client.js "$app/lab-client.js"
     plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$app/Info.plist"
@@ -95,11 +116,64 @@ case "$phase" in
     app="$MAGUA_SIM_APP" ;;
   all)
     start_phone
+    if [[ -n "$upgrade" ]]; then
+      (cd "$work/old-source"; work="$work/old-build"; compile_app)
+    fi
     compile_app
     xcrun simctl bootstatus "$device" -b ;;
   *) exit 2 ;;
 esac
 bundle=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+if [[ -n "$upgrade" ]]; then
+  old="$work/old-build/build/Magua.app"
+  [[ "$bundle" == com.maguanovel.mobile.preview2 ]]
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist") == "$bundle" ]]
+  [[ ! -e "$old/lab-client.js" && ! -e "$app/lab-client.js" ]]
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$old/Info.plist") == 20010 ]]
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20011 ]]
+  echo "Upgrade on a single simulator: $bundle, build 20010 to build 20011"
+  for expected in seeded upgraded reopened; do
+    case "$expected" in
+      seeded) xcrun simctl install "$device" "$old" ;;
+      upgraded) xcrun simctl install "$device" "$app" ;;
+    esac
+    home=$(xcrun simctl get_app_container "$device" "$bundle" data)
+    [[ -d "$home" && ! -e "$home/tmp/result.txt" ]]
+    xcrun simctl launch "$device" "$bundle"
+    for attempt in {1..200}; do
+      if [[ -s "$home/tmp/result.txt" ]]; then break; fi
+      sleep 1
+    done
+    xcrun simctl io "$device" screenshot "$work/$expected.png"
+    if [[ -n "${MAGUA_SCREENS:-}" ]]; then
+      mkdir -p "$MAGUA_SCREENS"
+      cp "$work/$expected.png" "$MAGUA_SCREENS/"
+    fi
+    if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
+    grep -qx "$expected" "$home/tmp/result.txt"
+    xcrun simctl terminate "$device" "$bundle"
+    mv "$home/tmp/result.txt" "$work/$expected.txt"
+    # Compare only synthetic ids, not paths or generation numbers. Containers may move.
+    python3 - "$home/Library/Application Support/$bundle" "$work/identity.json" "$expected" <<'PY'
+import json, pathlib, sys
+root, mark = map(pathlib.Path, sys.argv[1:3])
+def shelf(mode):
+    return json.loads((root / mode / 'shelf.json').read_text(encoding='utf-8'))
+book, = shelf('novel')['records']
+friend, = shelf('roleplay')['friends']['rooms'].items()
+ids = [book['id'], [c['id'] for c in book['units']], friend[0], [m[2] for m in friend[1]['messages']]]
+if len(ids[1]) != 2 or len(ids[3]) != 2:
+    raise SystemExit('Incomplete upgrade fixture')
+if sys.argv[3] == 'seeded':
+    with mark.open('x', encoding='utf-8') as f:
+        json.dump(ids, f)
+elif ids != json.loads(mark.read_text(encoding='utf-8')):
+    raise SystemExit('Original library identities changed')
+PY
+    echo "Same simulator, offline entry, original library verified ($expected)"
+  done
+  exit 0
+fi
 xcrun simctl install "$device" "$app"
 home=$(xcrun simctl get_app_container "$device" "$bundle" data)
 screens=(home settings style tools pace chat chattools agent library writing actions relaunch)
