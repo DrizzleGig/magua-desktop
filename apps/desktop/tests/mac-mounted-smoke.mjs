@@ -13,6 +13,7 @@ const [, , exe, registry]=process.argv
 assert(!existsSync(registry))
 assert(!existsSync(join(registry,'../../Magua Mac 2 Preview Accounts')))
 assert(!process.env.MAGUA_PANEL_SMOKE)
+const start=performance.now()
 const app=spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port=19381'],{stdio:['ignore','pipe','pipe'],env:{...process.env,ELECTRON_ENABLE_LOGGING:'1'}})
 let trace=''
 for(const output of [app.stdout,app.stderr])output.on('data',b=>{trace+=b})
@@ -49,13 +50,14 @@ async function page(expression,child=false){
 try{
  for(const mode of ['novel','roleplay','fanfic','creative'])await until(()=>existsSync(join(registry,'workspaces','ws-'+mode)),mode)
  await until(()=>existsSync(join(registry,'workspaces/ws-novel/library')),'library')
- await pause(7500)
+ console.log('MAC_LIBRARY_READY_MS',Math.round(performance.now()-start))
  running()
  console.log('Normal launch and book library OK')
  const report=await until(()=>page(`(async()=>{
  const modes=Array.from(document.querySelectorAll('button[data-mode]')).filter(b=>b.offsetWidth)
- if(modes.length!==4)return null
+ if(modes.length!==4||modes.some(x=>x.disabled||x.closest('[inert]')))return null
  const bridge=window.dshDesktopWorkspace
+ if(typeof bridge?.account!=='function')return null
  return {version:bridge?.productVersion,account:typeof bridge?.account==='function'&&(await bridge.account('state'))?.name==='',modes:modes.map(x=>x.dataset.mode).sort(),images:modes.reduce((n,x)=>n+x.querySelectorAll('img,picture').length,0)}
  })()`),'main card screen')
  console.log('HOME',report)
@@ -64,7 +66,7 @@ try{
  assert.equal(report.account,true)
  assert.equal(report.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version)
  assert(!/uncaught exception|error in main process|failed to start host/i.test(trace))
- console.log('DESKTOP_HOME_OK', 'launch_to_home_ms', Math.floor(process.uptime()*1000))
+ console.log('DESKTOP_HOME_OK', 'launch_to_home_ms', Math.round(performance.now()-start))
  const click = async (selector)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled)return false;el.click();return true})()`),selector,45)
  const enter = async (selector,content)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled||el.readOnly)return false;el.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(content)});el.dispatchEvent(new Event('input',{bubbles:true}));return true})()`),selector,45)
  await click('button[data-mode="novel"]')

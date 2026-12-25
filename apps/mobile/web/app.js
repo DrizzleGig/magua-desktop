@@ -43,27 +43,52 @@ const field = (name,label,value='',multi=false) => '<label>'+esc(label)+(multi?'
 let mode, db, project, current, key='', working=false, friends
 let pending=0, writing=false, fault='', firstChange=true, session=0, request=0
 const replies = new Map()
+const shelfFailures=new Map([
+  ['LOW_SPACE','手机存储空间不足。新内容仍在本页，请先复制保留，腾出空间后点此重试。'],
+  ['TOO_LARGE','这个工作区超过本机保存上限。请先复制保留本次修改，原文件未替换。'],
+  ['CHANGED','本机已有不同版本，已停止覆盖。请先复制本页修改，再重新打开核对。'],
+  ['WRITE_FAILED','暂时无法确认保存。请先复制保留，再点此重试。']
+])
 window.maguaResult = (id,ok,response) => {
   const done = replies.get(id)
   if (!done) return
   replies.delete(id)
   if (ok) done.resolve(response)
+  else if(done.shelf&&shelfFailures.has(response))done.reject(Object.assign(Error(shelfFailures.get(response)),{code:response}))
   else done.reject(Error(response || '操作失败，请重试'))
 }
 window.maguaChunk=(id,part)=>replies.get(id)?.chunk?.(part)
+// A private port lets Android receive large saves without a synchronous bridge copy.
+// Always wait for the same disk acknowledgement, including when leaving the editor.
+let shelfWriter
+if(typeof window.MaguaNative?.saveShelf==='function'){
+  window.addEventListener('message',e=>{
+    if(e.source!==null||e.data!=='magua-shelf-v1'||e.ports.length!==1)return
+    shelfWriter?.close()
+    shelfWriter=e.ports[0]
+  })
+}
 function call(op,data={},chunk,signal) {
   return new Promise((resolve,reject)=>{
     const bridge=window.MaguaNative || window.webkit?.messageHandlers?.magua
     if(!bridge) throw Error('未连接本机存储')
     const id=++request
     if(signal?.aborted)return reject(Error('已停止'))
-    replies.set(id,{resolve,reject,chunk})
+    const shelf=op==='save'&&typeof window.MaguaNative?.saveShelf==='function'
+    replies.set(id,{resolve,reject,chunk,shelf})
     signal?.addEventListener('abort',()=>{
       if(!replies.delete(id))return
       void call('cancelReply',{target:id}).catch(()=>{})
       reject(Error('已停止，本次回复未记入聊天'))
     },{once:true})
-    try { bridge.postMessage(JSON.stringify({id,mode,op,vault:identity?.uid,...data})) }
+    try {
+      const msg={id,mode,op,vault:identity?.uid,...data}
+      if(shelf&&shelfWriter&&msg.text.length>=65536){
+        const header=JSON.stringify({id,mode:msg.mode,vault:msg.vault??'',base:msg.base})
+        shelfWriter.postMessage(header+'\n'+msg.text)
+      }else if(shelf)bridge.saveShelf(id,msg.mode,msg.vault??'',msg.base,msg.text)
+      else bridge.postMessage(JSON.stringify(msg))
+    }
     catch(e){replies.delete(id);reject(e)}
   })
 }
@@ -94,10 +119,11 @@ async function persist(){
         await call('save',{text,base:db.generation})
         db.generation=generation
         if(tick===pending) pending=0
+        if(fault&&$('#error').textContent===fault)error('')
         fault=''
       }
-    }catch{
-      fault='保存失败，文字仍在本页。请复制保留或点此重试'
+    }catch(e){
+      fault=shelfFailures.get(e.code)||'保存失败，文字仍在本页。请复制保留或点此重试'
       error(fault)
     }finally{writing=false;status()}
   })()
@@ -953,7 +979,7 @@ function phoneHome(){
       tool('phone:settings','settings','设置')+tool('cloud:devices','profile',accountLabel()||'账号与同步')+'</header>'+
       '<section class="home startSpace"><div class="greeting"><img src="magua.png" alt=""><h1>今天想聊点什么？</h1>'+
       '<div class="resumeRow">'+button('phone:continue',icon('pen')+'接着写')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div></div>'+
-      '<button type="button" class="showEntries">全部入口</button>'+
+      '<button type="button" class="showEntries" aria-label="收起键盘，显示全部入口">'+icon('back')+'全部入口</button>'+
       '<div class="portalRow">'+tiles+'</div>'+
       '<div class="quickTools">'+button('phone:tools',icon('phone')+'手机助手<small hidden></small>')+
       button('phone:guide',icon('guide')+'带我操作')+'</div>'+
@@ -1203,9 +1229,17 @@ function room(){
   if(phone&&!role){
     const nav=screenRoot.querySelector('nav')
     nav.lastElementChild.insertAdjacentHTML('beforebegin',button('phone:more',space[mode][3]+'工具','flat compactTools'))
+    const page=$('#page')
     const mark=db.phonePosition
     if(mark?.unit===u.id&&mark.revision===u.revision&&Number.isInteger(mark.cursor)&&mark.cursor>=0&&mark.cursor<=u.text.length){
-      $('#page').setSelectionRange(mark.cursor,mark.cursor)
+      page.setSelectionRange(mark.cursor,mark.cursor)
+      if(!window.maguaIPhone?.trackReading&&Number.isFinite(mark.scroll)&&mark.scroll>=0)page.scrollTop=mark.scroll
+    }
+    if(page&&!appleUI){
+      writingScroll=page.scrollTop
+      page.addEventListener('scroll',()=>{
+        if(page.isConnected)writingScroll=page.scrollTop
+      },{passive:true})
     }
   }
   status()
@@ -1487,6 +1521,36 @@ async function dispatch(action,i){
   closeSheet()
   room()
 }
+// Avoid forcing layout in an IME input callback. Follow an insertion at the very
+// end only. Editing the middle of a chapter must not snap to its final line.
+let writingScroll=0,tailFrame
+function followEnd(page){
+  cancelAnimationFrame(tailFrame)
+  tailFrame=requestAnimationFrame(()=>{
+    if(page.isConnected&&page===document.activeElement&&
+       page.selectionStart===page.value.length&&page.selectionEnd===page.selectionStart)
+      page.scrollTop=page.scrollHeight
+  })
+}
+if(phone&&!appleUI)window.addEventListener('resize',()=>{
+  const page=$('#page')
+  if(page&&page===document.activeElement)followEnd(page)
+})
+// A caret move without a keystroke should survive leaving the editor.
+function rememberWritingPosition(){
+  // The iPhone adapter owns its local scroll ratio, independently of the shared writing cursor.
+  if(window.maguaIPhone?.trackReading)return
+  const page=$('#page')
+  if(!phone||!window.MaguaNative||!current||!project||!page||mode!=='novel'||page.value!==current.text)return
+  const cursor=page.selectionStart,scroll=page.scrollTop
+  const mark=db.phonePosition
+  if(mark?.unit===current.id&&mark.revision===current.revision&&mark.cursor===cursor&&mark.scroll===scroll)return
+  db.phonePosition={unit:current.id,revision:current.revision,cursor,scroll}
+  db.resume={book:project.id,unit:current.id,revision:current.revision,cursor}
+  pending++;void persist()
+}
+document.addEventListener('focusout',e=>{if(e.target.id==='page')rememberWritingPosition()})
+window.addEventListener('maguaForeground',e=>{if(e.detail===false)rememberWritingPosition()})
 document.addEventListener('input',e=>{
   const {id,value}=e.target
   if(['bookQuestion','agentDraft','homePrompt','input'].includes(id)&&phone){
@@ -1503,7 +1567,8 @@ document.addEventListener('input',e=>{
   }else if(id==='page'){
     Book.change(current,value,firstChange)
     if(mode==='novel')db.resume={book:project.id,unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
-    if(phone)db.phonePosition={unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
+    if(phone&&!appleUI)followEnd(e.target)
+    if(phone)db.phonePosition={unit:current.id,revision:current.revision,cursor:e.target.selectionStart,scroll:appleUI?e.target.scrollTop:writingScroll}
     firstChange=false
   }else if(id==='sample'||id==='memory')current.notes=value
   else if(id==='input'||id==='bookQuestion'){

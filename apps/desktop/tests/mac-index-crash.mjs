@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process'
 import {once} from 'node:events'
 import {mkdtempSync,writeFileSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {createRequire,stripTypeScriptTypes} from 'node:module'
+import {createRequire} from 'node:module'
 
 assert.equal(process.platform,'darwin')
 assert.equal(process.env.GITHUB_ACTIONS,'true')
@@ -12,10 +12,13 @@ assert.equal(process.env.GITHUB_REPOSITORY,'DrizzleGig/magua-desktop')
 const electron=createRequire(import.meta.url)('electron')
 const root=mkdtempSync(join(process.env.RUNNER_TEMP,'magua-index-'))
 const src=join(import.meta.dirname,'../../../packages/magua/ui/src/client/desk')
-for(const name of ['mac-sync-index','book-sync']){
-  const js=stripTypeScriptTypes(readFileSync(join(src,name+'.ts'),'utf8'))
-  writeFileSync(join(root,name+'.js'),js.replace('./mac-sync-index.ts','./mac-sync-index.js'))
-}
+// Bundle the renderer's real import graph, including the platform adapters.
+const load=createRequire(import.meta.url)
+const esbuild=load(load.resolve('esbuild',{paths:[import.meta.dirname,join(process.cwd(),'node_modules/.pnpm/esbuild@0.28.2')]}))
+esbuild.buildSync({
+  entryPoints:[join(src,'book-sync.ts')],outfile:join(root,'book-sync.js'),
+  bundle:true,format:'esm',platform:'browser',target:'es2022',
+})
 writeFileSync(join(root,'index.html'),'<!doctype html><html lang="zh"><meta charset="utf-8"><body>Offline receipt check</body></html>')
 writeFileSync(join(root,'preload.cjs'),`
   const {ipcRenderer,contextBridge}=require('electron')

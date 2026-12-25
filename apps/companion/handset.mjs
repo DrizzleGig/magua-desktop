@@ -159,17 +159,24 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
   let parent = '', stagedText = '', fromTools = '', previous = ''
   const ios=window.MaguaNative.apple===true
   const iphone=ios&&!!window.maguaIPhone
-  const clockGuide=!ios&&window.MaguaNative.clockGuide?.()===true
-  const guides={boat:!ios&&window.MaguaNative.timetableGuide?.()===true,display:!ios&&window.MaguaNative.displayGuide?.()===true}
-  guides.math=!ios&&window.MaguaNative.mathGuide?.(false)===true
-  guides.units=!ios&&window.MaguaNative.mathGuide?.(true)===true
-  const localTasks=Object.keys(lookups).filter(task=>!ios&&window.MaguaNative.localGuide?.(task)===true)
-  for(const task of localTasks)guides[task]=true
-  // Never accept the native receipt of an earlier WebView, even on the same step.
-  const daily=['contactGuide','habitGuide','albumGuide'].filter(task=>guides[task])
-  const legacy=localTasks.filter(task=>!daily.includes(task))
+  // Package/version lookups cross into Android. Nothing on the landing page needs them.
+  let clockGuide=false,localTasks=[],daily=[],legacy=[],check=0
+  const guides={}
+  function detectGuides(){
+    if(ios||guides.boat!==undefined)return
+    clockGuide=window.MaguaNative.clockGuide?.()===true
+    guides.boat=window.MaguaNative.timetableGuide?.()===true
+    guides.display=window.MaguaNative.displayGuide?.()===true
+    guides.math=window.MaguaNative.mathGuide?.(false)===true
+    guides.units=window.MaguaNative.mathGuide?.(true)===true
+    localTasks=Object.keys(lookups).filter(task=>window.MaguaNative.localGuide?.(task)===true)
+    for(const task of localTasks)guides[task]=true
+    daily=['contactGuide','habitGuide','albumGuide'].filter(task=>guides[task])
+    legacy=localTasks.filter(task=>!daily.includes(task))
+    // Never accept the native receipt of an earlier WebView, even on the same step.
+    if(localTasks.length)check=crypto.getRandomValues(new Uint32Array(1))[0]
+  }
   const example=(tasks,id)=>tasks.length?button('phone:'+id,tasks.map(t=>lookups[t][1]).join(' · '),'flat'):''
-  let check=localTasks.length?crypto.getRandomValues(new Uint32Array(1))[0]:0
   const cityNames=new Map([['东京','Tokyo'],['伦敦','London'],['巴黎','Paris'],['上海','Shanghai'],['北京','Beijing'],['纽约','New York'],['首尔','Seoul'],['悉尼','Sydney'],['新加坡','Singapore'],['柏林','Berlin']])
   const asCity=text=>{
     if(!clockGuide)return ''
@@ -349,7 +356,7 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     }
     if(messages[result])status.textContent=messages[result]
   }
-  if(clockGuide||Object.values(guides).some(Boolean))window.addEventListener('maguaForeground',e=>{if(e.detail)reportClock()})
+  if(!ios)window.addEventListener('maguaForeground',e=>{if(e.detail&&guides.boat!==undefined)reportClock()})
   function clockSetup(minutes=25){
     requestedCity=''
     guidedMinutes=0
@@ -440,6 +447,7 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
   }
   let sharedInput=false
   function tools(command='', from='',shared=false) {
+    detectGuides()
     sharedInput=shared
     previous=command;fromTools=from
     steps=[]; step=0; tracking=false
@@ -637,6 +645,7 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     if(task!=='calendar'||result==='saved')close()
   }
   async function handle(action) {
+    if(action==='parse'||action==='resume')detectGuides()
     if (action.startsWith('run-')) return execute(action.slice(4))
     if(iphone&&['reminders','cancelReminder','notificationSettings','shortcuts'].includes(action)){
       return window.maguaIPhone.tools(action,{call,page,button,flush})
@@ -715,6 +724,10 @@ export function phoneUI({sheet, button, listing, call, esc, flush, close, select
     page('账号与同步','<p>当前使用本机存储。作品、角色聊天和资料不会自动发送到其他设备。</p><p>这个体验包暂未开放账号登录。换机或卸载前，请先导出备份。</p>'+
       button('phone:storage','查看备份方法'),fromSettings?'settings':'')
   }
-  return {settings, tools, handle, clear, offline, backToSettings:()=>{parent='settings'}, recognizes:text=>localLookupIntent(text)||!!planSteps(text,new Date(),asCity,guides), parent:()=>parent, returnToTools:()=>tools(previous,fromTools,sharedInput),
+  function recognizes(text){
+    detectGuides()
+    return localLookupIntent(text)||!!planSteps(text,new Date(),asCity,guides)
+  }
+  return {settings, tools, handle, clear, offline, backToSettings:()=>{parent='settings'}, recognizes, parent:()=>parent, returnToTools:()=>tools(previous,fromTools,sharedInput),
     reset(){clear(); inspection=null; calculation=null; receipts=[]; requestedCity='';guidedMinutes=0;tracking=false; sharedInput=false; steps=[]; step=0; stagedText=''; previous=''; fromTools=''}}
 }

@@ -3,11 +3,13 @@
  */
 import type { DeskProps } from './Foundation.tsx'
 import { macSyncIndex } from './mac-sync-index.ts'
+import { windowsSyncIndex } from './windows-sync-index.ts'
+import { librarySignature, type WindowsPolling } from './windows-book-sync.ts'
 
 type Library = Pick<DeskProps['books'],'listBooks'|'createBook'|'listChapters'|'readChapter'|'createChapter'|'writeChapter'|'renameChapter'>
 type Unit = { id:string; name:string; text:string; notes:string; revision:number;history:string[] }
 type Project = { id:string; title:string; current:string; units:Unit[] }
-type RecordSet = { mode:'novel'; records:Project[]; online?:{ rev:number;hashes:Record<string,string> }; resume?:{ book:string;unit:string;revision:number;cursor:number }|null }
+type RecordSet = { mode:'novel'; windowsAutomatic?:boolean; records:Project[]; online?:{ rev:number;hashes:Record<string,string> }; resume?:{ book:string;unit:string;revision:number;cursor:number }|null }
 type Result = { next:RecordSet; updated:boolean; conflict:boolean; retry?:boolean }
 type Receipt = { title:string; fingerprint:string; fork:boolean }
 type Link = { remote:string; base:number; revision:number; notes:string; receiving?:Receipt }
@@ -41,22 +43,44 @@ async function fingerprint(text:string) {
   return btoa(String.fromCharCode(...new Uint8Array(digest)))
 }
 
-function checkSize(records:Project[],resume:RecordSet['resume']){
+function checkSize(records:Project[],resume:RecordSet['resume'],windows:boolean){
+  const limit=8*1024*1024
+  if(windows){
+    // JSON can escape one UTF-16 code unit into at most six ASCII bytes.
+    // Already serialized metadata needs at most three UTF-8 bytes per code unit.
+    // Most novels fit this conservative bound without a second copy of the prose.
+    let prose=0
+    const books=records.map(book=>({
+      ...book,units:book.units.map(({id,name,text,notes,revision})=>{
+        prose+=text.length
+        return {id,name,text:'',notes,revision}
+      }),
+    }))
+    if(prose*6+JSON.stringify({mode:'novel',books,resume}).length*3<=limit)return
+  }
   // Count the data encrypted for the server. The local revision index grows after the first upload.
   const books=records.map(book=>({
     ...book,units:book.units.map(({id,name,text,notes,revision})=>({id,name,text,notes,revision})),
   }))
-  if(new TextEncoder().encode(JSON.stringify({mode:'novel',books,resume})).length>8*1024*1024)throw Error('limit')
+  if(new TextEncoder().encode(JSON.stringify({mode:'novel',books,resume})).length>limit)throw Error('limit')
 }
 
-type Input={ books:Library;rename:DeskProps['files']['renameBook'];store:Local; exchange:Exchange; canApply:()=>boolean }
+async function desktopCheckpoint(store:Local){
+  return await windowsSyncIndex(store,indexKey)??await macSyncIndex(store,indexKey)
+}
+
+type Input={ windows?:WindowsPolling; books:Library;rename:DeskProps['files']['renameBook'];store:Local; exchange:Exchange; canApply:()=>boolean }
 /**
  * Send saved revisions only. Changed or interrupted receives leave the previous online revision in place.
  * @param input - Active novel library, partition storage, account exchange and editor guard.
  * @returns The local outcome. A conflict needs a second exchange to publish both copies.
  */
-export async function syncBooks({ books,rename,store,exchange,canApply }:Input) {
-  const durable=await macSyncIndex(store,indexKey)
+export async function syncBooks({ books,rename,store,exchange,canApply,windows }:Input) {
+  // The shelf catalogue and the local receipt are independent reads. Keep
+  // all chapter reads behind the durable recovery checkpoint.
+  const [durable,catalogue]=await Promise.all([
+    desktopCheckpoint(store),windows?books.listBooks():undefined,
+  ])
   const localIndex=indexFor(store.getItem(indexKey))
   const checkpoint=durable?.initial ? indexFor(durable.initial) : undefined
   // Keep upgrades from a newer legacy receipt. On equal revisions the strict
@@ -77,7 +101,15 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
     JSON.stringify([book,title,digest,notes,revision])
   const active=store.getItem('magua.selectedBook')
   let resume:RecordSet['resume']=null
-  const all=await books.listBooks()
+  const all=catalogue??await books.listBooks()
+  const signature=windows ? librarySignature(all) : ''
+  if(windows?.allowProbe&&index.online&&!index.creating&&
+    !Object.values(index.units).some(link=>link.receiving)&&windows.watch.matches(signature,index.online.rev)){
+    const rev=await windows.probe(index.online.rev)
+    if(rev===index.online.rev)return 'synced'
+    if(!canApply())return 'waiting'
+  }
+  windows?.watch.invalidate()
   for(const book of all){
     // A pinned original or archived work cannot enter the account projection.
     if(book.archived||book.sourceHash)continue
@@ -137,9 +169,13 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
     if(id!=='resume'&&!titles.has(id)&&!units.has(id))throw Error('missing-projection')
   }
   const payload:RecordSet={ mode:'novel',records,resume,...(index.online?{ online:index.online }:{}) }
-  checkSize(records,resume)
+  if(windows)payload.windowsAutomatic=true
+  checkSize(records,resume,!!windows)
   const result=await exchange(payload)
-  if(!result)return 'synced'
+  if(!result){
+    if(index.online)windows?.watch.confirm(signature,index.online.rev)
+    return 'synced'
+  }
   const { next }=result
   if(!next.online||next.mode!=='novel')throw Error('invalid-response')
   if(result.updated){
@@ -233,5 +269,6 @@ export async function syncBooks({ books,rename,store,exchange,canApply }:Input) 
   await save()
   if(result.conflict)return 'conflict'
   if(retry)return 'retry'
+  if(!result.updated)windows?.watch.confirm(signature,next.online.rev)
   return result.updated?'updated':'synced'
 }

@@ -175,3 +175,20 @@ test('分两条说与补半句跨越停顿，收尾时只接一次',t=>{
  assert.equal(chat.settings('A').left,4)
  chat.destroy()
 })
+test('等下还有几段持续等待，交给对方时只发一次，句尾的拒绝仍优先',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ for(const text of ['等我一下','等下，我还有一段没发完','你听完别急','这段结尾不知道怎么写']){
+   say(text)
+   if(text!=='等我一下')tick(12000)
+ }
+ assert.equal(jobs.length,0)
+ say('我说完了，你说我该怎么办？');tick(mergeDelay)
+ assert.equal(jobs.length,1)
+ assert.ok(chat.start(jobs[0],room));chat.finish(jobs[0])
+ say('别急，我再说一句');tick(5000)
+ say('说完了，换你，不过这次不用回');tick(12000)
+ assert.equal(jobs.length,1)
+ assert.equal(chat.settings('A').left,4)
+ chat.destroy()
+})

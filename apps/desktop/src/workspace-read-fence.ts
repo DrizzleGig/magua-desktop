@@ -263,11 +263,22 @@ export function fenceRendererStorage(
     assertCompleteFenceAudit(legacyVerification, `legacy renderer storage fence ${legacy}`)
   }
   const migrations: readonly RendererPartitionMigration[] = []
-  const verification = module.verifyWorkspaceDeniedForAll(
+  const audit = () => module.verifyWorkspaceDeniedForAll(
     canonicalRoot,
     fenceSids,
     { repair: true, ...options.verifyOptions },
   )
+  let verification: WorkspaceFenceVerification
+  try {
+    verification = audit()
+  } catch (error) {
+    // Chromium may unlink a SQLite journal between enumeration and the ACL read.
+    // Repeat the entire audit once. Never skip an object or accept partial coverage.
+    if (!(error instanceof Error) || !('api' in error) || error.api !== 'GetNamedSecurityInfoW'
+      || !('win32Code' in error) || error.win32Code !== 2
+      || realpathSync.native(canonicalRoot) !== canonicalRoot) throw error
+    verification = audit()
+  }
   assertCompleteFenceAudit(verification, `renderer storage fence ${canonicalRoot}`)
   return { root: canonicalRoot, applied, migrations, verification }
 }

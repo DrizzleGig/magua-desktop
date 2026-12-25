@@ -1,5 +1,6 @@
 import {roleplaySync,syncShelf} from './sync.mjs'
 import {localTicket} from './ticket.mjs'
+import {checkNovelRevision,onlyNavigation} from './windows-books.mjs'
 import {bytes,encode,digest} from './projection.mjs'
 export {project,restore,merge} from './projection.mjs'
 
@@ -90,6 +91,22 @@ export async function login(url,name,password,register=false,{offline=false,reme
    return revoked
  },async sync(db,makeId,journal){
    if(expired)throw reauth()
+   if(process.platform==='win32'&&db.mode==='novel'){
+     if(db.windowsCheck!==undefined)return checkNovelRevision(db.windowsCheck,token,post)
+     if(db.windowsAutomatic){
+       const hashes=await onlyNavigation(db)
+       if(hashes){
+         // Treat the local caret as unchanged for this read only. If another
+         // device wrote, use its validated position and the normal merge.
+         const view={...db,online:{rev:db.online.rev,hashes}}
+         const read=fields=>{
+           if(fields.data!==undefined)throw Error('unexpected-write')
+           return post(fields)
+         }
+         return syncShelf(view,makeId,{post:read,token,seal,unseal,origin:url})
+       }
+     }
+   }
    return syncShelf(db,makeId,{post,token,seal,unseal,attempts,journal,origin:url})
  }}
 }

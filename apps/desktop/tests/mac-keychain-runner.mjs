@@ -15,7 +15,7 @@ const root=mkdtempSync(join(process.env.RUNNER_TEMP,'magua-keychain-'))
 const server=service(join(root,'test.sqlite'),{signup:true}).listen(0,'127.0.0.1')
 try{
   await once(server,'listening')
-  for(const mode of ['guest','reopen']){
+  for(const mode of ['guest','reopen','signed-out']){
     const app=spawn(electron,[join(import.meta.dirname,'mac-keychain-probe.mjs'),mode],{
       env:{...process.env,MAGUA_KEYCHAIN_PROBE_ROOT:root,MAGUA_KEYCHAIN_PROBE_PORT:String(server.address().port)},
       stdio:['ignore','inherit','inherit'],timeout:90000,killSignal:'SIGKILL',

@@ -52,6 +52,8 @@ export async function open(parent,dir,access,active,onQuitGuard){
     if(process.platform==='darwin'){
       parent.off('focus',focusChat)
       parent.off('show',wakeChat)
+      parent.off('restore',wakeChat)
+      powerMonitor.off('unlock-screen',wakeChat)
       powerMonitor.off('resume',wakeChat)
     }
     parent.off('resize',layout)
@@ -159,7 +161,11 @@ export async function open(parent,dir,access,active,onQuitGuard){
     if(process.platform==='darwin'&&!ready()){finish();return await end}
     if(process.platform==='darwin'){
       parent.on('focus',focusChat)
+      // Restoring a minimized window and unlocking a running Mac can skip show/resume.
+      // The visible chat coalesces these signals before retrying.
       parent.on('show',wakeChat)
+      parent.on('restore',wakeChat)
+      powerMonitor.on('unlock-screen',wakeChat)
       powerMonitor.on('resume',wakeChat)
     }
     if(process.platform==='darwin'&&onQuitGuard)onQuitGuard(async freeze=>{

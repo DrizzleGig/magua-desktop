@@ -111,7 +111,7 @@
     if (retired && !/吗|呢|吧|什么|试试|也行|可以/u.test(retired[1])) return ["\u79F0\u547C", "name", "retire", retired[1]];
     const rename = line.match(/^(?:(?:还是|改成|改回|以后还是|以后就|你就|以后都|就)叫我|(?:别|不要)再?叫我[\p{L}·]{1,12}了?[，,]\s*(?:以后|改)?叫我)([\p{L}·]{1,12}?)(?:好了|就好|吧)?$/u);
     const candidate = rename?.[1] ?? line.match(/^(?:我叫|以后叫我|请叫我|现在叫我|改叫我|以后请叫我)([\p{L}·]{1,15})$/u)?.[1];
-    if (candidate && /吗|呢|什么|或者|还是|不叫|如果|试试|也行|看看|再说|开玩笑|可以|可能|也许/u.test(candidate)) return;
+    if (candidate && /吗|呢|什么|或者|还是|不叫|如果|试试|也行|看看|再说|开玩笑|可以|可能|也许|大概|或许|要不|要不要|怎么样|好吗/u.test(candidate)) return;
     if (rename) return ["\u79F0\u547C", "name", "rename", candidate];
     if (/(?:吗|么|嘛|呢|吧)$/u.test(line)) return;
     if (candidate) return ["\u79F0\u547C", "name", "rename", candidate];
@@ -120,8 +120,10 @@
     if (/^(?:以后|请|以后请|我希望你)?(?:说话简短一点|回复短一点|少问一点|多说一点|慢慢说|先听我说|别急着给建议|说话直接一点|多用表情|少用表情|不用每次都反问|别每句都反问|别总追问|可以多问我一点|让我先说完|少给建议)$/u.test(line)) {
       return ["\u76F8\u5904\u4E60\u60EF", /表情/u.test(line) ? "style:emoji" : /说话简短|回复短|多说/u.test(line) ? "style:length" : /追问|反问|多问/u.test(line) ? "style:ask" : "style:listen"];
     }
-    const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u);
+    const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u);
     if (writing) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + writing[1]];
+    const chapter = line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:刚|终于|已经)?(?:写完|修完|改完|更完|发出|发布)了$/u) || line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:写完|修完|改完|更完|发布)了《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章$/u);
+    if (chapter) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + chapter[1]];
     if (/如果|假如|也许|可能|或许|大概|暂时|开玩笑|是不是|喜欢不喜欢/u.test(line)) return;
     const drink = line.match(/^我(?:现在|最近|已经|平常|平时)?(?:(?:不再|不)?喜欢喝|爱喝|不(?:再)?喝|常喝|改喝|喜欢|不喜欢|更喜欢)([\p{Script=Han}]{0,10}(?:茶|牛奶|咖啡|果汁|豆浆|汽水|可乐|酸奶|热水|温水|冰水))(?:了)?$/u);
     if (drink && !/或者|除了|和|也|还是|想|才|并|有时|不会|不想|如果|打算|试试/u.test(drink[1])) return ["\u504F\u597D", "like:" + drink[1]];
@@ -129,6 +131,7 @@
     if (food && !/和|或|也|还是|但|改吃|换成|不想|因为|才|除了|有时|今天|明天|这次/u.test(food[1])) return ["\u504F\u597D", "like:" + food[1]];
     const taste = line.match(/^(?:其实)?我(?:现在|其实|已经|最近)?(?:不再喜欢|不喜欢|更喜欢|喜欢|讨厌|不吃|爱吃)(.{1,32}?)了?$/u);
     if (taste && !/[，,。；;]/u.test(taste[1])) return ["\u504F\u597D", "like:" + taste[1]];
+    if (/怎么样|好不好|行不行|可不可以|能不能|要不要|试试看|打算|准备|考虑|想不想|说不定|到时再说|再看看/u.test(line)) return;
     const plan = appointment(line);
     if (plan) return plan;
     if (/^(?:我们约好|我们说好|说好了|每周|每个月|我答应你).{1,64}$/u.test(line)) return ["\u7EA6\u5B9A", "plan:" + line];
@@ -167,6 +170,10 @@
         continue;
       }
       if (!hidden.has(id)) awaiting = true;
+      if (priorIds) {
+        const first = firstPart(room, i, info);
+        if (first) priorIds.set(id, first);
+      }
       const entry = fact(text);
       if (!entry) continue;
       const [kind, key2, action2, day] = entry;
@@ -197,20 +204,32 @@
     if (!room.learning || room.members.length !== 1 || context.turns < 4) return "";
     if (context.facts.some((f) => f.kind === "\u76F8\u5904\u4E60\u60EF" && f.topic === "length")) return "";
     const samples = [];
-    let answered = false;
+    let answered = false, chars = 0, skip = false;
+    function finishTurn() {
+      if (answered && chars && !skip) samples.push(chars);
+      chars = 0;
+      skip = false;
+    }
     for (let i = room.messages.length - 1; i >= 0 && samples.length < 6; i--) {
       const [sender, text, id] = room.messages[i];
-      if (id === room.learning) break;
-      if (context.hidden.has(id)) break;
-      if (sender === room.members[0]) {
-        answered = true;
-        continue;
+      if (id === room.learning || context.hidden.has(id)) {
+        if (sender === "self") skip = true;
+        break;
       }
-      if (sender !== "self" || !answered) continue;
-      answered = false;
-      if (excluded.test(text) || /^\[表情/u.test(text) || fact(text)) continue;
-      samples.push([...text.trim()].length);
+      if (sender === room.members[0]) {
+        finishTurn();
+        answered = true;
+      } else if (sender === "self" && answered) {
+        if (excluded.test(text)) skip = true;
+        else if (!/^\[表情/u.test(text) && !fact(text)) {
+          for (const ch of text.trim()) {
+            if (chars >= 45) break;
+            chars++;
+          }
+        }
+      }
     }
+    finishTurn();
     if (samples.length < 4) return "";
     if (samples.filter((n) => n <= 12).length >= samples.length * 0.8) return "\u6700\u8FD1\u5E38\u7528\u77ED\u53E5\uFF0C\u5148\u7B80\u77ED\u5730\u63A5\u4E00\u53E5\uFF0C\u522B\u5FD9\u7740\u5C55\u5F00\u3002";
     if (samples.filter((n) => n >= 45).length >= samples.length * 0.8) return "\u6700\u8FD1\u5E38\u8BB2\u6BD4\u8F83\u957F\u7684\u6545\u4E8B\uFF0C\u5148\u56DE\u5E94\u5176\u4E2D\u4E00\u4E2A\u7EC6\u8282\uFF0C\u7ED9\u5BF9\u65B9\u7559\u51FA\u8BB2\u4E0B\u53BB\u7684\u7A7A\u95F4\u3002";
@@ -227,7 +246,7 @@
         continue;
       }
       if (sender === "self") {
-        reply = text.trim();
+        reply = reply ? text.trim() + " " + reply : text.trim();
         continue;
       }
       if (reply && /[？?][”」』\s]*$/u.test(text)) {
@@ -249,6 +268,11 @@
       else if (/(?:怎么(?:办|做)|给(?:我)?(?:一点|点|个)?(?:建议|办法)|帮我(?:想想|分析|出个主意)|该如何|想听听你的建议)/u.test(clause)) mode = "help";
     }
     return mode;
+  }
+  function firstPart(room, i, context) {
+    const line = room.messages[i], prior = room.messages[i - 1];
+    if (line?.[0] !== "self" || prior?.[0] !== "self" || prior[2] === room.learning || context.hidden.has(prior[2])) return;
+    if (/^(?:先听我说就好|听我说就行|我只想吐槽|先听我说就行)[呀啊啦。！!～~\s]*$/u.test(line[1].trim()) && /^(?:这招没用|这个办法不行|这样没用)[啊呀。！!～~\s]*$/u.test(prior[1].trim())) return prior[2];
   }
   function recentFeedback(room, context = relationship(room)) {
     if (!room.learning || room.members.length !== 1 || !context.turns || context.facts.some((f) => f.kind === "\u76F8\u5904\u4E60\u60EF" && f.topic === "listen")) return;
@@ -277,7 +301,10 @@
       if (feedback) return;
       const line = text.trim().replace(/[呀啊啦。！!～~\s]+$/u, "");
       if (/^(?:这招没用|这个办法不行|没帮上忙|别再这样了|我不喜欢这样|这样没用|你没听懂|不是这个意思)$/u.test(line)) return;
-      if (/^(?:这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我说就好|听我说就行|我只想吐槽)$/u.test(line)) feedback = { id, mode: "listen", corrected: true };
+      if (firstPart(room, i, context)) {
+        feedback = { id, mode: "listen", corrected: true };
+        i--;
+      } else if (/^(?:这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我说就好|听我说就行|我只想吐槽)$/u.test(line)) feedback = { id, mode: "listen", corrected: true };
       else if (/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了)$/u.test(line)) feedback = { id, mode: "help" };
       else if (/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好)$/u.test(line)) feedback = { id, mode: "listen" };
       else if (responseChoice(text)) return;
@@ -358,6 +385,16 @@
     for (let current = id; current && !withdrawn.has(current); current = priorIds.get(current)) withdrawn.add(current);
     room.forgotten = [...withdrawn];
     room.pins = (room.pins || []).filter((mid) => !withdrawn.has(mid));
+  }
+  function stopLearning(room) {
+    if (!room.learning || room.members.length !== 1) return;
+    const prior = /* @__PURE__ */ new Map();
+    const { hidden } = relationship(room, prior);
+    const withdrawn = new Set(room.forgotten);
+    for (const id of prior.values()) withdrawn.add(id);
+    if (withdrawn.size) room.forgotten = [...withdrawn];
+    if (room.pins) room.pins = room.pins.filter((id) => !hidden.has(id));
+    delete room.learning;
   }
   function nextSpeaker(state, room) {
     const last = room.messages.at(-1);
@@ -849,21 +886,26 @@
     function fit(node) {
       if (!node || window.maguaIPhone) return;
       const bar2 = node.closest(".agentBar"), expand = bar2?.querySelector(".expandQuestion");
+      const send2 = bar2?.querySelector('[data-do="agent:send"]');
+      if (send2) send2.disabled = !node.value.trim();
       if (expand) {
-        expand.onclick = () => {
+        if (!expand.onclick) expand.onclick = () => {
           const open2 = bar2.classList.toggle("fullQuestion");
           expand.setAttribute("aria-label", open2 ? "\u5B8C\u6210\u7F16\u8F91" : "\u5C55\u5F00\u7F16\u8F91");
           if (!open2) fit(node);
           node.focus({ preventScroll: true });
         };
         if (bar2.classList.contains("fullQuestion")) return;
-        expand.hidden = true;
       }
+      const end = node.selectionStart === node.value.length;
+      const top = node.scrollTop;
+      const lines = node.value.includes("\n");
+      if (expand) expand.hidden = !lines || !!working;
       node.style.height = "44px";
-      if (expand) expand.hidden = !node.value.includes("\n") && node.scrollHeight <= 50 || !!working;
-      node.style.height = Math.min(152, node.scrollHeight + 2) + "px";
-      const send2 = node.closest(".agentBar")?.querySelector('[data-do="agent:send"]');
-      if (send2) send2.disabled = !node.value.trim();
+      if (expand && !working && !lines && node.scrollHeight > 50) expand.hidden = false;
+      const height = node.scrollHeight;
+      node.style.height = Math.min(152, height + 2) + "px";
+      node.scrollTop = end ? height : top;
     }
     let watch;
     function release2() {
@@ -1197,6 +1239,8 @@
   var midTyping = /(?:^|[，,。！!\s])(?:我还(?:在打字|没打完|有(?:一|两|几)句(?:话)?(?:要说|没说完)?)|我(?:再|还要)补充?(?:一句|一点|几句)|先等一下我|等我打完(?:字)?(?:再(?:回|说|回复|接话))?|让我(?:把话|把这段)说完)[了呀啊哈。！!～~\s]*$/u;
   var stopThread = /(?:^|[，,。！!\s])(?:不用回了|回头聊|我先去忙了|先忙去了|晚点再聊|改天再说吧|别打扰我|等我消息|别主动找我|先不说了|这事先不聊了)[呀啦吧哦啊。！!～~\s]*$/u;
   var inParts = /(?:^|[，,。！!\s])(?:先别急着回|我(?:得|想|要)?分(?:两|三|几)条(?:发|说|讲)|我还没(?:讲|写)完|还有半句|等我一下[，, ]*我接着说|先让我说完)(?:呢|啦|呀|哈|啊)?[。！!～~\s]*$/u;
+  var moreComing = /(?:^|[，,。！!\s])(?:等下|等等|等一下|先别回(?:复)?|别急)[，,\s]*(?:我)?(?:还有|再发|再说|还要发|还想补)(?:一|两|三|几)(?:句|段|条|点)(?:话|没发完|没说完|要说|要发)?[呢啊哈。！!～~\s]*$/u;
+  var handOver = /^(?:我|这下我?)?(?:讲完了|说完了|发完了|都说完啦|说完啦|讲完啦|发完啦)[，,。\s]+(?:你(?:会|觉得我该|说我该|觉得该)怎么办|你有什么建议|给我点建议|帮我(?:捋一捋|想想)|你接着说|换你|该你啦)[吧呀。！？?!～~\s]*$/u;
   var finishedTurn = (text) => release.test(text.trim()) || /^(?:(?:好了|好啦|行了)[，, ]*)?(?:这下说完了|我?(?:讲|发|说)完啦|我打完了|可以回了|轮到你啦|你说|你来吧|你接着说|换你啦)[。！!～~\s]*$/u.test(text.trim());
   function replyDelay(room) {
     const text = room.messages.at(-1)?.[1]?.trim() || "";
@@ -1257,8 +1301,8 @@
         this.interrupt();
         return false;
       }
-      if (hold.test(text) || midTyping.test(text) || inParts.test(text)) auth.listening = true;
-      else if (finishedTurn(text) || goodbye.test(text)) auth.listening = false;
+      if (hold.test(text) || midTyping.test(text) || inParts.test(text) || moreComing.test(text)) auth.listening = true;
+      else if (finishedTurn(text) || handOver.test(text.trim()) || goodbye.test(text)) auth.listening = false;
       if (auth.listening || noReply(text)) {
         this.interrupt();
         return false;
@@ -1494,16 +1538,22 @@
     let parent = "", stagedText = "", fromTools = "", previous = "";
     const ios = window.MaguaNative.apple === true;
     const iphone = ios && !!window.maguaIPhone;
-    const clockGuide = !ios && window.MaguaNative.clockGuide?.() === true;
-    const guides = { boat: !ios && window.MaguaNative.timetableGuide?.() === true, display: !ios && window.MaguaNative.displayGuide?.() === true };
-    guides.math = !ios && window.MaguaNative.mathGuide?.(false) === true;
-    guides.units = !ios && window.MaguaNative.mathGuide?.(true) === true;
-    const localTasks = Object.keys(lookups).filter((task) => !ios && window.MaguaNative.localGuide?.(task) === true);
-    for (const task of localTasks) guides[task] = true;
-    const daily = ["contactGuide", "habitGuide", "albumGuide"].filter((task) => guides[task]);
-    const legacy = localTasks.filter((task) => !daily.includes(task));
+    let clockGuide = false, localTasks = [], daily = [], legacy = [], check2 = 0;
+    const guides = {};
+    function detectGuides() {
+      if (ios || guides.boat !== void 0) return;
+      clockGuide = window.MaguaNative.clockGuide?.() === true;
+      guides.boat = window.MaguaNative.timetableGuide?.() === true;
+      guides.display = window.MaguaNative.displayGuide?.() === true;
+      guides.math = window.MaguaNative.mathGuide?.(false) === true;
+      guides.units = window.MaguaNative.mathGuide?.(true) === true;
+      localTasks = Object.keys(lookups).filter((task) => window.MaguaNative.localGuide?.(task) === true);
+      for (const task of localTasks) guides[task] = true;
+      daily = ["contactGuide", "habitGuide", "albumGuide"].filter((task) => guides[task]);
+      legacy = localTasks.filter((task) => !daily.includes(task));
+      if (localTasks.length) check2 = crypto.getRandomValues(new Uint32Array(1))[0];
+    }
     const example = (tasks, id) => tasks.length ? button("phone:" + id, tasks.map((t) => lookups[t][1]).join(" \xB7 "), "flat") : "";
-    let check2 = localTasks.length ? crypto.getRandomValues(new Uint32Array(1))[0] : 0;
     const cityNames = /* @__PURE__ */ new Map([["\u4E1C\u4EAC", "Tokyo"], ["\u4F26\u6566", "London"], ["\u5DF4\u9ECE", "Paris"], ["\u4E0A\u6D77", "Shanghai"], ["\u5317\u4EAC", "Beijing"], ["\u7EBD\u7EA6", "New York"], ["\u9996\u5C14", "Seoul"], ["\u6089\u5C3C", "Sydney"], ["\u65B0\u52A0\u5761", "Singapore"], ["\u67CF\u6797", "Berlin"]]);
     const asCity = (text) => {
       if (!clockGuide) return "";
@@ -1674,8 +1724,8 @@
       };
       if (messages[result]) status.textContent = messages[result];
     };
-    if (clockGuide || Object.values(guides).some(Boolean)) window.addEventListener("maguaForeground", (e) => {
-      if (e.detail) reportClock();
+    if (!ios) window.addEventListener("maguaForeground", (e) => {
+      if (e.detail && guides.boat !== void 0) reportClock();
     });
     function clockSetup(minutes = 25) {
       requestedCity = "";
@@ -1758,6 +1808,7 @@
     }
     let sharedInput = false;
     function tools(command = "", from = "", shared = false) {
+      detectGuides();
       sharedInput = shared;
       previous = command;
       fromTools = from;
@@ -1934,6 +1985,7 @@
       if (task !== "calendar" || result === "saved") close();
     }
     async function handle(action2) {
+      if (action2 === "parse" || action2 === "resume") detectGuides();
       if (action2.startsWith("run-")) return execute(action2.slice(4));
       if (iphone && ["reminders", "cancelReminder", "notificationSettings", "shortcuts"].includes(action2)) {
         return window.maguaIPhone.tools(action2, { call, page, button, flush });
@@ -2057,6 +2109,10 @@
     function offline(fromSettings) {
       page("\u8D26\u53F7\u4E0E\u540C\u6B65", "<p>\u5F53\u524D\u4F7F\u7528\u672C\u673A\u5B58\u50A8\u3002\u4F5C\u54C1\u3001\u89D2\u8272\u804A\u5929\u548C\u8D44\u6599\u4E0D\u4F1A\u81EA\u52A8\u53D1\u9001\u5230\u5176\u4ED6\u8BBE\u5907\u3002</p><p>\u8FD9\u4E2A\u4F53\u9A8C\u5305\u6682\u672A\u5F00\u653E\u8D26\u53F7\u767B\u5F55\u3002\u6362\u673A\u6216\u5378\u8F7D\u524D\uFF0C\u8BF7\u5148\u5BFC\u51FA\u5907\u4EFD\u3002</p>" + button("phone:storage", "\u67E5\u770B\u5907\u4EFD\u65B9\u6CD5"), fromSettings ? "settings" : "");
     }
+    function recognizes(text) {
+      detectGuides();
+      return localLookupIntent(text) || !!planSteps(text, /* @__PURE__ */ new Date(), asCity, guides);
+    }
     return {
       settings,
       tools,
@@ -2066,7 +2122,7 @@
       backToSettings: () => {
         parent = "settings";
       },
-      recognizes: (text) => localLookupIntent(text) || !!planSteps(text, /* @__PURE__ */ new Date(), asCity, guides),
+      recognizes,
       parent: () => parent,
       returnToTools: () => tools(previous, fromTools, sharedInput),
       reset() {
@@ -2317,7 +2373,7 @@
   var today = (now = Date.now()) => Math.floor((now + 8 * 36e5) / 864e5);
   function advance(person, day = today()) {
     if (day <= person.day) return false;
-    person.chapter = Math.min(person.limit || person.max, person.chapter + (day - person.day) * person.rate);
+    person.chapter = Math.min(person.limit ?? person.max, person.chapter + (day - person.day) * person.rate);
     person.day = day;
     return true;
   }
@@ -2356,8 +2412,8 @@
     if (pos < 0 || pos > 12) return "";
     const before = line.slice(0, pos);
     const after = line.slice(pos + name.length);
-    const direct = !before && action.test(after);
-    const told = reporter.test(before) && !/[不未没别莫无否]|听说|传言|打算|想要|计划|准备/u.test(before) && /^(?:说(?:道)?|讲|道)[，,:：]|^[，,:：]/u.test(after);
+    const direct = !before && action.test(after) && !/^将(?:会|要|来|在|于|与|去|看到|听到|知道|发现)/u.test(after);
+    const told = reporter.test(before) && !/[不未没别莫无否]|听说|传言|打算|想|计划|准备|试图|要是|假设|若|企图|即将|正要|险些|差点|拒绝|之前|盼着|应该|希望|似乎|可能|建议/u.test(before) && /^(?:说(?:道)?|讲|道)[，,:：]|^[，,:：]/u.test(after);
     if (!direct && !told) return "";
     const cut = after.search(/[，,：:]/u);
     let end = after.length;
@@ -2366,45 +2422,49 @@
       end = cut;
       if (told || /(?:听见|听到|得知|看见|看到|发现|说|问|道|答|读到|知道)$/u.test(verb)) {
         const body = after.slice(cut + 1);
-        const stop2 = body.search(/[，,：:”」』]/u);
+        const stop2 = body.search(/[，,：:”」』’]/u);
         end = cut + 1 + (stop2 < 0 ? body.length : stop2);
       }
     }
-    const evidence = line.slice(0, pos + name.length + end).split(/[”」』]|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0];
+    const evidence = line.slice(0, pos + name.length + end).split(/[”」』’]|——|旁白|内心|心中|心里|心想|暗想|默念|正想着|暗自|私下|背后|藏在心底|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0];
     if (uncertain.test(evidence) || /^[^。]{0,16}(?:离开|走后|走了|走远|睡着)/u.test(evidence)) return "";
     return evidence.slice(0, 180);
   }
   function* narration(text) {
-    let start = 0, quote = "", inside = false;
-    for (const m of text.matchAll(/[。！？!?；;\n“”「」『』"]/gu)) {
+    const pairs = { "\u201C": "\u201D", "\u300C": "\u300D", "\u300E": "\u300F", "\u2018": "\u2019", '"': '"' };
+    let start = 0, inside = false;
+    const stack = [];
+    for (const m of text.matchAll(/[。！？!?；;\n“”「」『』‘’"]/gu)) {
       const ch = m[0];
-      if (quote) {
-        if (ch === quote) {
-          quote = "";
+      if (stack.length && ch === stack.at(-1)) {
+        stack.pop();
+        if (!stack.length) {
           if (inside) start = m.index + 1;
-        } else if (/[。！？!?；;\n]/u.test(ch) && !inside) {
-          yield text.slice(start, m.index);
-          inside = true;
+          inside = false;
         }
         continue;
       }
-      if (/[“「『"]/u.test(ch)) {
-        quote = { "\u201C": "\u201D", "\u300C": "\u300D", "\u300E": "\u300F", '"': '"' }[ch];
-        inside = false;
+      if (pairs[ch]) {
+        stack.push(pairs[ch]);
         continue;
       }
-      yield text.slice(start, m.index);
-      start = m.index + 1;
+      if (stack.length && inside) continue;
+      if (stack.length && !/[。！？!?；;\n]/u.test(ch)) continue;
+      const end = m.index + Number(/[?？]/u.test(ch));
+      yield text.slice(start, end);
+      if (stack.length) inside = true;
+      else start = m.index + 1;
     }
-    if (!quote || !inside) yield text.slice(start);
+    if (!inside) yield text.slice(start);
   }
   function excerpts(state, id) {
     const p = state.people[id], parts = state.sources[p.sourceId];
-    if (!parts || !p.name) return [];
+    if (!Array.isArray(parts) || !p.name) return [];
     const found = [];
     const ceiling = Math.min(p.chapter, p.limit ?? p.chapter, parts.length);
+    if (!Number.isSafeInteger(ceiling) || ceiling < 1) return [];
     for (let i = ceiling - 1; i >= 0 && found.length < 8; i--) {
-      if (!parts[i].includes(p.name)) continue;
+      if (typeof parts[i] !== "string" || !parts[i].includes(p.name)) continue;
       for (const sentence of narration(parts[i])) {
         const line = witnessed(sentence, p.name);
         if (!line) continue;
@@ -2417,6 +2477,13 @@
   function prompt(state, id, who, history, kind = "reply") {
     const room = state.rooms[id], p = state.people[who];
     if (!room.members.includes(who)) throw Error("\u8FD9\u4F4D\u597D\u53CB\u6CA1\u6709\u52A0\u5165\u804A\u5929");
+    let cursor = room.messages.length;
+    for (let i = history.length - 1; i >= 0; i--) {
+      const [author, text, mid] = history[i];
+      while (cursor && room.messages[cursor - 1][2] !== mid) cursor--;
+      if (!cursor || room.messages[cursor - 1][0] !== author || room.messages[cursor - 1][1] !== text) throw Error("\u5386\u53F2\u6D88\u606F\u4E0D\u5C5E\u4E8E\u8FD9\u6BB5\u804A\u5929\uFF0C\u6216\u5BF9\u8BDD\u5DF2\u53D1\u751F\u53D8\u5316");
+      cursor--;
+    }
     const label = (k) => k === "self" ? "\u6211" : state.people[k].name + "\uFF08" + state.people[k].book + "\uFF09";
     const cast = room.members.map(label);
     const opening = kind === "hello";
@@ -3806,7 +3873,7 @@
         natural.visit(id, rooms[id]);
       }
     }
-    function go(id) {
+    function go(id, anchor) {
       restoreAutomatic(id);
       stop();
       natural.visit(id, rooms[id]);
@@ -3818,7 +3885,7 @@
       tab = "chat";
       filter = "all";
       modal.close();
-      render();
+      render(anchor);
       const draft = $("#draft");
       if (local && draft) {
         const caret = local.caret(id, draft.value);
@@ -3913,11 +3980,15 @@
       }
       const bar = el.closest(".composer");
       bar.classList.toggle("emptyDraft", !el.value.trim());
-      bar.classList.remove("longLine");
-      el.style.height = "44px";
-      bar.classList.toggle("longLine", el.value.includes("\n") || el.scrollHeight > 48);
+      const top = el.scrollTop, tail = el.selectionStart === el.value.length;
+      const lines = el.value.includes("\n");
+      bar.classList.toggle("longLine", lines);
       bar.querySelector('[data-act="send"]').disabled = !el.value.trim();
-      el.style.height = Math.min(112, el.scrollHeight + 2) + "px";
+      el.style.height = "44px";
+      if (!lines && el.scrollHeight > 48) bar.classList.add("longLine");
+      const height = el.scrollHeight;
+      el.style.height = Math.min(112, height + 2) + "px";
+      el.scrollTop = tail ? height : top;
       const thread = $("#messages");
       if (thread && keepBottom) thread.scrollTop = thread.scrollHeight;
     }
@@ -3933,7 +4004,7 @@
       const room = rooms[selected], index = room.messages.findIndex((m) => m[2] === mid);
       if (index < 0) return;
       const [author, text] = room.messages[index];
-      const forgotten = room.forgotten?.includes(mid);
+      const forgotten = relationship(room).hidden.has(mid);
       const pin = room.pins?.includes(mid);
       sheet("\u6D88\u606F\u64CD\u4F5C", '<div class="messageExcerpt">' + safe(text.slice(0, 240)) + "</div>" + (forgotten ? "<small>\u5DF2\u4ECE\u8BB0\u5FC6\u6392\u9664</small>" : btn("quote:" + mid, "\u5F15\u7528\u56DE\u590D", "wide primary") + (group(selected) ? "" : btn("pinLine:" + mid, pin ? "\u53D6\u6D88\u8BB0\u4F4F" : "\u8BB0\u4F4F\u8FD9\u53E5\u8BDD", "wide tint"))) + (android || window.speechSynthesis ? btn("listen:" + index, "\u6717\u8BFB", "wide lite") : "") + "<small>\u5F15\u7528\u5728\u6B64\u8BBE\u5907\u4FDD\u7559\u3002\u63A5\u8BDD\u65F6\u53EA\u5E26\u4E0A\u672C\u804A\u5929\u7684\u539F\u8BDD\u3002</small>");
       modal.classList.add("messageMenu");
@@ -3987,7 +4058,7 @@
       }
       thread.scrollTop += row.getBoundingClientRect().top - thread.getBoundingClientRect().top - position.offset;
     }
-    function render() {
+    function render(anchor) {
       composing = false;
       if (expanded && local && selected && foreground && !document.hidden && local.read(selected, rooms[selected])) save();
       stop();
@@ -3995,12 +4066,19 @@
       app.innerHTML = rail() + inbox() + body();
       list();
       const thread = $("#messages");
+      const hit = anchor === void 0 ? null : $("#m" + anchor);
+      if (hit) keepBottom = false;
       if (local && expanded && $("#draft")) fitDraft($("#draft"));
       if (thread) {
-        thread.scrollTop = thread.scrollHeight;
+        if (hit) {
+          hit.scrollIntoView({ block: "center", behavior: "instant" });
+          if (compactChat) hit.classList.add("marked");
+          else hit.animate([{ background: "#f9d58c" }, {}], 1600);
+        } else thread.scrollTop = thread.scrollHeight;
         if (local && expanded) {
-          keepBottom = true;
+          keepBottom = !hit;
           viewportHeight = thread.clientHeight;
+          positionLatest(thread);
           thread.addEventListener("scroll", () => {
             if (thread.clientHeight !== viewportHeight) return;
             keepBottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 24;
@@ -4156,7 +4234,8 @@
         const records = matched.slice(start, start + 24);
         const content = records.map((f) => '<div class="' + (mobile ? "factEntry" : "pane") + '"><small>' + f.kind + " \xB7 \u7B2C " + (f.index + 1) + " \u6761\u6D88\u606F</small><p>" + safe(f.text) + '</p><div class="row">' + btn("origin:" + key2 + ":" + f.id, "\u770B\u539F\u8BDD", "lite") + btn("correctFact:" + key2 + ":" + f.id, "\u66F4\u6B63", "lite") + btn("forgetFact:" + key2 + ":" + f.id, "\u5FD8\u8BB0", "lite") + "</div></div>").join("");
         const pages = (start > 0 ? btn("growth:" + key2 + ":" + (start - 24), "\u8F83\u65B0\u7684\u8BB0\u5FC6", "wide lite") : "") + (start + 24 < matched.length ? btn("growth:" + key2 + ":" + (start + 24), "\u66F4\u65E9\u7684\u8BB0\u5FC6", "wide lite") : "");
-        $("#factResults").innerHTML = (content || (query ? "<p>\u6CA1\u6709\u5339\u914D\u7684\u8BB0\u5FC6\uFF0C\u8BD5\u8BD5\u5176\u4ED6\u8BCD\u3002</p>" : "<p>\u5DF2\u5F00\u542F\u3002\u8BD5\u8BD5\u300C\u4EE5\u540E\u53EB\u6211\u5C0F\u6EE1\u300D\u300C\u56DE\u590D\u77ED\u4E00\u70B9\u300D\u6216\u300C\u300A\u6E21\u53E3\u300B\u5199\u5230\u7B2C\u4E09\u7AE0\u300D\u3002</p>")) + pages;
+        const empty2 = r.forgotten?.length ? "\u76EE\u524D\u6CA1\u6709\u81EA\u52A8\u8BB0\u5FC6\u3002\u5DF2\u5FD8\u8BB0\u7684\u5185\u5BB9\u4E0D\u4F1A\u518D\u7528\u4E8E\u63A5\u8BDD\u3002" : "\u5F00\u542F\u540E\uFF0C\u804A\u5230\u79F0\u547C\u3001\u559C\u597D\u6216\u5199\u4F5C\u8FDB\u5EA6\u65F6\uFF0C\u4F1A\u5728\u8FD9\u91CC\u663E\u793A\u3002";
+        $("#factResults").innerHTML = (content || (query ? "<p>\u6CA1\u6709\u5339\u914D\u7684\u8BB0\u5FC6\uFF0C\u8BD5\u8BD5\u5176\u4ED6\u8BCD\u3002</p>" : "<p>" + empty2 + "</p>")) + pages;
         if (input) $("#factCount").textContent = (query || kind !== "\u5168\u90E8" ? "\u5339\u914D " + matched.length + " \u6761" : "\u5171 " + facts.length + " \u6761") + " \xB7 \u4EC5\u9650\u8FD9\u4F4D\u597D\u53CB";
       };
       draw(offset);
@@ -4490,8 +4569,9 @@
       const r = rooms[id];
       if (!r || group(id)) throw Error("\u8BF7\u9009\u62E9\u4E00\u6BB5\u79C1\u804A");
       const suggestions2 = memorySuggestions(r);
-      const rows = r.messages.map(([who, line, mid], index) => ({ who, line, mid, index })).filter((x) => suggestions2.includes(x.mid) || r.pins?.includes(x.mid) || x.index >= r.messages.length - 50);
-      const row = ({ who, line, mid, index }) => '<label class="option"><input type="checkbox" name="memory" value="' + index + '" ' + (r.pins?.includes(mid) ? "checked" : "") + "><span>" + safe(names[who] + " \xB7 " + line.slice(0, 300)) + "</span></label>";
+      const { hidden } = relationship(r);
+      const rows = r.messages.map(([who, line, mid], index) => ({ who, line, mid, index })).filter((x) => !hidden.has(x.mid) && (suggestions2.includes(x.mid) || r.pins?.includes(x.mid) || x.index >= r.messages.length - 50));
+      const row = ({ who, line, mid, index }) => '<label class="option"><input type="checkbox" name="memory" value="' + safe(mid) + '" ' + (r.pins?.includes(mid) ? "checked" : "") + "><span>" + safe(names[who] + " \xB7 " + line.slice(0, 300)) + "</span></label>";
       sheet("\u8BB0\u4F4F\u6211\u4EEC\u8BF4\u8FC7\u7684\u8BDD", "<small>\u6700\u591A\u52FE\u9009 12 \u6761\uFF0C\u6BCF\u6B21\u56DE\u590D\u53EF\u989D\u5916\u5E26\u4E0A\u6BCF\u6761\u524D 300 \u4E2A\u5B57\u3002\u53D6\u6D88\u52FE\u9009\u4F1A\u79FB\u51FA\u7EA6\u5B9A\uFF0C\u539F\u6D88\u606F\u4ECD\u7136\u4FDD\u7559\u3002\u7EA6\u5B9A\u4EC5\u7528\u4E8E\u8FD9\u6BB5\u79C1\u804A\u3002</small>" + (suggestions2.length ? "<b>\u53EF\u80FD\u60F3\u8BB0\u4F4F\u7684\u4E8B</b><small>\u672C\u673A\u4ECE\u4F60\u8BF4\u8FC7\u7684\u8BDD\u4E2D\u627E\u5230\u7684\u5EFA\u8BAE\u3002\u9009\u4E2D\u5E76\u4FDD\u5B58\u540E\u624D\u6210\u4E3A\u7EA6\u5B9A\u3002</small>" + rows.filter((x) => suggestions2.includes(x.mid)).reverse().map(row).join("") : "") + (rows.some((x) => !suggestions2.includes(x.mid)) ? "<b>\u5DF2\u9009\u7EA6\u5B9A\u548C\u6700\u8FD1\u6D88\u606F</b>" + rows.filter((x) => !suggestions2.includes(x.mid)).map(row).join("") : "") + btn("keep:" + id, "\u4FDD\u5B58\u7EA6\u5B9A", "wide primary"));
     }
     async function sync() {
@@ -4580,7 +4660,7 @@
           return;
         case "quote": {
           const r = rooms[selected];
-          if (!local || k !== menuMessage || r.forgotten?.includes(k) || !r.messages.some((m) => m[2] === k)) return;
+          if (!local || k !== menuMessage || relationship(r).hidden.has(k) || !r.messages.some((m) => m[2] === k)) return;
           local.select(selected, r, k);
           save();
           modal.close();
@@ -4592,7 +4672,7 @@
         }
         case "pinLine": {
           const r = rooms[selected];
-          if (!r || group(selected) || menuMessage !== k || r.forgotten?.includes(k) || !r.messages.some((line) => line[2] === k)) return;
+          if (!r || group(selected) || menuMessage !== k || relationship(r).hidden.has(k) || !r.messages.some((line) => line[2] === k)) return;
           const pins = new Set(r.pins);
           if (pins.has(k)) pins.delete(k);
           else if (pins.size >= 12) throw Error("\u5DF2\u8BB0\u4F4F 12 \u6761\uFF0C\u8BF7\u5148\u5728\u8BB0\u5FC6\u4E2D\u53D6\u6D88\u4E00\u6761");
@@ -4701,11 +4781,7 @@
           $("#search").focus();
           return;
         case "locate": {
-          go(k);
-          const hit = $("#m" + i);
-          hit.scrollIntoView({ block: "center" });
-          if (compactChat) hit.classList.add("marked");
-          else hit.animate([{ background: "#f9d58c" }, {}], 1600);
+          go(k, i);
           return;
         }
         case "add":
@@ -4859,7 +4935,7 @@
         case "learn": {
           const room = rooms[k];
           if (!room || group(k)) throw Error("\u4EC5\u9650\u79C1\u804A");
-          if (room.learning) delete room.learning;
+          if (room.learning) stopLearning(room);
           else room.learning = room.messages.at(-1)?.[2] || "begin";
           save();
           await flush();
@@ -4890,7 +4966,7 @@
         }
         case "dropFeedback": {
           if (recentFeedback(rooms[k])?.id !== i) return growthPanel(k);
-          return sheet("\u4E0D\u518D\u53C2\u8003\u8FD9\u6B21\u53CD\u9988\uFF1F", "<p>\u4FDD\u7559\u539F\u804A\u5929\u3002\u8FD9\u53E5\u53CD\u9988\u548C\u7D27\u63A5\u7740\u7684\u89D2\u8272\u56DE\u590D\u4F1A\u4ECE\u81EA\u52A8\u63A5\u8BDD\u7684\u4E0A\u4E0B\u6587\u4E2D\u6392\u9664\u3002</p>" + btn("forgetFact:" + k + ":" + i, "\u786E\u8BA4\u4E0D\u518D\u53C2\u8003", "primary wide") + btn("growth:" + k, "\u53D6\u6D88", "wide"));
+          return sheet("\u4E0D\u518D\u53C2\u8003\u8FD9\u6B21\u53CD\u9988\uFF1F", "<p>\u4FDD\u7559\u539F\u804A\u5929\u3002\u8FD9\u6B21\u53CD\u9988\u548C\u7D27\u63A5\u7740\u7684\u89D2\u8272\u56DE\u590D\u4F1A\u4ECE\u81EA\u52A8\u63A5\u8BDD\u7684\u4E0A\u4E0B\u6587\u4E2D\u6392\u9664\u3002</p>" + btn("forgetFact:" + k + ":" + i, "\u786E\u8BA4\u4E0D\u518D\u53C2\u8003", "primary wide") + btn("growth:" + k, "\u53D6\u6D88", "wide"));
         }
         case "forgetFact":
           forget(rooms[k], i);
@@ -4901,9 +4977,8 @@
         case "origin": {
           const index = rooms[k].messages.findIndex((m) => m[2] === i);
           if (index < 0) throw Error("\u627E\u4E0D\u5230\u539F\u8BDD");
-          go(k);
-          $("#m" + index)?.scrollIntoView({ block: "center" });
-          $("#m" + index)?.classList.add("marked");
+          go(k, index);
+          if (!compactChat) $("#m" + index)?.classList.add("marked");
           return;
         }
         case "postSticker": {
@@ -4923,9 +4998,10 @@
         case "keep": {
           const r = rooms[k];
           if (!r || group(k)) throw Error("\u8BF7\u9009\u62E9\u79C1\u804A");
-          const pins = Array.from(modal.querySelectorAll("[name=memory]:checked"), (el) => r.messages[Number(el.value)][2]);
+          const pins = Array.from(modal.querySelectorAll("[name=memory]:checked"), (el) => el.value);
+          const { hidden } = relationship(r);
+          if (pins.some((mid) => hidden.has(mid) || !r.messages.some((m) => m[2] === mid))) throw Error("\u8BB0\u5FC6\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9\u7EA6\u5B9A");
           if (pins.length > 12) throw Error("\u6700\u591A\u9009\u62E9 12 \u6761");
-          if (r.forgotten) r.forgotten = r.forgotten.filter((mid) => !pins.includes(mid));
           r.pins = r.messages.filter((m) => pins.includes(m[2])).map((m) => m[2]);
           save();
           await flush();

@@ -1,10 +1,11 @@
-import { useCallback,useEffect,useRef,useState } from 'react'
+import { useCallback,useEffect,useMemo,useRef,useState } from 'react'
+import { WindowsBookWatch } from './windows-book-sync.ts'
 import { syncBooks,type Exchange } from './book-sync.ts'
 import { Dialog,type DeskProps,type Page } from './Foundation.tsx'
 import { runLeaveGuard } from '../workspace/leave-guard.ts'
 import type { Words } from './words.ts'
 
-type Reply = { name?:string; reauthRequired?:boolean; signup?:boolean; target?:string; restart?:boolean; error?:string }
+type Reply = { checkedRevision?:number; name?:string; reauthRequired?:boolean; signup?:boolean; target?:string; restart?:boolean; error?:string }
 type Invoke = (action:string,body?:unknown)=>Promise<Reply|null>
 function channel(){
   return (window as Window & { dshDesktopWorkspace?:{ account?:Invoke } }).dshDesktopWorkspace?.account
@@ -30,10 +31,14 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   },[w])
   const active=useRef(false)
   const queued=useRef(false)
+  const manual=useRef(false)
+  const saved=useRef(false)
+  const watch=useMemo(()=>name&&api.mode==='novel'&&document.documentElement.dataset.platform==='win32'
+    ? new WindowsBookWatch() : undefined,[name,api.books,api.mode])
   const alive=useRef(true)
   const canApply=useRef(true)
   canApply.current=page==='home'
-  const exchange=useCallback<Exchange>(async (data)=>{
+  const request=useCallback(async (data:unknown)=>{
     if(!bridge)throw Error('offline')
     const answer=await bridge('sync',data)
     if(answer?.reauthRequired){
@@ -41,11 +46,18 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       throw Error(w.signAgain)
     }
     if(answer?.error)throw Error(answer.error)
-    return answer as Awaited<ReturnType<Exchange>>
+    return answer
   },[bridge,pause,w])
-  const run=useCallback(async(background=false)=>{
+  const exchange=useCallback<Exchange>(async data=>await request(data) as Awaited<ReturnType<Exchange>>,[request])
+  const probe=useCallback(async (revision:number)=>{
+    const rev=(await request({mode:'novel',windowsCheck:revision}))?.checkedRevision
+    if(typeof rev!=='number'||!Number.isSafeInteger(rev)||rev<revision)throw Error('invalid-response')
+    return rev
+  },[request])
+  const run=useCallback(async(background=false,explicit=false)=>{
     if(!alive.current||!name||api.mode!=='novel'||blocked.current)return
     if(background&&Date.now()<retryAt.current)return
+    if(explicit)manual.current=true
     // Keep one trailing save, reconnect or return home. A slow poll alone must not keep us in a loop.
     if(active.current){
       if(!background)queued.current=true
@@ -57,8 +69,14 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     try{
       if(canApply.current&&!await runLeaveGuard())return
       if(!alive.current)return
-      label(w.syncing)
+      const sendPosition=manual.current
+      const allowProbe=!saved.current
+      saved.current=false
+      manual.current=false
+      if(sendPosition)watch?.invalidate()
+      if(!background||!watch)label(w.syncing)
       const status=await syncBooks({ books:api.books,rename:api.files.renameBook,store:localStorage,exchange,
+        ...(watch&&!sendPosition?{windows:{watch,probe,allowProbe}}:{}),
         canApply:()=>alive.current&&canApply.current })
       if(!alive.current||blocked.current)return
       failures.current=retryAt.current=0
@@ -66,7 +84,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       if(canApply.current&&(status==='updated'||retry))refresh(n=>n+1)
       if(status==='conflict')fail(w.syncConflict)
       if(status==='waiting')label(w.syncWait)
-      else if(!retry&&!queued.current)label(w.inSync)
+      else if(!retry&&!queued.current)label(watch&&!sendPosition?w.textSynced:w.inSync)
     }catch(error){
       if(alive.current){
         const reason=error instanceof Error?error.message:''
@@ -91,7 +109,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
         }
       }
     }
-  },[name,api,exchange,w,pause])
+  },[name,api,exchange,w,pause,watch,probe])
   useEffect(()=>{
     let live=true
     alive.current=true
@@ -117,6 +135,8 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     const focus=()=>{if(Date.now()>=retryAt.current)sync()}
     const pending=()=>{
       if(blocked.current)return
+      saved.current=true
+      watch?.invalidate()
       label(w.syncPending)
       clearTimeout(timer.current)
       if(active.current)queued.current=true
@@ -133,7 +153,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       window.removeEventListener('online',sync)
       window.removeEventListener('magua:chapter-saved',pending)
     }
-  },[linked,run,w,expired])
+  },[linked,run,w,expired,watch])
   useEffect(()=>{if(linked&&canApply.current)void run()},[page,linked,run])
   return {
     waiting:checking,
@@ -143,7 +163,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     button:name!==undefined?<button type="button" className="m-account" onClick={()=>dialog(true)}>
       {name||w.accountLogin}{expired?' · '+w.signAgain:linked&&notice?' · '+notice:''}
     </button>:null,
-    popup:show&&bridge?<AccountDialog expired={expired} pause={pause} bridge={bridge} name={name||''} w={w} close={()=>dialog(false)} sync={run} status={linked?notice:undefined}/>:null,
+    popup:show&&bridge?<AccountDialog expired={expired} pause={pause} bridge={bridge} name={name||''} w={w} close={()=>dialog(false)} sync={()=>run(false,true)} status={linked?notice:undefined}/>:null,
   }
 }
 
@@ -179,6 +199,7 @@ function AccountDialog({ bridge,name,w,close,sync,status,expired,pause }:{ expir
       <button type="button" disabled={busy} onClick={()=>void action('logout')}>{w.logoutAccount}</button>
     </form> : name ? <>
       <p>{w.linkedInfo}</p>
+      {status!==undefined&&document.documentElement.dataset.platform==='win32'&&<small>{w.positionSync}</small>}
       {status!==undefined&&<button type="button" disabled={busy||status===w.syncing} onClick={()=>void sync()}>{w.syncNow}</button>}
       <button disabled={busy} onClick={()=>void action('revoke')}>{w.revoke}</button>
       <button disabled={busy} onClick={()=>void action('logout')}>{w.logoutAccount}</button>

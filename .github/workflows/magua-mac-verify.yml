@@ -1,12 +1,12 @@
 name: Magua full Mac verification
 on:
   push:
-    branches: [test/magua-mac-07a-20261225]
+    branches: [test/magua-mac-08a-20261225]
 permissions:
   contents: read
 jobs:
   apple-silicon:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-07a-20261225'
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-08a-20261225'
     runs-on: macos-26
     timeout-minutes: 105
     env:
@@ -36,15 +36,17 @@ jobs:
           pnpm install --frozen-lockfile
       - name: Check sandbox and generated desktop resources
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" prepare
+      - name: Verify native Keychain, window restoration and forced restart
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" native
       - name: Build full native desktop and test disk image
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" build
-      - name: Verify account recovery, system Keychain and forced restart
+      - name: Verify shared chat, workspace isolation and account recovery
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" recovery
       - name: Mount image and exercise real packaged application
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" mounted
   intel:
     needs: apple-silicon
-    if: success() && needs.apple-silicon.result == 'success' && github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-07a-20261225'
+    if: success() && needs.apple-silicon.result == 'success' && github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-08a-20261225'
     runs-on: macos-26-intel
     timeout-minutes: 165
     env:

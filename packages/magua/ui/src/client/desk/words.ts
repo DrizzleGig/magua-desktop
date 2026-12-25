@@ -23,6 +23,8 @@ const words = {
   'signAgain':['请重新登录','Sign in again'],
   'syncConflict':['两份修改已保存在本机，可在章节列表查看「另一台设备的版本」','Both edits are saved locally. Open the chapter list to compare the other device’s version.'],
   'inSync':['已同步','Synced'],
+  'textSynced':['正文已同步','Manuscript synced'],
+  'positionSync':['切章和移动光标只记在本机。保存新内容时会同步位置，也可以点「立即同步」带到另一台设备。','Browsing and cursor changes stay here until you save an edit or choose Sync now.'],
   'syncWait':['其他设备有更新，回首页后接收','Return home for changes from another device'],
   'showFriends':['打开好友聊天','Open chats'],
   'snapshotExport':['导出','Export'],

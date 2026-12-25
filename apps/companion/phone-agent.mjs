@@ -83,21 +83,26 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
  function fit(node){
   if(!node||window.maguaIPhone)return
   const bar=node.closest('.agentBar'),expand=bar?.querySelector('.expandQuestion')
+  const send=bar?.querySelector('[data-do="agent:send"]')
+  if(send)send.disabled=!node.value.trim()
   if(expand){
-    expand.onclick=()=>{
+    if(!expand.onclick)expand.onclick=()=>{
       const open=bar.classList.toggle('fullQuestion')
       expand.setAttribute('aria-label',open?'完成编辑':'展开编辑')
       if(!open)fit(node)
       node.focus({preventScroll:true})
     }
     if(bar.classList.contains('fullQuestion'))return
-    expand.hidden=true
   }
+  const end=node.selectionStart===node.value.length
+  const top=node.scrollTop
+  const lines=node.value.includes('\n')
+  if(expand)expand.hidden=!lines||!!working
   node.style.height='44px'
-  if(expand)expand.hidden=(!node.value.includes('\n')&&node.scrollHeight<=50)||!!working
-  node.style.height=Math.min(152,node.scrollHeight+2)+'px'
-  const send=node.closest('.agentBar')?.querySelector('[data-do="agent:send"]')
-  if(send)send.disabled=!node.value.trim()
+  if(expand&&!working&&!lines&&node.scrollHeight>50)expand.hidden=false
+  const height=node.scrollHeight
+  node.style.height=Math.min(152,height+2)+'px'
+  node.scrollTop=end?height:top
  }
  let watch
  function release(){watch?.disconnect();watch=null}

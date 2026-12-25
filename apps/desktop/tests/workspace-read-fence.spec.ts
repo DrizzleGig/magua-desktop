@@ -172,6 +172,38 @@ describe('desktop workspace read fence', () => {
     }
   })
 
+  it.each([
+    { code: 2, persistent: false, expected: 2 },
+    { code: 2, persistent: true, expected: 2 },
+    { code: 5, persistent: false, expected: 1 },
+  ])('rechecks disappearing renderer files once and fails closed on persistent or denied reads ($code, $persistent)',
+    ({ code, persistent, expected }) => {
+      const root = mkdtempSync(join(tmpdir(), 'magua-renderer-race-'))
+      const calls: string[] = []
+      const failure = Object.assign(new Error('DIPS-journal'), { api: 'GetNamedSecurityInfoW', win32Code: code })
+      try {
+        const verify = () => fenceRendererStorage([manifest('ws-novel', 'novel', root)], root, {
+          platform: 'win32',
+          module: {
+            workspaceFenceSid,
+            applyWorkspaceFence: () => 1,
+            verifyWorkspaceFence: () => VERIFIED,
+            verifyWorkspaceDeniedForAll: storageRoot => {
+              calls.push(storageRoot)
+              if (persistent || calls.length === 1) throw failure
+              return VERIFIED
+            },
+          },
+        })
+        if (persistent || code === 5) expect(verify).toThrow(failure)
+        else expect(verify()?.verification).toBe(VERIFIED)
+        expect(calls).toHaveLength(expected)
+        expect(new Set(calls).size).toBe(1)
+      } finally {
+        rmSync(root, { recursive: true, force: true })
+      }
+    })
+
   it('leaves renderer storage alone off Windows', () => {
     const applied = vi.fn(() => 0)
     expect(fenceRendererStorage([manifest('ws-novel', 'novel', 'C:\\Magua')], 'C:\\Magua', {

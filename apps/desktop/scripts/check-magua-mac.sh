@@ -34,6 +34,12 @@ node apps/companion/stage-desktop-chat.mjs
 git diff --exit-code --stat -- apps/desktop/resources/companion
 check_clean
   ;;
+native)
+echo "Checking Electron Keychain persistence across fresh processes"
+node apps/desktop/tests/mac-keychain-runner.mjs
+node apps/desktop/tests/mac-index-crash.mjs
+check_clean
+  ;;
 build)
 pnpm run "package:desktop:mac:$arch:unsigned"
 check_clean
@@ -41,6 +47,7 @@ check_clean
 recovery)
 node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs \
   apps/desktop/tests/mac-profile-recovery.test.mjs apps/desktop/tests/mac-vault-reopen.test.mjs \
+  apps/companion/agent-usage.test.mjs apps/companion/knowledge.test.mjs \
   apps/companion/account/compatibility.test.mjs apps/companion/relationship.test.mjs apps/companion/natural.test.mjs \
   apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
@@ -51,11 +58,9 @@ pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
   apps/desktop/tests/installer-packaging.spec.ts apps/desktop/tests/keyboard.spec.ts \
   apps/desktop/tests/preload-menu.client.spec.ts apps/desktop/tests/desktop-upload-plan.spec.ts \
   packages/magua/ui/tests/macSyncIndex.client.spec.ts packages/magua/ui/tests/desktopAccount.client.spec.tsx \
+  apps/desktop/tests/workspace-read-fence.spec.ts packages/magua/ui/tests/desktopBookTextSearch.client.spec.tsx \
+  packages/magua/ui/tests/windowsSyncIndex.client.spec.ts packages/magua/ui/tests/windowsBookSync.client.spec.tsx \
   apps/desktop/tests/preload-app.spec.ts apps/desktop/tests/desktop-package-environment.spec.ts
-check_clean
-echo "Checking Electron Keychain persistence across fresh processes"
-node apps/desktop/tests/mac-keychain-runner.mjs
-node apps/desktop/tests/mac-index-crash.mjs
 check_clean
   ;;
 mounted)
@@ -75,9 +80,10 @@ test "$(lipo "$exe" -archs)" = "$cpu"
 codesign --verify --deep --strict "$mount/Magua.app"
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 test ! -f "$resources/app-update.yml"
-for path in account/session.mjs account/sync.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
+for path in account/windows-books.mjs friends/growth.mjs friends/library.mjs web/index.html web/windows-input.js account/session.mjs account/sync.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
   cmp "apps/desktop/resources/companion/$path" "$resources/companion/$path"
 done
+echo 'MAC_08A_PACKAGED_COMPANION_BYTES_OK'
 ELECTRON_RUN_AS_NODE=1 "$exe" -e '
   const assert = require("node:assert/strict")
   const pkg = require(process.argv[1])

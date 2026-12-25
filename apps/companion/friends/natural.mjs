@@ -8,6 +8,8 @@ const release=/(?:^|[，,。！!\s])(?:我?(?:说|讲|发)完了|(?:现在)?可�
 const midTyping=/(?:^|[，,。！!\s])(?:我还(?:在打字|没打完|有(?:一|两|几)句(?:话)?(?:要说|没说完)?)|我(?:再|还要)补充?(?:一句|一点|几句)|先等一下我|等我打完(?:字)?(?:再(?:回|说|回复|接话))?|让我(?:把话|把这段)说完)[了呀啊哈。！!～~\s]*$/u
 const stopThread=/(?:^|[，,。！!\s])(?:不用回了|回头聊|我先去忙了|先忙去了|晚点再聊|改天再说吧|别打扰我|等我消息|别主动找我|先不说了|这事先不聊了)[呀啦吧哦啊。！!～~\s]*$/u
 const inParts=/(?:^|[，,。！!\s])(?:先别急着回|我(?:得|想|要)?分(?:两|三|几)条(?:发|说|讲)|我还没(?:讲|写)完|还有半句|等我一下[，, ]*我接着说|先让我说完)(?:呢|啦|呀|哈|啊)?[。！!～~\s]*$/u
+const moreComing=/(?:^|[，,。！!\s])(?:等下|等等|等一下|先别回(?:复)?|别急)[，,\s]*(?:我)?(?:还有|再发|再说|还要发|还想补)(?:一|两|三|几)(?:句|段|条|点)(?:话|没发完|没说完|要说|要发)?[呢啊哈。！!～~\s]*$/u
+const handOver=/^(?:我|这下我?)?(?:讲完了|说完了|发完了|都说完啦|说完啦|讲完啦|发完啦)[，,。\s]+(?:你(?:会|觉得我该|说我该|觉得该)怎么办|你有什么建议|给我点建议|帮我(?:捋一捋|想想)|你接着说|换你|该你啦)[吧呀。！？?!～~\s]*$/u
 export const finishedTurn=text=>release.test(text.trim())||/^(?:(?:好了|好啦|行了)[，, ]*)?(?:这下说完了|我?(?:讲|发|说)完啦|我打完了|可以回了|轮到你啦|你说|你来吧|你接着说|换你啦)[。！!～~\s]*$/u.test(text.trim())
 function replyDelay(room){
  const text=room.messages.at(-1)?.[1]?.trim()||''
@@ -54,8 +56,8 @@ export class NaturalChat {
     auth.invited=false
     const text=room.messages.at(-1)[1]
     if(stopThread.test(text)){auth.listening=false;this.interrupt();return false}
-    if(hold.test(text)||midTyping.test(text)||inParts.test(text))auth.listening=true
-    else if(finishedTurn(text)||goodbye.test(text))auth.listening=false
+    if(hold.test(text)||midTyping.test(text)||inParts.test(text)||moreComing.test(text))auth.listening=true
+    else if(finishedTurn(text)||handOver.test(text.trim())||goodbye.test(text))auth.listening=false
     if(auth.listening||noReply(text)){this.interrupt();return false}
     this.#schedule(id,room,'reply',replyDelay(room))
   }

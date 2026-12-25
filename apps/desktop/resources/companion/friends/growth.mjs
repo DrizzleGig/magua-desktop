@@ -16,7 +16,7 @@ function fact(text){
  const rename=line.match(/^(?:(?:还是|改成|改回|以后还是|以后就|你就|以后都|就)叫我|(?:别|不要)再?叫我[\p{L}·]{1,12}了?[，,]\s*(?:以后|改)?叫我)([\p{L}·]{1,12}?)(?:好了|就好|吧)?$/u)
  // A tentative nickname must not fall through to the generic name matcher.
  const candidate=rename?.[1]??line.match(/^(?:我叫|以后叫我|请叫我|现在叫我|改叫我|以后请叫我)([\p{L}·]{1,15})$/u)?.[1]
- if(candidate&&/吗|呢|什么|或者|还是|不叫|如果|试试|也行|看看|再说|开玩笑|可以|可能|也许/u.test(candidate))return
+ if(candidate&&/吗|呢|什么|或者|还是|不叫|如果|试试|也行|看看|再说|开玩笑|可以|可能|也许|大概|或许|要不|要不要|怎么样|好吗/u.test(candidate))return
  if(rename)return ['称呼','name','rename',candidate]
  if(/(?:吗|么|嘛|呢|吧)$/u.test(line))return
  if(candidate)return ['称呼','name','rename',candidate]
@@ -25,8 +25,11 @@ function fact(text){
  if(/^(?:以后|请|以后请|我希望你)?(?:说话简短一点|回复短一点|少问一点|多说一点|慢慢说|先听我说|别急着给建议|说话直接一点|多用表情|少用表情|不用每次都反问|别每句都反问|别总追问|可以多问我一点|让我先说完|少给建议)$/u.test(line)){
    return ['相处习惯',/表情/u.test(line)?'style:emoji':/说话简短|回复短|多说/u.test(line)?'style:length':/追问|反问|多问/u.test(line)?'style:ask':'style:listen']
  }
- const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u)
+ const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u)
  if(writing)return ['写作近况','writing:'+writing[1]]
+ const chapter=line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:刚|终于|已经)?(?:写完|修完|改完|更完|发出|发布)了$/u)
+   ||line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:写完|修完|改完|更完|发布)了《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章$/u)
+ if(chapter)return ['写作近况','writing:'+chapter[1]]
  if(/如果|假如|也许|可能|或许|大概|暂时|开玩笑|是不是|喜欢不喜欢/u.test(line))return
  // Match the same habit across colloquial changes without coalescing unrelated likes.
  const drink=line.match(/^我(?:现在|最近|已经|平常|平时)?(?:(?:不再|不)?喜欢喝|爱喝|不(?:再)?喝|常喝|改喝|喜欢|不喜欢|更喜欢)([\p{Script=Han}]{0,10}(?:茶|牛奶|咖啡|果汁|豆浆|汽水|可乐|酸奶|热水|温水|冰水))(?:了)?$/u)
@@ -35,6 +38,7 @@ function fact(text){
  if(food&&!/和|或|也|还是|但|改吃|换成|不想|因为|才|除了|有时|今天|明天|这次/u.test(food[1]))return ['偏好','like:'+food[1]]
  const taste=line.match(/^(?:其实)?我(?:现在|其实|已经|最近)?(?:不再喜欢|不喜欢|更喜欢|喜欢|讨厌|不吃|爱吃)(.{1,32}?)了?$/u)
  if(taste&&!/[，,。；;]/u.test(taste[1]))return ['偏好','like:'+taste[1]]
+ if(/怎么样|好不好|行不行|可不可以|能不能|要不要|试试看|打算|准备|考虑|想不想|说不定|到时再说|再看看/u.test(line))return
  const plan=appointment(line)
  if(plan)return plan
  if(/^(?:我们约好|我们说好|说好了|每周|每个月|我答应你).{1,64}$/u.test(line))return ['约定','plan:'+line]
@@ -73,6 +77,10 @@ export function relationship(room,priorIds){
      continue
    }
    if(!hidden.has(id))awaiting=true
+   if(priorIds){
+     const first=firstPart(room,i,info)
+     if(first)priorIds.set(id,first)
+   }
    const entry=fact(text)
    if(!entry)continue
    const [kind,key,action,day]=entry
@@ -102,18 +110,31 @@ export function conversationPace(room,context=relationship(room)){
  if(!room.learning||room.members.length!==1||context.turns<4)return ''
  if(context.facts.some(f=>f.kind==='相处习惯'&&f.topic==='length'))return ''
  const samples=[]
- let answered=false
+ let answered=false,chars=0,skip=false
+ function finishTurn(){
+   if(answered&&chars&&!skip)samples.push(chars)
+   chars=0;skip=false
+ }
  for(let i=room.messages.length-1;i>=0&&samples.length<6;i--){
    const [sender,text,id]=room.messages[i]
-   if(id===room.learning)break
-   // Never pair a reply with an older turn across a withdrawn exchange.
-   if(context.hidden.has(id))break
-   if(sender===room.members[0]){answered=true;continue}
-   if(sender!=='self'||!answered)continue
-   answered=false
-   if(excluded.test(text)||/^\[表情/u.test(text)||fact(text))continue
-   samples.push([...text.trim()].length)
+   if(id===room.learning||context.hidden.has(id)){
+     // An earlier reply separates turns. Never reset a privacy exclusion
+     // already seen in this turn, or learn from a split, withdrawn turn.
+     if(sender==='self')skip=true
+     break
+   }
+   if(sender===room.members[0]){
+     finishTurn()
+     answered=true
+   }else if(sender==='self'&&answered){
+     if(excluded.test(text))skip=true
+     else if(!/^\[表情/u.test(text)&&!fact(text)){
+       // A short last bubble must not turn a long story into a one-word reply.
+       for(const ch of text.trim()){if(chars>=45)break;chars++}
+     }
+   }
  }
+ finishTurn()
  if(samples.length<4)return ''
  if(samples.filter(n=>n<=12).length>=samples.length*.8)return '最近常用短句，先简短地接一句，别忙着展开。'
  if(samples.filter(n=>n>=45).length>=samples.length*.8)return '最近常讲比较长的故事，先回应其中一个细节，给对方留出讲下去的空间。'
@@ -128,7 +149,7 @@ export function listeningStyle(room,context=relationship(room)){
    const [sender,text,id]=room.messages[i]
    if(id===room.learning)break
    if(context.hidden.has(id)||excluded.test(text)){reply=null;continue}
-   if(sender==='self'){reply=text.trim();continue}
+   if(sender==='self'){reply=reply?text.trim()+' '+reply:text.trim();continue}
    if(reply&&/[？?][”」』\s]*$/u.test(text)){
      questions++
      if(/^(?:嗯+|哦+|噢+|还好|一般|没什么|不知道|不想说|算了|随便|好吧|没事)[。…，!！\s]*$/u.test(reply))short++
@@ -149,6 +170,13 @@ export function responseChoice(text){
    else if(/(?:怎么(?:办|做)|给(?:我)?(?:一点|点|个)?(?:建议|办法)|帮我(?:想想|分析|出个主意)|该如何|想听听你的建议)/u.test(clause))mode='help'
  }
  return mode
+}
+// A correction may have arrived as two adjacent messages in the same turn.
+function firstPart(room,i,context){
+ const line=room.messages[i],prior=room.messages[i-1]
+ if(line?.[0]!=='self'||prior?.[0]!=='self'||prior[2]===room.learning||context.hidden.has(prior[2]))return
+ if(/^(?:先听我说就好|听我说就行|我只想吐槽|先听我说就行)[呀啊啦。！!～~\s]*$/u.test(line[1].trim())&&
+    /^(?:这招没用|这个办法不行|这样没用)[啊呀。！!～~\s]*$/u.test(prior[1].trim()))return prior[2]
 }
 // Link clear feedback to the immediately preceding exchange. No stored profile or inferred intimacy.
 export function recentFeedback(room,context=relationship(room)){
@@ -181,7 +209,10 @@ export function recentFeedback(room,context=relationship(room)){
    if(feedback)return
    const line=text.trim().replace(/[呀啊啦。！!～~\s]+$/u,'')
    if(/^(?:这招没用|这个办法不行|没帮上忙|别再这样了|我不喜欢这样|这样没用|你没听懂|不是这个意思)$/u.test(line))return
-   if(/^(?:这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我说就好|听我说就行|我只想吐槽)$/u.test(line))feedback={id,mode:'listen',corrected:true}
+   if(firstPart(room,i,context)){
+     feedback={id,mode:'listen',corrected:true}
+     i--
+   }else if(/^(?:这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我说就好|听我说就行|我只想吐槽)$/u.test(line))feedback={id,mode:'listen',corrected:true}
    else if(/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了)$/u.test(line))feedback={id,mode:'help'}
    else if(/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好)$/u.test(line))feedback={id,mode:'listen'}
    else if(responseChoice(text))return
@@ -262,6 +293,18 @@ export function forget(room,id){
  for(let current=id;current&&!withdrawn.has(current);current=priorIds.get(current))withdrawn.add(current)
  room.forgotten=[...withdrawn]
  room.pins=(room.pins||[]).filter(mid=>!withdrawn.has(mid))
+}
+// Persist only superseded entries when resetting the consent marker. Without
+// this step an old pin or a reply quoting the previous name can reappear.
+export function stopLearning(room){
+ if(!room.learning||room.members.length!==1)return
+ const prior=new Map()
+ const {hidden}=relationship(room,prior)
+ const withdrawn=new Set(room.forgotten)
+ for(const id of prior.values())withdrawn.add(id)
+ if(withdrawn.size)room.forgotten=[...withdrawn]
+ if(room.pins)room.pins=room.pins.filter(id=>!hidden.has(id))
+ delete room.learning
 }
 export function nextSpeaker(state,room){
  const last=room.messages.at(-1)

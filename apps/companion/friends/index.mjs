@@ -11,7 +11,7 @@ window.MaguaDeviceModel=deviceModel
 import {NaturalChat,noReply} from './natural.mjs'
 import {phoneUI} from '../handset.mjs'
 import * as speech from './speech.mjs'
-import {growth,conversationPace,listeningStyle,supportStyle,forget,nextSpeaker,relationship,recentFeedback} from './growth.mjs'
+import {growth,conversationPace,listeningStyle,supportStyle,forget,stopLearning,nextSpeaker,relationship,recentFeedback} from './growth.mjs'
 import {albumEntries,caption as stickerName,changeStar,imageOK} from './album.mjs'
 import {stickers,sticker} from './stickers.mjs'
 import {backup,openBackup} from './backup.mjs'
@@ -118,14 +118,14 @@ function restoreAutomatic(id){
    natural.visit(id,rooms[id])
  }
 }
-function go(id){
+function go(id,anchor){
  restoreAutomatic(id)
  speech.stop()
  natural.visit(id,rooms[id])
  returnPanel=undefined
  if(local?.read(id,rooms[id]))save()
  selected=id;expanded=true;onlyHere=false
- tab='chat';filter='all';modal.close();render()
+ tab='chat';filter='all';modal.close();render(anchor)
  const draft=$('#draft')
  if(local&&draft){
    const caret=local.caret(id,draft.value)
@@ -232,11 +232,15 @@ function fitDraft(el){
  }
  const bar=el.closest('.composer')
  bar.classList.toggle('emptyDraft',!el.value.trim())
- bar.classList.remove('longLine')
- el.style.height='44px'
- bar.classList.toggle('longLine',el.value.includes('\n')||el.scrollHeight>48)
+ const top=el.scrollTop,tail=el.selectionStart===el.value.length
+ const lines=el.value.includes('\n')
+ bar.classList.toggle('longLine',lines)
  bar.querySelector('[data-act="send"]').disabled=!el.value.trim()
- el.style.height=Math.min(112,el.scrollHeight+2)+'px'
+ el.style.height='44px'
+ if(!lines&&el.scrollHeight>48)bar.classList.add('longLine')
+ const height=el.scrollHeight
+ el.style.height=Math.min(112,height+2)+'px'
+ el.scrollTop=tail?height:top
  const thread=$('#messages')
  if(thread&&keepBottom)thread.scrollTop=thread.scrollHeight
 }
@@ -255,7 +259,7 @@ function messageMenu(mid){
  const room=rooms[selected], index=room.messages.findIndex(m=>m[2]===mid)
  if(index<0)return
  const [author,text]=room.messages[index]
- const forgotten=room.forgotten?.includes(mid)
+ const forgotten=relationship(room).hidden.has(mid)
  const pin=room.pins?.includes(mid)
  sheet('消息操作','<div class="messageExcerpt">'+safe(text.slice(0,240))+'</div>'+
    (forgotten?'<small>已从记忆排除</small>':btn('quote:'+mid,'引用回复','wide primary')+
@@ -327,7 +331,7 @@ function restoreMacReading(position){
  if(!row){thread.scrollTop=position.scroll;return}
  thread.scrollTop+=row.getBoundingClientRect().top-thread.getBoundingClientRect().top-position.offset
 }
-function render(){
+function render(anchor){
  composing=false
  if(expanded&&local&&selected&&foreground&&!document.hidden&&local.read(selected,rooms[selected]))save()
  speech.stop()
@@ -335,12 +339,19 @@ function render(){
  app.innerHTML=rail()+inbox()+body()
  list()
  const thread=$('#messages')
+ const hit=anchor===undefined?null:$('#m'+anchor)
+ if(hit)keepBottom=false
  if(local&&expanded&&$('#draft'))fitDraft($('#draft'))
  if(thread){
-   thread.scrollTop=thread.scrollHeight
+   if(hit){
+     hit.scrollIntoView({block:'center',behavior:'instant'})
+     if(compactChat)hit.classList.add('marked')
+     else hit.animate([{background:'#f9d58c'},{}],1600)
+   }else thread.scrollTop=thread.scrollHeight
    if(local&&expanded){
-     keepBottom=true
+     keepBottom=!hit
      viewportHeight=thread.clientHeight
+     positionLatest(thread)
      thread.addEventListener('scroll',()=>{
        if(thread.clientHeight!==viewportHeight)return
        keepBottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<24
@@ -527,7 +538,8 @@ function growthPanel(key,offset=0){
      btn('origin:'+key+':'+f.id,'看原话','lite')+btn('correctFact:'+key+':'+f.id,'更正','lite')+btn('forgetFact:'+key+':'+f.id,'忘记','lite')+'</div></div>').join('')
    const pages=(start>0?btn('growth:'+key+':'+(start-24),'较新的记忆','wide lite'):'')+
      (start+24<matched.length?btn('growth:'+key+':'+(start+24),'更早的记忆','wide lite'):'')
-   $('#factResults').innerHTML=(content||(query?'<p>没有匹配的记忆，试试其他词。</p>':'<p>已开启。试试「以后叫我小满」「回复短一点」或「《渡口》写到第三章」。</p>'))+pages
+   const empty=r.forgotten?.length?'目前没有自动记忆。已忘记的内容不会再用于接话。':'开启后，聊到称呼、喜好或写作进度时，会在这里显示。'
+   $('#factResults').innerHTML=(content||(query?'<p>没有匹配的记忆，试试其他词。</p>':'<p>'+empty+'</p>'))+pages
    if(input)$('#factCount').textContent=(query||kind!=='全部'?'匹配 '+matched.length+' 条':'共 '+facts.length+' 条')+' · 仅限这位好友'
  }
  draw(offset)
@@ -863,8 +875,9 @@ function promises(id){
  const r=rooms[id]
  if(!r||group(id))throw Error('请选择一段私聊')
  const suggestions=memorySuggestions(r)
- const rows=r.messages.map(([who,line,mid],index)=>({who,line,mid,index})).filter(x=>suggestions.includes(x.mid)||r.pins?.includes(x.mid)||x.index>=r.messages.length-50)
- const row=({who,line,mid,index})=>'<label class="option"><input type="checkbox" name="memory" value="'+index+'" '+(r.pins?.includes(mid)?'checked':'')+'><span>'+safe(names[who]+' · '+line.slice(0,300))+'</span></label>'
+ const {hidden}=relationship(r)
+ const rows=r.messages.map(([who,line,mid],index)=>({who,line,mid,index})).filter(x=>!hidden.has(x.mid)&&(suggestions.includes(x.mid)||r.pins?.includes(x.mid)||x.index>=r.messages.length-50))
+ const row=({who,line,mid,index})=>'<label class="option"><input type="checkbox" name="memory" value="'+safe(mid)+'" '+(r.pins?.includes(mid)?'checked':'')+'><span>'+safe(names[who]+' · '+line.slice(0,300))+'</span></label>'
  sheet('记住我们说过的话','<small>最多勾选 12 条，每次回复可额外带上每条前 300 个字。取消勾选会移出约定，原消息仍然保留。约定仅用于这段私聊。</small>'+
  (suggestions.length?'<b>可能想记住的事</b><small>本机从你说过的话中找到的建议。选中并保存后才成为约定。</small>'+rows.filter(x=>suggestions.includes(x.mid)).reverse().map(row).join(''):'')+
  (rows.some(x=>!suggestions.includes(x.mid))?'<b>已选约定和最近消息</b>'+rows.filter(x=>!suggestions.includes(x.mid)).map(row).join(''):'')+
@@ -945,7 +958,7 @@ async function act(a,k,i){
   case 'unquote':local.select(selected,rooms[selected]);$('.draftQuote')?.remove();$('.composer').classList.remove('quoting');save();return
   case 'quote':{
     const r=rooms[selected]
-    if(!local||k!==menuMessage||r.forgotten?.includes(k)||!r.messages.some(m=>m[2]===k))return
+    if(!local||k!==menuMessage||relationship(r).hidden.has(k)||!r.messages.some(m=>m[2]===k))return
     local.select(selected,r,k)
     save();modal.close();render()
     $('#draft').focus()
@@ -955,7 +968,7 @@ async function act(a,k,i){
   }
   case 'pinLine':{
     const r=rooms[selected]
-    if(!r||group(selected)||menuMessage!==k||r.forgotten?.includes(k)||!r.messages.some(line=>line[2]===k))return
+    if(!r||group(selected)||menuMessage!==k||relationship(r).hidden.has(k)||!r.messages.some(line=>line[2]===k))return
     const pins=new Set(r.pins)
     if(pins.has(k))pins.delete(k)
     else if(pins.size>=12)throw Error('已记住 12 条，请先在记忆中取消一条')
@@ -1014,11 +1027,7 @@ async function act(a,k,i){
     $('#search').placeholder='只查当前聊天'
     $('#search').focus();return
   case 'locate':{
-    go(k)
-    const hit=$('#m'+i)
-    hit.scrollIntoView({block:'center'})
-    if(compactChat)hit.classList.add('marked')
-    else hit.animate([{background:'#f9d58c'},{}],1600)
+    go(k,i)
     return
   }
   case 'add':return add()
@@ -1124,7 +1133,7 @@ async function act(a,k,i){
   case 'learn':{
     const room=rooms[k]
     if(!room||group(k))throw Error('仅限私聊')
-    if(room.learning)delete room.learning
+    if(room.learning)stopLearning(room)
     else room.learning=room.messages.at(-1)?.[2]||'begin'
     save();await flush();return growthPanel(k)
   }
@@ -1150,14 +1159,16 @@ async function act(a,k,i){
   }
   case 'dropFeedback':{
     if(recentFeedback(rooms[k])?.id!==i)return growthPanel(k)
-    return sheet('不再参考这次反馈？','<p>保留原聊天。这句反馈和紧接着的角色回复会从自动接话的上下文中排除。</p>'+
+    return sheet('不再参考这次反馈？','<p>保留原聊天。这次反馈和紧接着的角色回复会从自动接话的上下文中排除。</p>'+
       btn('forgetFact:'+k+':'+i,'确认不再参考','primary wide')+btn('growth:'+k,'取消','wide'))
   }
   case 'forgetFact':forget(rooms[k],i);repairCopies();save();await flush();return growthPanel(k)
   case 'origin':{
     const index=rooms[k].messages.findIndex(m=>m[2]===i)
     if(index<0)throw Error('找不到原话')
-    go(k);$('#m'+index)?.scrollIntoView({block:'center'});$('#m'+index)?.classList.add('marked');return
+    go(k,index)
+    if(!compactChat)$('#m'+index)?.classList.add('marked')
+    return
   }
   case 'postSticker':{
     const line=stickers[Number(k)]
@@ -1171,9 +1182,10 @@ async function act(a,k,i){
   case 'keep':{
     const r=rooms[k]
     if(!r||group(k))throw Error('请选择私聊')
-    const pins=Array.from(modal.querySelectorAll('[name=memory]:checked'),el=>r.messages[Number(el.value)][2])
+    const pins=Array.from(modal.querySelectorAll('[name=memory]:checked'),el=>el.value)
+    const {hidden}=relationship(r)
+    if(pins.some(mid=>hidden.has(mid)||!r.messages.some(m=>m[2]===mid)))throw Error('记忆已变化，请重新选择约定')
     if(pins.length>12)throw Error('最多选择 12 条')
-    if(r.forgotten)r.forgotten=r.forgotten.filter(mid=>!pins.includes(mid))
     r.pins=r.messages.filter(m=>pins.includes(m[2])).map(m=>m[2]);save();await flush();modal.close();render();return
   }
   case 'resumeTurn':{

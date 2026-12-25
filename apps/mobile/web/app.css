@@ -554,3 +554,15 @@ img[src="magua.png"]{transform:scaleX(-1)}
 .handset.compactPhone #sheet.talkPage .talkLine .replyCopy:active{background:var(--surface);border-radius:14px}
 .handset.compactPhone #sheet .phoneExamples .flat{font-size:14px;min-height:46px;border-radius:14px;color:var(--ink);background:var(--surface);border:0}
 .handset.compactPhone #sheet .lookupPreview small{font-size:14px}
+/* Keep the same input mounted as the keyboard resizes the writing area. */
+.handset.compactPhone #screen .showEntries svg{width:16px;height:16px;transform:rotate(-90deg);vertical-align:middle;margin-right:4px}
+.handset.compactPhone #screen.writing .page{scroll-padding-block:1.5em;overscroll-behavior-y:contain}
+.handset.compactPhone #screen.writing .metrics small{font-variant-numeric:tabular-nums}
+@media(max-height:540px) and (max-width:540px){
+ .handset.compactPhone #screen.landing .homeTalk{padding:4px 0 max(6px,env(safe-area-inset-bottom))}
+ .handset.compactPhone #screen.typingHome .showEntries{font-size:14px;border-radius:22px}
+ .handset.compactPhone #screen.typingHome .showEntries:active{background:var(--surface)}
+ .handset.compactPhone :is(#screen,#sheet) .agentBar:not(.fullQuestion) textarea{max-height:clamp(66px,27dvh,110px)}
+ .handset.compactPhone #screen.typingHome .greeting h1{font-weight:550;font-size:19px}
+ .handset.compactPhone #screen.writing .metrics{gap:3px}
+}

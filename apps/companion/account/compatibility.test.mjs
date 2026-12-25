@@ -234,3 +234,37 @@ test('停止使用一个称呼时只撤下对应的昵称，试探与其他称�
  assert.ok(!room.pins.includes(previous))
  assert.doesNotMatch(prompt(state.friends,k,k,room.messages),/青禾/)
 })
+
+test('关闭自动记忆后，另一台设备的旧置顶和离线续聊不能恢复已更正称呼',async t=>{
+ const {stopLearning}=await import('../friends/growth.mjs')
+ const {client,url,password}=await setup(t)
+ const peer=await desktop(url,'memory04',password,false,options)
+ const {k,state}=seed()
+ const r=state.friends.rooms[k]
+ const previous=r.messages.at(-1)[2],echo=id()
+ r.messages.push([k,'青禾，今天累不累？',echo])
+ r.pins=[previous,echo]
+ const live=(await client.sync(state,id)).next
+ const stale=(await peer.sync(blank(),id)).next
+ const chat=live.friends.rooms[k]
+ chat.messages.push(['self','以后叫我望舒',id()])
+ stopLearning(chat)
+ await client.sync(live,id)
+ stale.friends.rooms[k].remark='应该保留的离线备注'
+ stale.friends.drafts[k]='本机的草稿'
+ let response=await peer.sync(stale,id)
+ if(response.retry)response=await peer.sync(response.next,id)
+ assert.equal(response.next.friends.drafts[k],'本机的草稿')
+ const fresh=(await client.sync(blank(),id)).next
+ for(const db of [response.next,fresh]){
+   const room=db.friends.rooms[k]
+   assert.equal(Object.keys(db.friends.rooms).length,1)
+   assert.equal(room.remark,'应该保留的离线备注')
+   assert.ok(room.forgotten.includes(previous))
+   assert.equal(room.pins?.length||0,0)
+   assert.equal(room.messages.some(m=>m[1]==='以后叫我青禾'),true)
+   assert.doesNotMatch(prompt(db.friends,k,k,room.messages),/青禾/)
+   assert.match(prompt(db.friends,k,k,room.messages),/望舒/)
+ }
+ assert.equal(fresh.friends.drafts[k],undefined)
+})

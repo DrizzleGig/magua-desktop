@@ -8,7 +8,7 @@ import {conversation} from '../friend-record.mjs'
 export const today=(now=Date.now())=>Math.floor((now+8*3600000)/86400000)
 export function advance(person,day=today()) {
   if(day<=person.day)return false
-  person.chapter=Math.min(person.limit||person.max,person.chapter+(day-person.day)*person.rate)
+  person.chapter=Math.min(person.limit??person.max,person.chapter+(day-person.day)*person.rate)
   person.day=day
   return true
 }
@@ -48,8 +48,8 @@ function witnessed(sentence,name){
  if(pos<0||pos>12)return ''
  const before=line.slice(0,pos)
  const after=line.slice(pos+name.length)
- const direct=!before&&action.test(after)
- const told=reporter.test(before)&&!/[不未没别莫无否]|听说|传言|打算|想要|计划|准备/u.test(before)&&
+ const direct=!before&&action.test(after)&&!/^将(?:会|要|来|在|于|与|去|看到|听到|知道|发现)/u.test(after)
+ const told=reporter.test(before)&&!/[不未没别莫无否]|听说|传言|打算|想|计划|准备|试图|要是|假设|若|企图|即将|正要|险些|差点|拒绝|之前|盼着|应该|希望|似乎|可能|建议/u.test(before)&&
    (/^(?:说(?:道)?|讲|道)[，,:：]|^[，,:：]/u.test(after))
  if(!direct&&!told)return ''
  // A comma normally starts another viewpoint. Only keep the first
@@ -61,44 +61,48 @@ function witnessed(sentence,name){
    end=cut
    if(told||/(?:听见|听到|得知|看见|看到|发现|说|问|道|答|读到|知道)$/u.test(verb)){
      const body=after.slice(cut+1)
-     const stop=body.search(/[，,：:”」』]/u)
+     const stop=body.search(/[，,：:”」』’]/u)
      end=cut+1+(stop<0?body.length:stop)
    }
  }
- const evidence=line.slice(0,pos+name.length+end).split(/[”」』]|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0]
+ const evidence=line.slice(0,pos+name.length+end).split(/[”」』’]|——|旁白|内心|心中|心里|心想|暗想|默念|正想着|暗自|私下|背后|藏在心底|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0]
  if(uncertain.test(evidence)||/^[^。]{0,16}(?:离开|走后|走了|走远|睡着)/u.test(evidence))return ''
  return evidence.slice(0,180)
 }
-// Don't restart in the middle of someone else's dialogue after punctuation.
+// A quote can span several sentences and contain another quoted conversation.
+// A new narrator starts only once the whole quotation closes.
 function *narration(text){
- let start=0,quote='',inside=false
- for(const m of text.matchAll(/[。！？!?；;\n“”「」『』"]/gu)){
+ const pairs={'“':'”','「':'」','『':'』','‘':'’','"':'"'}
+ let start=0,inside=false
+ const stack=[]
+ for(const m of text.matchAll(/[。！？!?；;\n“”「」『』‘’"]/gu)){
    const ch=m[0]
-   if(quote){
-     if(ch===quote){quote='';if(inside)start=m.index+1}
-     else if(/[。！？!?；;\n]/u.test(ch)&&!inside){
-       yield text.slice(start,m.index)
-       inside=true
-     }
+   if(stack.length&&ch===stack.at(-1)){
+     stack.pop()
+     if(!stack.length){if(inside)start=m.index+1;inside=false}
      continue
    }
-   if(/[“「『"]/u.test(ch)){
-     quote=({'“':'”','「':'」','『':'』','"':'"'})[ch]
-     inside=false
+   if(pairs[ch]){
+     stack.push(pairs[ch])
      continue
    }
-   yield text.slice(start,m.index)
-   start=m.index+1
+   if(stack.length&&inside)continue
+   if(stack.length&&!/[。！？!?；;\n]/u.test(ch))continue
+   const end=m.index+Number(/[?？]/u.test(ch))
+   yield text.slice(start,end)
+   if(stack.length)inside=true
+   else start=m.index+1
  }
- if(!quote||!inside)yield text.slice(start)
+ if(!inside)yield text.slice(start)
 }
 export function excerpts(state,id){
   const p=state.people[id],parts=state.sources[p.sourceId]
-  if(!parts||!p.name)return []
+  if(!Array.isArray(parts)||!p.name)return []
   const found=[]
   const ceiling=Math.min(p.chapter,p.limit??p.chapter,parts.length)
+  if(!Number.isSafeInteger(ceiling)||ceiling<1)return []
   for(let i=ceiling-1;i>=0&&found.length<8;i--){
-    if(!parts[i].includes(p.name))continue
+    if(typeof parts[i]!=='string'||!parts[i].includes(p.name))continue
     for(const sentence of narration(parts[i])){
       const line=witnessed(sentence,p.name)
       if(!line)continue
@@ -111,6 +115,15 @@ export function excerpts(state,id){
 export function prompt(state,id,who,history,kind='reply') {
   const room=state.rooms[id],p=state.people[who]
   if(!room.members.includes(who))throw Error('这位好友没有加入聊天')
+  // Reconstruct ordered rows from this room. A shared speaker or a reused id
+  // cannot authenticate a quotation from a different thread or an old fork.
+  let cursor=room.messages.length
+  for(let i=history.length-1;i>=0;i--){
+    const [author,text,mid]=history[i]
+    while(cursor&&room.messages[cursor-1][2]!==mid)cursor--
+    if(!cursor||room.messages[cursor-1][0]!==author||room.messages[cursor-1][1]!==text)throw Error('历史消息不属于这段聊天，或对话已发生变化')
+    cursor--
+  }
   const label=k=>k==='self'?'我':state.people[k].name+'（'+state.people[k].book+'）'
   const cast=room.members.map(label)
   const opening=kind==='hello'
