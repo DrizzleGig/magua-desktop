@@ -4,15 +4,16 @@ on:
     branches: [test/magua-mac-08a-20261225]
 permissions:
   contents: read
+# Use the same Swift toolchain for the native helper on both architectures.
+env:
+  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 jobs:
   apple-silicon:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-08a-20261225'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 105
     env:
       ARCH: arm64
-      # The native computer-use helper requires the newer Swift compiler.
-      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps: &verify
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
