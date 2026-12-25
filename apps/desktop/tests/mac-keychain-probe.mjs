@@ -18,6 +18,9 @@ const port=Number(process.env.MAGUA_KEYCHAIN_PROBE_PORT)
 assert(Number.isInteger(port)&&port>0&&port<=65535)
 const partition=join(root,mode)
 mkdirSync(partition,{recursive:true})
+// Hosted Intel guests may have no accelerated display. Only the isolated
+// probe uses software rendering. The mounted app keeps its native defaults.
+if(mode==='signed-out')app.disableHardwareAcceleration()
 app.setName('Magua Sandbox Probe')
 app.setPath('userData',partition)
 app.on('window-all-closed',()=>{})

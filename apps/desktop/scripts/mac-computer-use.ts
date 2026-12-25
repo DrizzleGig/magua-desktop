@@ -1,8 +1,8 @@
 /** Assemble the release-named helper into an isolated runtime. Signed builds
  * consume the previously staged notarized app and never replace its signature. */
 import { execFileSync } from 'node:child_process'
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 
 /**
  * Resolve an architecture-specific helper receipt without accepting arbitrary paths.
@@ -16,6 +16,25 @@ export function macHelperBundle(directory: string): string {
     throw new Error('Magua: invalid Mac computer-use build receipt')
   }
   return join(directory, record.bundle, 'DSH Computer Use.app')
+}
+
+/**
+ * Each job owns a fresh Release build directory. SwiftPM still evaluates its
+ * dependency graph when the real package asks for the helper a second time.
+ * @param arch - Electron target architecture of this native job.
+ * @param env - The hosted runner environment.
+ * @returns A job-specific subdirectory. Never used for release signing.
+ */
+export function macSwiftJobPath(arch: string, env: NodeJS.ProcessEnv = process.env): string {
+  const { RUNNER_TEMP: temp, GITHUB_SHA: commit, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt } = env
+  if (env.GITHUB_ACTIONS !== 'true' || env.GITHUB_REPOSITORY !== 'DrizzleGig/magua-desktop' ||
+      !temp || !isAbsolute(temp) || !commit || !/^[0-9a-f]{40}$/u.test(commit) ||
+      !run || !/^[0-9]+$/u.test(run) || !attempt || !/^[0-9]+$/u.test(attempt) ||
+      (arch !== 'arm64' && arch !== 'x64') || env.ARCH !== arch ||
+      env.GITHUB_JOB !== (arch === 'arm64' ? 'apple-silicon' : 'intel')) {
+    throw new Error('Magua: invalid Swift preflight scope')
+  }
+  return join(realpathSync.native(temp), `magua-swift-${run}-${attempt}-${arch}-${commit}`)
 }
 
 /**
@@ -33,8 +52,14 @@ export function prepareMacComputerUse(runtime: string, scratch: string, arch: st
   if (!existsSync(join(provider, 'package.json'))) throw new Error('Magua: Mac computer-use provider missing')
   if (unsigned) {
     const script = join(import.meta.dirname, '../../../packages/computer-use/cua-macos/native/build_app.py')
-    execFileSync('/usr/bin/xcrun', ['python3', script, '--arch', cpu, '--scratch-path', join(scratch, 'mac-computer-use'),
+    const incremental = process.env.MAGUA_MAC_RECHECK_SWIFT === '1'
+    const swift = incremental ? macSwiftJobPath(arch) : join(scratch, 'mac-computer-use')
+    if (incremental && (process.arch !== arch || !existsSync(join(swift, 'release', 'dsh-cua-native')))) {
+      throw new Error('Magua: missing same-job Swift preflight')
+    }
+    execFileSync('/usr/bin/xcrun', ['python3', script, '--arch', cpu, '--scratch-path', swift,
       '--output-directory', output], { stdio: 'inherit', timeout: 900_000 })
+    if (incremental) writeFileSync(join(swift, 'magua-rechecked'), arch, { flag: 'wx' })
   }
   const app = macHelperBundle(output)
   execFileSync('/usr/bin/codesign', ['--verify', '--strict', '--deep', app])

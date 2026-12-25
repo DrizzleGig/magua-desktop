@@ -120,6 +120,7 @@ def publish(binary, output, identity, plist, companion, variant="release", keych
 def main():
     root = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--swift-only", action="store_true", help="compile the Release Swift product without assembling an app")
     parser.add_argument("--arch", choices=["arm64", "x86_64"], default=platform.machine())
     parser.add_argument("--scratch-path", type=Path)
     parser.add_argument("--output-directory", type=Path)
@@ -138,6 +139,8 @@ def main():
     subprocess.run(["/usr/bin/xcrun", "swift", "build", "--package-path", str(root),
                     "--scratch-path", str(scratch), "--configuration", "release",
                     "--product", "dsh-cua-native", "--arch", args.arch], check=True)
+    if args.swift_only:
+        return
     companion_output = scratch / "app-cast"
     subprocess.run(["node", str(root.parents[1] / "app-cast/native/build.mjs"), "--arch", architecture,
                     "--output-directory", str(companion_output.resolve())], check=True)

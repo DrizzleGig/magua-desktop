@@ -1,15 +1,20 @@
-name: Magua full Mac verification
+name: Magua Mac verification
+run-name: ${{ startsWith(github.event.head_commit.message, '[mac:full] ') && 'Full DMG · ARM then Intel' || startsWith(github.event.head_commit.message, '[mac:pair] ') && 'Native probes · ARM then Intel' || startsWith(github.event.head_commit.message, '[mac:native] ') && 'Native probes · ARM' || 'No Mac acceptance requested' }} · ${{ github.ref_name }}
 on:
   push:
-    branches: [test/magua-mac-08a-20261225]
+    branches: ['test/magua-mac-*']
 permissions:
   contents: read
-# Use the same Swift toolchain for the native helper on both architectures.
 env:
   DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 jobs:
   apple-silicon:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-08a-20261225'
+    if: >-
+      github.repository == 'DrizzleGig/magua-desktop' &&
+      github.event.repository.private == false &&
+      (startsWith(github.event.head_commit.message, '[mac:native] ') ||
+       startsWith(github.event.head_commit.message, '[mac:pair] ') ||
+       startsWith(github.event.head_commit.message, '[mac:full] '))
     runs-on: macos-26
     timeout-minutes: 105
     env:
@@ -26,32 +31,34 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: '3.12'
-      - name: Check native architecture and locked workspace
+      - name: Verify native architecture, tools and Release Swift helper
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" swift
+      - name: Install frozen dependencies
         run: |
           set -euo pipefail
-          uname -m
-          sw_vers
-          xcodebuild -version
-          xcrun swift --version
-          df -h .
-          test "$(node -p process.arch)" = "$ARCH"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           npm install --global pnpm@11.28.5 --no-audit --no-fund
           test "$(pnpm --version)" = 11.28.5
           pnpm install --frozen-lockfile
-      - name: Check sandbox and generated desktop resources
+      - name: Verify sandbox and generated resources
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" prepare
-      - name: Verify native Keychain, window restoration and forced restart
+      - name: Verify Keychain, native windows and forced restart
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" native
-      - name: Build full native desktop and test disk image
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" build
-      - name: Verify shared chat, workspace isolation and account recovery
+      - name: Verify workspace isolation, shared chat and recovery before packaging
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" recovery
+      - name: Build full native desktop and test disk image
+        if: success() && startsWith(github.event.head_commit.message, '[mac:full] ')
+        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" build
       - name: Mount image and exercise real packaged application
+        if: success() && startsWith(github.event.head_commit.message, '[mac:full] ')
         run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" mounted
   intel:
     needs: apple-silicon
-    if: success() && needs.apple-silicon.result == 'success' && github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-08a-20261225'
+    if: >-
+      success() && needs.apple-silicon.result == 'success' &&
+      github.repository == 'DrizzleGig/magua-desktop' &&
+      github.event.repository.private == false &&
+      (startsWith(github.event.head_commit.message, '[mac:pair] ') ||
+       startsWith(github.event.head_commit.message, '[mac:full] '))
     runs-on: macos-26-intel
     timeout-minutes: 165
     env:

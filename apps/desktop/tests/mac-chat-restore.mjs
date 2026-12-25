@@ -1,5 +1,5 @@
 // A real Mac window in a disposable Electron profile. Only screen unlock is simulated.
-import {BrowserWindow,powerMonitor} from 'electron'
+import {app,BrowserWindow,Menu,powerMonitor} from 'electron'
 import {join} from 'node:path'
 import assert from 'node:assert/strict'
 import {setTimeout as wait} from 'node:timers/promises'
@@ -18,9 +18,19 @@ export async function checkRestoredChat(root,guest){
   assert.equal(process.platform,'darwin')
   assert.equal(process.env.GITHUB_ACTIONS,'true')
   assert(root.startsWith(join(process.env.RUNNER_TEMP,'magua-keychain-')))
-  const parent=new BrowserWindow({show:false,width:980,height:630,webPreferences:{
+  // Exercise Electron's native role and accelerator handling in this isolated process.
+  const menu=Menu.buildFromTemplate([{role:'editMenu',submenu:[
+    {role:'undo'},{role:'redo'},{role:'pasteAndMatchStyle',accelerator:'Shift+Command+V',id:'plain'},
+    {role:'selectAll'},{role:'showSubstitutions'},
+  ]},{role:'windowMenu'}])
+  Menu.setApplicationMenu(menu)
+  assert.equal(Menu.getApplicationMenu().getMenuItemById('plain').accelerator,'Shift+Command+V')
+  console.log('MAC_ELECTRON_MENU_ROLES_OK')
+  if(!app.dock.isVisible())await app.dock.show()
+  const parent=new BrowserWindow({show:false,minimizable:true,width:980,height:630,webPreferences:{
     sandbox:true,contextIsolation:true,nodeIntegration:false,backgroundThrottling:false,
   }})
+  await parent.loadURL('about:blank')
   const unlocks=powerMonitor.listenerCount('unlock-screen')
   const restores=parent.listenerCount('restore')
   let guard
@@ -39,7 +49,11 @@ export async function checkRestoredChat(root,guest){
     powerMonitor.emit('unlock-screen')
     assert.equal(await count(),0)
     parent.show()
+    app.focus({steal:true})
+    parent.focus()
+    assert(parent.isMinimizable())
     await until(async()=>parent.isVisible() && await count()>0,'show')
+    await until(()=>parent.isFocused()&&parent.isVisible(),'active window')
     trace('shown')
     // A true isMinimized flag alone can precede completion of the Dock animation.
     let minimized=false,restored=false
@@ -61,6 +75,10 @@ export async function checkRestoredChat(root,guest){
     await until(async()=>await count()>after,'visible unlock')
     assert.equal(await guard(true),true)
     assert.equal(await guard(false),true)
+  }catch(error){
+    trace('timeout-or-error')
+    console.log('MAC_CHAT_HOST_STATE','focused',parent.isFocused(),'dock',app.dock.isVisible(),'can-minimize',parent.isMinimizable())
+    throw error
   }finally{
     parent.destroy()
     await end

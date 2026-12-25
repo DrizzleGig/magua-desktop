@@ -26,38 +26,69 @@ test ! -e "$registry"
 test ! -e "$HOME/Library/Application Support/Magua Mac 2 Preview Accounts"
 export DSH_DESKTOP_BUILD_ROOT="$PWD/apps/desktop/.desktop-build"
 export CSC_IDENTITY_AUTO_DISCOVERY=false
-case "${2:?verification phase required}" in
+# mktemp on macOS can report /var while validation uses /private/var.
+export TMPDIR="$(node -p 'require("node:fs").realpathSync.native(require("node:os").tmpdir())')"
+test -d "$TMPDIR"
+test "$DEVELOPER_DIR" = /Applications/Xcode_26.6.app/Contents/Developer
+swift_root=$(node --input-type=module -e 'import {macSwiftJobPath} from "./apps/desktop/scripts/mac-computer-use.ts"; console.log(macSwiftJobPath(process.env.ARCH))')
+swift_bin="$swift_root/release/dsh-cua-native"
+gate="$swift_root.magua"
+phase="${2:?verification phase required}"
+# A clean checkout and a fresh runner-local stamp are required at each boundary.
+case "$phase" in
+  swift) previous='' ;;
+  prepare) previous=swift ;;
+  native) previous=prepare ;;
+  recovery) previous=native ;;
+  build) previous=recovery ;;
+  mounted) previous=build ;;
+  *) exit 2 ;;
+esac
+if [[ -n "$previous" ]]; then
+  test "$(cat "$gate")" = "$previous"
+  shasum -a 256 -c "$gate.sha256"
+fi
+case "$phase" in
+swift)
+  test ! -e "$swift_root"
+  test ! -e "$gate"
+  uname -m
+  sw_vers
+  df -h .
+  xcodebuild -version
+  xcrun swift --version
+  xcrun --sdk macosx --show-sdk-version
+  test "$(xcodebuild -version | head -1)" = 'Xcode 26.6'
+  python3 -I -B apps/desktop/tests/mac-ci-swift.py
+  mkdir -m 700 "$swift_root"
+  xcrun python3 packages/computer-use/cua-macos/native/build_app.py \
+    --arch "$cpu" --scratch-path "$swift_root" --swift-only
+  test -x "$swift_bin"
+  lipo "$swift_bin" -verify_arch "$cpu"
+  shasum -a 256 "$swift_bin" > "$gate.sha256"
+  echo 'MAC_SWIFT_RELEASE_PREFLIGHT_OK'
+  ;;
 prepare)
 echo "Verifying the workspace sandbox and generated chat code"
 node apps/desktop/scripts/probe-mac-workspace.mjs
 node apps/companion/stage-desktop-chat.mjs
 git diff --exit-code --stat -- apps/desktop/resources/companion
-check_clean
   ;;
 native)
 echo "Checking Electron Keychain persistence across fresh processes"
 node apps/desktop/tests/mac-keychain-runner.mjs
 node apps/desktop/tests/mac-index-crash.mjs
-check_clean
-  ;;
-build)
-pnpm run "package:desktop:mac:$arch:unsigned"
-check_clean
   ;;
 recovery)
-node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs \
+node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-ci.test.mjs apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs \
   apps/desktop/tests/mac-profile-recovery.test.mjs apps/desktop/tests/mac-vault-reopen.test.mjs \
   apps/companion/agent-usage.test.mjs apps/companion/knowledge.test.mjs \
   apps/companion/account/compatibility.test.mjs apps/companion/relationship.test.mjs apps/companion/natural.test.mjs \
   apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
-# A macOS temporary directory can be under /var while the filesystem reports
-# /private/var. Build fixture manifests from the same physical path as the host.
-suite_tmp=$(node -p 'require("node:fs").realpathSync.native(require("node:os").tmpdir())')
-test -d "$suite_tmp"
 # Exercise the POSIX lock, link and native helper cases that Windows skips.
-TMPDIR="$suite_tmp" pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
+pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
   apps/desktop/tests/macos-notarization-proxy.spec.ts apps/desktop/tests/macos-runtime.spec.ts \
   apps/desktop/tests/installer-packaging.spec.ts apps/desktop/tests/keyboard.spec.ts \
   apps/desktop/tests/preload-menu.client.spec.ts apps/desktop/tests/desktop-upload-plan.spec.ts \
@@ -65,7 +96,20 @@ TMPDIR="$suite_tmp" pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --ho
   apps/desktop/tests/workspace-read-fence.spec.ts packages/magua/ui/tests/desktopBookTextSearch.client.spec.tsx \
   packages/magua/ui/tests/windowsSyncIndex.client.spec.ts packages/magua/ui/tests/windowsBookSync.client.spec.tsx \
   apps/desktop/tests/preload-app.spec.ts apps/desktop/tests/desktop-package-environment.spec.ts
-check_clean
+echo "MAC_NATIVE_AND_RECOVERY_OK $arch $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMARY"
+  ;;
+build)
+  # SwiftPM must re-evaluate its graph. The scratch directory never crosses jobs.
+  previous_stamp=$(stat -f '%i:%m' "$swift_bin")
+  MAGUA_MAC_RECHECK_SWIFT=1 pnpm run "package:desktop:mac:$arch:unsigned"
+  test -f "$swift_root/magua-rechecked"
+  if [[ "$previous_stamp" = "$(stat -f '%i:%m' "$swift_bin")" ]]; then
+    echo 'MAC_SWIFT_INCREMENTAL_BINARY_UNCHANGED'
+  else
+    echo 'MAC_SWIFT_RELINKED'
+  fi
+  # SwiftPM may have legitimately relinked the binary during its second check.
+  shasum -a 256 "$swift_bin" > "$gate.sha256"
   ;;
 mounted)
 version=$(node -p 'require("./apps/desktop/package.json").version')
@@ -87,7 +131,7 @@ test ! -f "$resources/app-update.yml"
 for path in account/windows-books.mjs friends/growth.mjs friends/library.mjs web/index.html web/windows-input.js account/session.mjs account/sync.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
   cmp "apps/desktop/resources/companion/$path" "$resources/companion/$path"
 done
-echo 'MAC_08A_PACKAGED_COMPANION_BYTES_OK'
+echo 'MAC_PACKAGED_COMPANION_BYTES_OK'
 ELECTRON_RUN_AS_NODE=1 "$exe" -e '
   const assert = require("node:assert/strict")
   const pkg = require(process.argv[1])
@@ -120,3 +164,5 @@ cat "$dest/BUILD.txt" "$dest/SHA256SUMS.txt" >> "$GITHUB_STEP_SUMMARY"
   ;;
 *) exit 2 ;;
 esac
+check_clean
+printf '%s\n' "$phase" > "$gate"
