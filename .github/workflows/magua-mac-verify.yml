@@ -7,7 +7,7 @@ permissions:
 jobs:
   apple-silicon:
     if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/magua-mac-08a-20261225'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 105
     env:
       ARCH: arm64
