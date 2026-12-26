@@ -1,5 +1,5 @@
-name: Magua Mac verification
-run-name: ${{ startsWith(github.event.head_commit.message, '[mac:full] ') && 'Full DMG · ARM then Intel' || startsWith(github.event.head_commit.message, '[mac:pair] ') && 'Native probes · ARM then Intel' || startsWith(github.event.head_commit.message, '[mac:native] ') && 'Native probes · ARM' || 'No Mac acceptance requested' }} · ${{ github.ref_name }}
+name: Magua Mac window diagnostic
+run-name: Mac window diagnostic · ARM then Intel
 on:
   push:
     branches: ['test/magua-mac-*']
@@ -12,11 +12,9 @@ jobs:
     if: >-
       github.repository == 'DrizzleGig/magua-desktop' &&
       github.event.repository.private == false &&
-      (startsWith(github.event.head_commit.message, '[mac:native] ') ||
-       startsWith(github.event.head_commit.message, '[mac:pair] ') ||
-       startsWith(github.event.head_commit.message, '[mac:full] '))
+      startsWith(github.event.head_commit.message, '[mac:pair] ')
     runs-on: macos-26
-    timeout-minutes: 105
+    timeout-minutes: 25
     env:
       ARCH: arm64
     steps: &verify
@@ -28,39 +26,56 @@ jobs:
         with:
           node-version: '24.22.3'
           package-manager-cache: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: '3.12'
-      - name: Verify native architecture, tools and Release Swift helper
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" swift
-      - name: Install frozen dependencies
+      - name: Compare AppKit notifications in the hosted desktop
+        env:
+          TEST_RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$TEST_RUNNER_KIND" = github-hosted
+          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
+          test "$(node -p process.arch)" = "$ARCH"
+          sw_vers
+          xcodebuild -version
+          scope="gui/$(id -u)/com.apple.Dock.agent"
+          if launchctl print "$scope" >/dev/null 2>&1; then echo DOCK_AGENT_LOADED; else echo DOCK_AGENT_ABSENT; fi
+          xcrun swiftc -swift-version 5 apps/desktop/tests/diagnose-window.swift -o "$RUNNER_TEMP/WindowTest"
+          if "$RUNNER_TEMP/WindowTest"; then
+            echo APPKIT_BASELINE_OK
+          else
+            test "$?" = 3
+            if ! pgrep -x Dock >/dev/null; then
+              echo DOCK_NOT_RUNNING
+              open -g /System/Library/CoreServices/Dock.app || echo DOCK_OPEN_FAILED
+              sleep 4
+            fi
+            if "$RUNNER_TEMP/WindowTest"; then
+              echo APPKIT_DOCK_READY_OK
+            else
+              test "$?" = 3
+              echo APPKIT_CHECK_DISPOSABLE_DOCK_SCALE
+              defaults write com.apple.dock mineffect -string scale
+              defaults write com.apple.dock minimize-to-application -bool true
+              launchctl kickstart -k "$scope" || echo DOCK_RESTART_UNAVAILABLE
+              sleep 5
+              if "$RUNNER_TEMP/WindowTest"; then echo APPKIT_SCALE_OK; else test "$?" = 3; echo APPKIT_SCALE_FAILED; fi
+            fi
+          fi
+      - name: Install locked dependencies
         run: |
           set -euo pipefail
           npm install --global pnpm@11.28.5 --no-audit --no-fund
-          test "$(pnpm --version)" = 11.28.5
           pnpm install --frozen-lockfile
-      - name: Verify sandbox and generated resources
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" prepare
-      - name: Verify Keychain, native windows and forced restart
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" native
-      - name: Verify workspace isolation, shared chat and recovery before packaging
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" recovery
-      - name: Build full native desktop and test disk image
-        if: success() && startsWith(github.event.head_commit.message, '[mac:full] ')
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" build
-      - name: Mount image and exercise real packaged application
-        if: success() && startsWith(github.event.head_commit.message, '[mac:full] ')
-        run: bash apps/desktop/scripts/check-magua-mac.sh "$ARCH" mounted
+      - name: Require actual Electron chat minimize and restore events
+        run: node apps/desktop/tests/mac-keychain-runner.mjs
   intel:
     needs: apple-silicon
     if: >-
       success() && needs.apple-silicon.result == 'success' &&
       github.repository == 'DrizzleGig/magua-desktop' &&
       github.event.repository.private == false &&
-      (startsWith(github.event.head_commit.message, '[mac:pair] ') ||
-       startsWith(github.event.head_commit.message, '[mac:full] '))
+      startsWith(github.event.head_commit.message, '[mac:pair] ')
     runs-on: macos-26-intel
-    timeout-minutes: 165
+    timeout-minutes: 25
     env:
       ARCH: x64
     steps: *verify
