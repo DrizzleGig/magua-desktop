@@ -1,3 +1,4 @@
+"use strict";
 (() => {
   var __defProp = Object.defineProperty;
   var __export = (target, all) => {
@@ -2809,7 +2810,7 @@
   icons.tile = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><path d="M4 5h5v5H4z M15 4l5 1-1 5-5-1Z M4 15h5v5H4zM15 15h5v5h-5z"/></svg>';
   icons.smile = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v1m6-1v1M8.5 14q3.5 4 7 0"/></svg>';
 
-  // ../../../../src/packages/util/crypto/src/index.ts
+  // packages/util/crypto/src/index.ts
   function randomUUID() {
     const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const hex = Array.from(bytes, (byte, index) => {
@@ -2819,7 +2820,7 @@
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
-  // ../../../../src/packages/util/brand/src/index.ts
+  // packages/util/brand/src/index.ts
   function brandString(value) {
     return value;
   }
@@ -2827,7 +2828,7 @@
     return value;
   }
 
-  // ../../../../src/packages/util/values/src/partial-json.ts
+  // packages/util/values/src/partial-json.ts
   var SIMPLE_ESCAPES = {
     '"': '"',
     "\\": "\\",
@@ -3450,7 +3451,7 @@
     }
   };
 
-  // ../../../../src/packages/util/values/src/index.ts
+  // packages/util/values/src/index.ts
   function assertNever(value, context) {
     const rendered = JSON.stringify(value) ?? String(value);
     throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
@@ -3481,7 +3482,7 @@
     return value;
   }
 
-  // ../../../../src/packages/llm/llm/src/error.ts
+  // packages/llm/llm/src/error.ts
   var LLM_FAILURE_CODES = {
     ABORTED: {},
     ACCOUNT_QUOTA: {},
@@ -3556,7 +3557,7 @@
     "i"
   );
 
-  // ../../../../src/packages/llm/llm/src/message.ts
+  // packages/llm/llm/src/message.ts
   function createMessage(input) {
     return deepFreeze(structuredClone({
       ...input,
@@ -3585,7 +3586,7 @@
     return texts.join(options?.separator ?? "");
   }
 
-  // ../../../../src/packages/llm/llm/src/assembler.ts
+  // packages/llm/llm/src/assembler.ts
   var BlockAssembler = class {
     partials = /* @__PURE__ */ new Map();
     order = [];
@@ -3743,7 +3744,7 @@
     }
   };
 
-  // ../../../../src/packages/core/session/src/types.ts
+  // packages/core/session/src/types.ts
   function SessionSeq(value) {
     if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
       throw new TypeError(`SessionSeq must be a non-negative safe integer, got ${String(value)}`);
@@ -3752,7 +3753,7 @@
   }
   var SESSION_FORMAT_VERSION = 4;
 
-  // ../../../../src/packages/core/session/src/seq-ranges.ts
+  // packages/core/session/src/seq-ranges.ts
   function isStrictlyIncreasing(values) {
     return values.every((value, index) => index === 0 || value > values[index - 1]);
   }

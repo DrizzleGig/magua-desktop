@@ -1,3 +1,4 @@
+"use strict";
 (() => {
   // apps/mobile/ios/lab/transport.mjs
   async function fetch(url, request) {
@@ -481,17 +482,18 @@
   function restore(db, value, makeId, repair = true, reuse) {
     if (value.mode !== db.mode || !["roleplay", "novel"].includes(value.mode)) throw Error("\u8D44\u6599\u7A7A\u95F4\u4E0D\u7B26");
     if (db.mode === "novel") {
-      let check3 = function(id) {
+      let check4 = function(id) {
         if (!/^[a-f0-9]{32}$/.test(id) || ids.has(id)) throw Error("\u7AE0\u8282\u6807\u8BC6\u5F02\u5E38");
         ids.add(id);
       };
+      var check3 = check4;
       const ids = /* @__PURE__ */ new Set();
       const records = value.books.map(({ id, title, current, units }) => {
-        check3(id);
+        check4(id);
         if (typeof title !== "string" || !units.some((u) => u.id === current)) throw Error("\u4F5C\u54C1\u7F3A\u5C11\u7AE0\u8282");
         const old2 = db.records.find((b) => b.id === id);
         return { id, title, source: "", current, units: units.map((u) => {
-          check3(u.id);
+          check4(u.id);
           const { name, text, revision, notes } = u;
           if (text === null && reuse?.[u.id]) {
             const previous = old2?.units.find((t) => t.id === u.id);
