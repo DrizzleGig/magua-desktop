@@ -6,13 +6,14 @@
   const active = () => document.activeElement?.shadowRoot?.activeElement || document.activeElement
   const chat = () => document.querySelector('.handsetChat')?.shadowRoot
   const dialog = () => chat()?.querySelector('dialog[open]') || document.querySelector('#sheet[open]')
-  let client, composing, blockedTap
+  let client, composing, blockedTap, endingPage
   const edited = new WeakSet()
   const commits = new WeakMap()
   const touchesAction = event => event.composedPath().some(node => node.matches?.('button'))
 
   // Candidate text must not advance the manuscript revision or trigger a phone command.
   document.addEventListener('compositionstart', event => {
+    endingPage = null
     composing = event.composedPath()[0]
     commits.delete(composing)
   }, true)
@@ -28,7 +29,8 @@
       event.stopImmediatePropagation()
       return
     }
-    commits.delete(node)
+    if (node === endingPage) commits.set(node,node.value)
+    else commits.delete(node)
     const panel = node.closest('dialog')
     if (panel && !['agentDraft','input','memory','draft','longText','sample'].includes(node.id)) edited.add(panel.firstElementChild)
   }, true)
@@ -36,9 +38,21 @@
     const node = event.composedPath()[0]
     composing = null
     if (!input(node) || !node.isConnected) return
+    // The novel editor clears its own preedit marker on document bubble.
+    // An earlier synthetic input would be rejected, then mask the real commit.
+    if (node.id === 'page') { endingPage = node; return }
     node.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
     commits.set(node,node.value)
   }, true)
+  window.addEventListener('compositionend', event => {
+    const node = event.composedPath()[0]
+    if (!endingPage || node !== endingPage) return
+    endingPage = null
+    // Other writing modes may not generate their own final input.
+    if (!node.isConnected || commits.get(node) === node.value) return
+    node.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+    commits.set(node,node.value)
+  })
   document.addEventListener('pointerdown', event => {
     blockedTap = !!composing && touchesAction(event)
   }, true)

@@ -231,8 +231,15 @@ await until(()=>q('#title'))
 q('#title').value='月河来信'
 await click(d('create'))
 const page=await until(()=>q('#page'))
+checkpoint='ime-commit'
+page.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
+page.value='duchuan'
+page.dispatchEvent(new InputEvent('input',{isComposing:true,bubbles:true}))
+if(window.maguaIPhone.back()!==false||q('#count').textContent.trim()!=='0 字')return 'ime-candidate-mismatch'
 page.value=text
-page.dispatchEvent(new Event('input',{bubbles:true}))
+// No trailing input event. A cold relaunch must read back this exact text.
+page.dispatchEvent(new CompositionEvent('compositionend',{data:text,bubbles:true}))
+if(q('#count').textContent.trim()==='0 字')return 'ime-commit-mismatch'
 await until(()=>q('#status').textContent==='已存本机')
 if(!q('#bookQuestion'))return 'composer-missing'
 if(!q('.editorTitle #status')||!q('.editorTools')||q('#page').getBoundingClientRect().height<48)return 'editor-layout-mismatch'
