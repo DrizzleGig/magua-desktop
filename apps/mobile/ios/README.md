@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 This Swift and WKWebView app is for personal testing. It loads bundled pages and keeps four separate workspaces in the app sandbox. Use a Mac with Xcode and either an iPhone running iOS 16 or later or a compatible simulator. The project contains no credentials, certificates or personal writing. Use fictional content.
 
-Build 20010 keeps the original guest shelf and separates each account and workspace. The regular app works offline. Public sign-in is closed. Only the simulator lab connects to a local account service. Unsent drafts, to-do items, task checkpoints and model credentials stay on this device.
+The current project uses build number 20012. Local storage allows 40 MiB for the novel shelf and 8 MiB for each other workspace. Check the source and web asset hashes before comparing builds with the same number. The app keeps the original guest shelf and separates each account and workspace. The regular app works offline. Public sign-in is closed. Only the simulator lab connects to a local account service. Unsent drafts, to-do items, task checkpoints and model credentials stay on this device.
 
 ## Prepare the project from source
 

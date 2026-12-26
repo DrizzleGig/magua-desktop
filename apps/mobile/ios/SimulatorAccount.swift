@@ -25,7 +25,10 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         let handler = SimulatorAccount(endpoint:url, page:files.appendingPathComponent("index.html"), session:session)
         config.userContentController.addScriptMessageHandler(handler, contentWorld:.page, name:"maguaLab")
         let offline = ProcessInfo.processInfo.environment["MAGUA_LAB_OFFLINE"] == "1"
-        config.userContentController.addUserScript(WKUserScript(source:"window.maguaTestOffline=\(offline);\n"+script,
+        let stage = ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"] ?? ""
+        let transfer = ["seed","resume"].contains(stage) ? stage : ""
+        let setup = "window.maguaTestOffline=\(offline);window.maguaTestTransfer='\(transfer)';\n"
+        config.userContentController.addUserScript(WKUserScript(source:setup+script,
                                                                injectionTime:.atDocumentStart, forMainFrameOnly:true))
     }
 
@@ -59,6 +62,26 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
                 guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
                       let data = data, data.count <= 11_500_000, let body = String(data:data,encoding:.utf8) else {
                     replyHandler(nil,"联测服务不可用"); return
+                }
+                // Log only confirmed slot numbers, never an account, ticket or chapter.
+                if let stage = ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"],
+                   response.statusCode == 200, raw.contains("\"novelStage\""),
+                   let sent = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String:Any],
+                   let slot = sent["slot"] as? Int, sent["action"] as? String == "novelStage",
+                   let receipt = try? JSONSerialization.jsonObject(with: data) as? [String:Any],
+                   receipt["slot"] as? Int == slot {
+                    let log = FileManager.default.temporaryDirectory.appendingPathComponent("slots.txt")
+                    let previous = (try? String(contentsOf:log,encoding:.utf8)) ?? ""
+                    do {
+                        try (previous + "\(slot)\n").write(to:log,atomically:true,encoding:.utf8)
+                    } catch {
+                        replyHandler(nil,"联测记录写入失败"); return
+                    }
+                    if stage == "seed" && slot == 3 {
+                        // The host terminates this app before the reply can reach JavaScript.
+                        DispatchQueue.main.asyncAfter(deadline:.now()+90) { replyHandler(nil,"中断测试超时") }
+                        return
+                    }
                 }
                 replyHandler(["status":response.statusCode,"body":body],nil)
             }

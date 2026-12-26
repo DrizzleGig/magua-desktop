@@ -190,10 +190,16 @@
     for(const name of ['beforeinput','compositionstart','pointerdown','keydown']) {
       field.addEventListener(name,()=>{interrupted=true},{once:true})
     }
+    // Finish caret restoration in the opening task, after the shared cursor.
+    // A later frame must never collapse a new selection before paste/replace.
+    const canRestore = () => field.isConnected && restored && !interrupted &&
+      !composing && version()===mark.revision && field.selectionStart===field.selectionEnd
+    queueMicrotask(()=>{
+      if (canRestore()) field.setSelectionRange(mark.cursor,mark.cursor)
+    })
     requestAnimationFrame(()=>{
       if (!field.isConnected) return
-      if (restored && !interrupted && !composing) {
-        field.setSelectionRange(mark.cursor,mark.cursor)
+      if (canRestore() && field.selectionStart===mark.cursor) {
         field.scrollTop=Math.round(height()*mark.scroll)
       }
       requestAnimationFrame(()=>{ready=true})

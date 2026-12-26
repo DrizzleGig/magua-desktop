@@ -33,9 +33,9 @@ if [[ $# -ne 0 ]]; then
   phase=$1
 fi
 if [[ "$lab" == 1 && ( "$phase" == all || "$phase" == verify ) ]]; then
-  node --input-type=module -e '
+  MAGUA_LAB_FILE="$work/account.sqlite" node --input-type=module -e '
     import {service} from "./lab/server.mjs"
-    const server=service(":memory:",{signup:true})
+    const server=service(process.env.MAGUA_LAB_FILE,{signup:true,large:true,pages:true})
     server.listen(0,"127.0.0.1",()=>console.log(server.address().port))
   ' > "$work/port" &
   lab_pid=$!
@@ -130,8 +130,8 @@ if [[ -n "$upgrade" ]]; then
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist") == "$bundle" ]]
   [[ ! -e "$old/lab-client.js" && ! -e "$app/lab-client.js" ]]
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$old/Info.plist") == 20010 ]]
-  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20011 ]]
-  echo "Upgrade on a single simulator: $bundle, build 20010 to build 20011"
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20012 ]]
+  echo "Upgrade on a single simulator: $bundle, build 20010 to build 20012"
   for expected in seeded upgraded reopened; do
     case "$expected" in
       seeded) xcrun simctl install "$device" "$old" ;;
@@ -171,6 +171,7 @@ elif ids != json.loads(mark.read_text(encoding='utf-8')):
     raise SystemExit('Original library identities changed')
 PY
     echo "Same simulator, offline entry, original library verified ($expected)"
+    if [[ "$expected" == reopened ]]; then echo "Reading checkpoint and immediate replacement verified"; fi
   done
   exit 0
 fi
@@ -217,5 +218,39 @@ done
 if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
   for name in "${screens[@]}"; do
     test -s "$MAGUA_SCREENS/$name.png"
+  done
+fi
+
+if [[ "$lab" == 1 ]]; then
+  unset SIMCTL_CHILD_MAGUA_LAB_OFFLINE
+  mv "$home/tmp/result.txt" "$work/offline-reopened.txt"
+  test ! -e "$home/tmp/slots.txt"
+  for stage in seed resume; do
+    export SIMCTL_CHILD_MAGUA_LAB_TRANSFER="$stage"
+    xcrun simctl launch "$device" "$bundle"
+    for attempt in {1..220}; do
+      if [[ -s "$home/tmp/result.txt" ]]; then break; fi
+      if [[ "$stage" == seed && -f "$home/tmp/slots.txt" ]] && grep -qx 3 "$home/tmp/slots.txt"; then break; fi
+      sleep 1
+    done
+    xcrun simctl terminate "$device" "$bundle"
+    if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
+    if [[ -f "$home/tmp/slots.txt" ]]; then
+      echo "Durable $stage slots: $(tr '\n' ' ' < "$home/tmp/slots.txt")"
+    fi
+    if [[ "$stage" == seed ]]; then
+      test ! -s "$home/tmp/result.txt"
+      [[ $(cat "$home/tmp/slots.txt") == $'0\n1\n2\n3' ]]
+      echo 'Terminated after durable fourth block, before delivery of its receipt'
+    else
+      grep -qx resumed "$home/tmp/result.txt"
+      python3 - "$home/tmp/slots.txt" <<'PY'
+import pathlib, sys
+slots = [int(v) for v in pathlib.Path(sys.argv[1]).read_text().splitlines()]
+if len(slots) <= 4 or slots != list(range(len(slots))):
+    raise SystemExit('Duplicate or missing blocks after restart')
+print('Reauthenticated after revocation. Peer verified 3100002 characters and private draft isolation.')
+PY
+    fi
   done
 fi

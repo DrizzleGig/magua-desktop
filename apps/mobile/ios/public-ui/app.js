@@ -45,27 +45,79 @@ const field = (name,label,value='',multi=false) => '<label>'+esc(label)+(multi?'
 let mode, db, project, current, key='', working=false, friends
 let pending=0, writing=false, fault='', firstChange=true, session=0, request=0
 const replies = new Map()
+const shelfFailures=new Map([
+  ['LOW_SPACE','手机存储空间不足。新内容仍在本页，请先复制保留，腾出空间后点此重试。'],
+  ['TOO_LARGE','这个工作区超过本机保存上限。请先复制保留本次修改，原文件未替换。'],
+  ['CHANGED','本机已有不同版本，已停止覆盖。请先复制本页修改，再重新打开核对。'],
+  ['WRITE_FAILED','暂时无法确认保存。请先复制保留，再点此重试。']
+])
 window.maguaResult = (id,ok,response) => {
   const done = replies.get(id)
   if (!done) return
   replies.delete(id)
   if (ok) done.resolve(response)
+  else if(done.shelf&&shelfFailures.has(response))done.reject(Object.assign(Error(shelfFailures.get(response)),{code:response}))
   else done.reject(Error(response || '操作失败，请重试'))
 }
 window.maguaChunk=(id,part)=>replies.get(id)?.chunk?.(part)
+// A private port lets Android receive large saves without a synchronous bridge copy.
+// Always wait for the same disk acknowledgement, including when leaving the editor.
+let shelfWriter,rangeWriter=false
+const acknowledged=new WeakMap()
+function prepareFirstEdit(shelf,raw){
+  if(!rangeWriter||shelf.mode!=='novel'||!raw||raw.length<262144||raw.length>4194304||
+     !window.requestIdleCallback||!window.crypto?.subtle)return
+  const generation=shelf.generation
+  const unchanged=()=>shelf===db&&!pending&&!writing&&!fault&&generation===db.generation&&!acknowledged.has(shelf)
+  // Skip the optimization if input wins the race. Native storage still
+  // checks the generation AND the digest before reusing any text.
+  let retries=3
+  const schedule=()=>requestIdleCallback(prepare,{timeout:900})
+  async function prepare(idle){
+    if(idle.didTimeout||!unchanged())return
+    if(idle.timeRemaining()<Math.min(40,12+raw.length/160000)){
+      if(retries>0){retries--;setTimeout(schedule,120)}
+      return
+    }
+    try{
+      const literals=Book.androidBase(shelf,raw)
+      if(!literals?.size)return
+      const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))
+      if(unchanged())acknowledged.set(shelf,{generation,literals,stamp:btoa(String.fromCharCode(...new Uint8Array(bytes)))})
+    }catch{ /* Fall through to the normal full save. */ }
+  }
+  schedule()
+}
+if(typeof window.MaguaNative?.saveShelf==='function'){
+  window.addEventListener('message',e=>{
+    if(e.source!==null||!['magua-shelf-v1','magua-shelf-v2'].includes(e.data)||e.ports.length!==1)return
+    shelfWriter?.close()
+    shelfWriter=e.ports[0]
+    rangeWriter=e.data==='magua-shelf-v2'
+  })
+}
 function call(op,data={},chunk,signal) {
   return new Promise((resolve,reject)=>{
     const bridge=window.MaguaNative || window.webkit?.messageHandlers?.magua
     if(!bridge) throw Error('未连接本机存储')
     const id=++request
     if(signal?.aborted)return reject(Error('已停止'))
-    replies.set(id,{resolve,reject,chunk})
+    const shelf=op==='save'&&typeof window.MaguaNative?.saveShelf==='function'
+    replies.set(id,{resolve,reject,chunk,shelf})
     signal?.addEventListener('abort',()=>{
       if(!replies.delete(id))return
       void call('cancelReply',{target:id}).catch(()=>{})
       reject(Error('已停止，本次回复未记入聊天'))
     },{once:true})
-    try { bridge.postMessage(JSON.stringify({id,mode,op,vault:identity?.uid,...data})) }
+    try {
+      const msg={id,mode,op,vault:identity?.uid,...data}
+      if(op==='chatFrame')bridge.chatFrame(id)
+      else if(shelf&&shelfWriter&&(msg.text.length>=65536||msg.from!==undefined)){
+        const header=JSON.stringify({id,mode:msg.mode,vault:msg.vault??'',base:msg.base,from:msg.from})
+        shelfWriter.postMessage(header+'\n'+msg.text)
+      }else if(shelf)bridge.saveShelf(id,msg.mode,msg.vault??'',msg.base,msg.text)
+      else bridge.postMessage(JSON.stringify(msg))
+    }
     catch(e){replies.delete(id);reject(e)}
   })
 }
@@ -76,11 +128,18 @@ function error(text) {
   node.hidden=!text
   if(text && phone && modal.open)node.scrollIntoView({block:'nearest'})
 }
+const counts=new WeakMap()
 function status(){
   const el=$('#status')
-  if(el) el.textContent=fault?'保存失败':pending?'保存中':accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
+  const label=fault?'保存失败':pending?'保存中':accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
     current.sync.blocked?'请检查同步':current.sync.queued?'本机已存 · 待同步':'已同步':'已存本机'
-  if($('#count')) $('#count').textContent=Array.from(current.text).length+' 字'
+  if(el&&el.textContent!==label)el.textContent=label
+  const count=$('#count')
+  if(count){
+    if(!counts.has(count))counts.set(count,Book.characterCounter())
+    const value=counts.get(count)(current.text)+' 字'
+    if(count.textContent!==value)count.textContent=value
+  }
 }
 let saving=Promise.resolve()
 async function persist(){
@@ -92,21 +151,37 @@ async function persist(){
       while(pending) {
         const tick=pending
         const generation=db.generation+1
-        const text=JSON.stringify({...db,generation})
-        await call('save',{text,base:db.generation})
+        if(rangeWriter&&mode==='novel'&&db.records.reduce((sum,b)=>b.units.reduce((n,u)=>n+u.text.length,sum),0)>=262144){
+          const packed=Book.androidShelf(db,acknowledged.get(db))
+          const stamp=await call('save',{text:packed.text,from:packed.from,base:db.generation})
+          if(stamp)acknowledged.set(db,{generation,literals:packed.literals,stamp})
+        }else{
+          acknowledged.delete(db)
+          const text=JSON.stringify({...db,generation})
+          await call('save',{text,base:db.generation})
+        }
         db.generation=generation
         if(tick===pending) pending=0
+        if(fault&&$('#error').textContent===fault)error('')
         fault=''
       }
-    }catch{
-      fault='保存失败，文字仍在本页。请复制保留或点此重试'
+    }catch(e){
+      // A retry must work even if the previous write committed just before its read-back failed.
+      acknowledged.delete(db)
+      fault=shelfFailures.get(e.code)||'保存失败，文字仍在本页。请复制保留或点此重试'
       error(fault)
     }finally{writing=false;status()}
   })()
   return saving
 }
 function dirty(){
-  if(accountAPI&&identity&&scopes.includes(mode)){lastEdit=Date.now();report(mode,'待同步');soon()}
+  if(accountAPI&&identity&&scopes.includes(mode)){
+    lastEdit=Date.now()
+    if(notices[mode]!=='待同步')report(mode,'待同步')
+    const delay=mode==='novel'?pageDelay():0
+    if(!delay)soon()
+    else if(preedit!==writingPage)soon(delay)
+  }
   pending++;status();void persist()
 }
 if(window.maguaBrowser)window.addEventListener('beforeunload',event=>{
@@ -144,6 +219,7 @@ function closeSheet(){
   phone?.reset()
   pageNo++;clearTimeout(pulse)
   chosen=null
+  readingShelf=undefined
   review=incoming=null
   modal.close()
   modal.innerHTML=''
@@ -165,6 +241,14 @@ const accountAPI=window.MaguaAccount
 const scopes=['novel','roleplay']
 const notices={novel:'',roleplay:''}
 let scheduled,activeSync,lastEdit=0
+// Never delay a local save. Avoid cloning and sealing a large open shelf
+// between keystrokes. A long session still gets periodic confirmed snapshots.
+let writingPage,preedit,quietUntil=0,snapshotDue=0
+function pageDelay(){
+  if(!writingPage?.isConnected||writingPage!==document.activeElement)return 0
+  if(preedit===writingPage)return 1400
+  return Math.max(0,Math.min(quietUntil,snapshotDue)-Date.now())
+}
 let chatHold=''
 const bridgeHold='这台设备的聊天组件需要一起更新。请保留本机资料，更新应用后重试'
 let expiredOwner=null
@@ -217,6 +301,14 @@ async function exchange(owner,scope){
   // A failed local save must finish before a fresh cloud exchange.
   if(active&&pending&&!writing&&fault)await flush()
   if(identity!==owner||active!==(mode===scope)||active&&(db!==viewAtSend||!db||db.mode!==scope||pending||writing)){soon();return}
+  if(active&&scope==='novel'){
+    const wait=pageDelay()
+    if(wait){
+      if(preedit!==writingPage)soon(wait)
+      return
+    }
+    snapshotDue=0
+  }
   const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
   if(owner!==identity||paused(owner))return
   const opened=active?JSON.parse(raw):Book.open(scope,raw)
@@ -230,6 +322,7 @@ async function exchange(owner,scope){
     if(!currentShelf())throw Object.assign(Error('本机资料已变化'),{code:'SHELF_CHANGED'})
   }
   const result=await owner.sync(opened,Book.id,{
+    maxBytes:scope==='novel'?(Book.shelfLimit?.(scope)??8*1024*1024):undefined,
     load:()=>opened.pendingUpload,
     async save(value){
       ensureCurrent()
@@ -262,6 +355,13 @@ async function exchange(owner,scope){
   }
   if(!result){report(scope,'已同步','');return}
   const {next,updated,conflict}=result
+  // Do not replace the active editor with data the installed native bridge
+  // cannot persist. History and local drafts count towards the on-disk size.
+  if(scope==='novel'&&new TextEncoder().encode(JSON.stringify({...next,pendingUpload:undefined,generation:generation+1})).length>(Book.shelfLimit?.(scope)??8*1024*1024)){
+    report(scope,'本机容量不足 · 原稿已保留')
+    if(active)error('书架含历史和草稿，超过本机容量。请保留本机资料，检查应用版本和可用空间。')
+    return
+  }
   if(active&&updated&&(modal.open||friends?.editing()||Date.now()-lastEdit<1400||
     document.activeElement?.matches('textarea,input'))){
     report(scope,'有新内容，结束编辑后更新','正在核对记忆，请先结束编辑')
@@ -315,6 +415,10 @@ async function cycle(){
       if(owner===identity)waiting.delete(scope)
     }catch(e){
       if(owner!==identity)return
+      if(scope==='novel'&&e.code==='NOVEL_DEVICE_LIMIT'){
+        report(scope,'本机空间不足 · 在账号中按章阅读')
+        return
+      }
       if(e.code==='SHELF_CHANGED'){soon();return}
       if(e.code==='ACCOUNT_REAUTH_REQUIRED'||e.message==='账号或密码不正确，或登录已过期'||paused(owner)){requireLogin(owner);return}
       if(scope==='roleplay'&&e.code==='ROLEPLAY_UPGRADE_REQUIRED'){
@@ -338,8 +442,50 @@ if(accountAPI){
   window.addEventListener('focus',()=>soon(40))
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)soon(40)})
 }
-async function account(action){
+let readingShelf
+async function readCloud(action,i){
+  const owner=identity,at=pageNo
+  const valid=()=>owner===identity&&pageNo===at&&!mode
+  if(!owner?.openNovel||paused(owner))return account('devices')
+  try{
+    if(action==='library'){
+      const view=await owner.openNovel()
+      if(!valid())return
+      readingShelf={owner,view}
+      const books=view?.books.map((book,index)=>listing('cloud:contents',book.title,book.chapters.length+' 章',index)).join('')
+      return sheet('云端书架','<p>按章在线阅读。只读，不会改动本机稿。</p>'+(books||'<p>还没有分章书稿。</p>'))
+    }
+    if(readingShelf?.owner!==owner||!readingShelf.view)return account('devices')
+    const {view}=readingShelf
+    if(action==='contents')readingShelf.selected=i
+    const index=readingShelf.selected
+    const book=view.books[index]
+    if(!book)return
+    const ids=book.chapters
+    if(action==='contents'||action==='moreChapters'){
+      const start=action==='contents'?Math.max(0,Math.floor(ids.indexOf(book.current)/50)*50):i
+      const rows=ids.slice(start,start+50).map((id,n)=>listing('cloud:readChapter','第 '+(start+n+1)+' 章',book.current===id?'上次打开':'在线阅读',start+n)).join('')
+      return sheet(book.title,button('cloud:library','返回书架','flat')+
+        (start?button('cloud:moreChapters','前 50 章','flat',Math.max(0,start-50)):'')+
+        rows+(start+50<ids.length?button('cloud:moreChapters','更多章节','flat',start+50):''))
+    }
+    if(!ids[i])return
+    const unit=await view.read(book.id,ids[i])
+    if(!valid())return
+    sheet(unit.name,'<small>云端只读 · '+esc(book.title)+'</small><div id="remoteProse" class="bubble"></div>'+
+      button('cloud:moreChapters','返回目录','flat',Math.floor(i/50)*50)+
+      (i?button('cloud:readChapter','上一章','flat',i-1):'')+
+      (i+1<ids.length?button('cloud:readChapter','下一章','primary',i+1):''))
+    $('#remoteProse').textContent=unit.text
+  }catch(error){
+    if(!valid())return
+    if(paused(owner)){requireLogin(owner);return account('devices')}
+    sheet('暂时无法读取','<p>请检查网络，重新打开最新目录。本机内容没有改变。</p>'+button('cloud:library','重新打开书架','primary'))
+  }
+}
+async function account(action,i){
   if(mode)return
+  if(['library','contents','moreChapters','readChapter'].includes(action))return readCloud(action,i)
   if(action==='revoke'&&identity){
     return sheet('让其他设备重新登录','<p>其他设备登录后才能继续同步。这不会清除其本机书稿或离线解锁记录。当前设备继续使用。</p>'+button('cloud:confirmRevoke','退出其他设备的在线会话','primary wide'))
   }
@@ -360,7 +506,7 @@ async function account(action){
       '<label class="row"><input type="checkbox" id="rememberOffline"><span class="fill">允许在此设备离线解锁七天</span></label>'+
       button('cloud:renew','重新登录并同步','primary wide')+button('close','稍后再说','flat')+button('cloud:logout','退出账号','flat'))
     if(identity)return sheet('我的账号 · '+identity.id,'<p>长篇整书、已发聊天、备注、私聊记忆、个人昵称与头像自动同步。原著、未发草稿、模型密钥都留在本机。</p>'+
-      '<small>退出后只显示本机游客书架，登录同一账号后可继续。其他设备的离线缓存不受退出操作影响。</small>'+button('cloud:revoke','管理其他设备','flat')+button('cloud:logout','退出账号','wide'))
+      '<small>退出后只显示本机游客书架，登录同一账号后可继续。其他设备的离线缓存不受退出操作影响。</small>'+(identity.novelPages&&identity.openNovel?button('cloud:library','按章阅读云端书稿','primary wide'):'')+button('cloud:revoke','管理其他设备','flat')+button('cloud:logout','退出账号','wide'))
     let signup=false
     if(action==='devices'){
       sheet('登录与同步','<p role="status">正在检查麻瓜账号服务…</p>')
@@ -549,7 +695,7 @@ function queueSync(){
   clearTimeout(uploadTimer)
   uploadTimer=setTimeout(()=>{
     if(current!==unit||!unit.sync.automatic||!unit.sync.queued)return
-    if(working||uploading){queueSync();return}
+    if(working||uploading||pageDelay()){queueSync();return}
     uploading=syncUnit(unit).finally(()=>{uploading=null})
   },1400)
 }
@@ -566,6 +712,7 @@ async function syncUnit(unit){
   try{
     await flush()
     if(current!==unit||!ref.automatic||token!==identity||shelf!==db)return
+    if(pageDelay()){queueSync();return}
     const content=snap(),sent=JSON.stringify(content)
     const reply=JSON.parse(await call('relay',{request:{action:'save',session:token.token,doc:ref.doc,base:ref.rev,content}}))
     if(shelf!==db||unit.sync!==ref||identity!==token)return
@@ -624,7 +771,7 @@ async function library(){
     (view.map((s,i)=>listing('cloud:preview',s.title,s.name+' · 第 '+s.rev+' 版',i)).join('')||'<p>还没有已同步内容。</p>'))
 }
 async function cloud(action,i){
-  if(accountAPI)return account(action)
+  if(accountAPI)return account(action,i)
   if(window.maguaBrowser)return sheet('网页体验版','<p>仅在当前浏览器中保存。无痕模式、清除数据或浏览器回收空间可能让记录消失，请及时导出备份。建议只用虚构内容。</p><p>长篇在书架点「导入和备份」，好友在聊天列表点「备份」。支持在 Safari 的分享菜单中选择「添加到主屏幕」。进入后请先用虚构内容试写，主屏幕版的资料可能与原浏览器分开。本版没有云同步。自备密钥后，每次点确认才会把预览的内容直接发送给 DeepSeek，可能产生费用。</p>')
   if(phone&&window.maguaPublicTest){
     const fromSettings=!!modal.querySelector('[data-do="phone:display"]')
@@ -787,7 +934,7 @@ async function cloud(action,i){
     const r=Book.record(mode,s.title,s.source),u=r.units[0]
     Object.assign(u,{name:s.name,text:s.text||'',messages:s.messages||[],notes:s.notes||'',sync:{doc:meta.doc,rev:meta.rev}})
     const size=new TextEncoder().encode(JSON.stringify({...db,records:[r,...db.records]})).length
-    if(size>8*1024*1024-128)throw Error('本区空间不足，未改动原稿')
+    if(size>(Book.shelfLimit?.(mode)??8*1024*1024)-128)throw Error('本区空间不足，未改动原稿')
     db.records.unshift(r);project=r;dirty();closeSheet();room();return
   }else if(action==='offer'||action==='keep'){
     await service('offer',{link:link.id,doc:chosen.meta.doc,rev:chosen.meta.rev,archive:action==='keep'})
@@ -889,7 +1036,7 @@ async function wishes(verb,i){
       const record=Book.record('creative','愿望 '+item.id.slice(0,6))
       record.units[0].text=item.tool
       if(item.aliasCheck)record.units[0].aliasCheck=true
-      if(new TextEncoder().encode(JSON.stringify({...db,records:[record,...db.records]})).length>8*1024*1024-128)throw Error('本区空间不足，未另存')
+      if(new TextEncoder().encode(JSON.stringify({...db,records:[record,...db.records]})).length>(Book.shelfLimit?.(mode)??8*1024*1024)-128)throw Error('本区空间不足，未另存')
       db.records.unshift(record)
       dirty();await flush()
       if(ticket===pageNo){
@@ -926,7 +1073,15 @@ async function loadModel(){
  catch{device.reset();error('无法读取本机模型设置，手动写作仍可用')}
 }
 if(phone)document.documentElement.classList.add('handset')
-if(phone&&!appleUI)document.documentElement.classList.add('compactPhone')
+if(phone&&!appleUI){
+  document.documentElement.classList.add('compactPhone')
+  // The first tap can open a shadow root before its stylesheet is cached.
+  if(!document.querySelector('link[rel=preload][href="friends.css"]')){
+    const style=document.createElement('link')
+    style.rel='preload';style.as='style';style.href='friends.css'
+    document.head.append(style)
+  }
+}
 
 function phonePreferences(){
   phone.settings(!!mode,accountAPI||!window.maguaPublicTest?accountLabel():'账号与同步 · 当前仅本机')
@@ -955,7 +1110,7 @@ function phoneHome(){
       tool('phone:settings','settings','设置')+tool('cloud:devices','profile',accountLabel()||'账号与同步')+'</header>'+
       '<section class="home startSpace"><div class="greeting"><img src="magua.png" alt=""><h1>今天想聊点什么？</h1>'+
       '<div class="resumeRow">'+button('phone:continue',icon('pen')+'接着写')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div></div>'+
-      '<button type="button" class="showEntries">全部入口</button>'+
+      '<button type="button" class="showEntries" aria-label="收起键盘，显示全部入口">'+icon('back')+'全部入口</button>'+
       '<div class="portalRow">'+tiles+'</div>'+
       '<div class="quickTools">'+button('phone:tools',icon('phone')+'手机助手<small hidden></small>')+
       button('phone:guide',icon('guide')+'带我操作')+'</div>'+
@@ -975,6 +1130,30 @@ function phoneHome(){
     agent.fit(field)
     refreshTasks()
   })
+}
+// On a busy WebView two touch-down events can arrive before the first click.
+// Only honour the second one if the same shortcut actually opens the room.
+let chatPress
+function touchesComposer(e,field){
+  if(e.target===field)return true
+  if(e.clientY<=innerHeight-94)return false
+  // WebView may snap a touch in the gap to a nearby home action. Never
+  // turn a direct button tap into a focus request. Recheck the raw point
+  // against the actual chat field after the transition.
+  if(document.elementFromPoint(e.clientX,e.clientY)?.closest('button'))return false
+  return {x:e.clientX,y:e.clientY}
+}
+if(phone&&!appleUI){
+  screenRoot.addEventListener('pointerdown',e=>{
+    if(mode||!e.isTrusted||!e.isPrimary)return
+    const shortcut=e.target.closest('[data-do="phone:lastChat"]')
+    if(shortcut){chatPress={shortcut,at:e.timeStamp};return}
+    if(!chatPress)return
+    const elapsed=e.timeStamp-chatPress.at
+    if(elapsed>=0&&elapsed<=240)chatPress.focus=touchesComposer(e,$('#homePrompt'))
+    else chatPress=undefined
+  },true)
+  screenRoot.addEventListener('pointercancel',()=>{chatPress=undefined},true)
 }
 async function handsetAction(name){
   if(name==='guide'&&!mode)return sheet('带我操作',
@@ -1013,6 +1192,24 @@ async function handsetAction(name){
   }
   if(['profile','replies','lastChat'].includes(name)&&!mode){
     if(modal.open)closeSheet()
+    if(name==='lastChat'&&!appleUI){
+      // A second tap can still hit the landing page while the local chat is being read.
+      // Remember only a request for focus, never a message or a send action.
+      let requested=chatPress?.shortcut.isConnected&&chatPress.focus
+      chatPress=undefined
+      const field=$('#homePrompt')
+      const request=e=>{
+        if(!e.isTrusted||!field?.isConnected||!e.isPrimary)return
+        requested=touchesComposer(e,field)
+        if(requested)e.preventDefault()
+      }
+      screenRoot.addEventListener('pointerdown',request,true)
+      try{
+        await enter(2,true)
+        if(requested&&!document.hidden)friends?.focusDraft(requested)
+      }finally{screenRoot.removeEventListener('pointerdown',request,true)}
+      return
+    }
     await enter(2)
     return friends?.start(name)
   }
@@ -1073,17 +1270,20 @@ function home(){
   }
   window.scrollTo(0,0)
 }
-async function enter(i){
+async function enter(i,resumeChat=false){
   if(journal&&journal.current().version!==journal.current().written)await journal.current().flush()
   agent?.reset()
   if(modal.open)closeSheet()
-  await loadModel()
   if(accountAPI&&identity&&activeSync)await activeSync
   mode=modes[i]
-  try{db=Book.open(mode,await call('load'))}
+  try{
+    const [,data]=await Promise.all([loadModel(),call('load')])
+    db=Book.open(mode,data)
+    prepareFirstEdit(db,data)
+  }
   catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,guide,call,service,device,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',syncHold:accountAPI&&identity?chatHold:'',makeId:Book.id,
+    friends=window.MaguaFriends({db,guide,call,service,device,resumeChat,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',syncHold:accountAPI&&identity?chatHold:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined
@@ -1094,7 +1294,13 @@ async function enter(i){
           if(target==='settings'&&phone)phonePreferences()
         }
       }})
+    if(friends.ready){
+      const opening=friends
+      await opening.ready
+      if(friends!==opening)return
+    }
     screenRoot.inert=true
+    if(resumeChat)return friends.start('lastChat')
     return
   }
   catalogue()
@@ -1205,6 +1411,7 @@ function room(){
   if(phone&&!role){
     const nav=screenRoot.querySelector('nav')
     nav.lastElementChild.insertAdjacentHTML('beforebegin',button('phone:more',space[mode][3]+'工具','flat compactTools'))
+    const page=$('#page')
     const mark=db.phonePosition
     const shelf=db, editor=$('#page')
     window.maguaIPhone?.trackReading(editor,mark,u.id,()=>u.revision,position=>{
@@ -1215,7 +1422,17 @@ function room(){
       void persist()
     })
     if(mark?.unit===u.id&&mark.revision===u.revision&&Number.isInteger(mark.cursor)&&mark.cursor>=0&&mark.cursor<=u.text.length){
-      $('#page').setSelectionRange(mark.cursor,mark.cursor)
+      page.setSelectionRange(mark.cursor,mark.cursor)
+      if(!window.maguaIPhone?.trackReading&&Number.isFinite(mark.scroll)&&mark.scroll>=0)page.scrollTop=mark.scroll
+    }
+    if(page&&!appleUI){
+      writingScroll=page.scrollTop
+      followingTail=page.scrollHeight-page.clientHeight-writingScroll<=2
+      page.addEventListener('scroll',()=>{
+        if(!page.isConnected)return
+        writingScroll=page.scrollTop
+        followingTail=page.scrollHeight-page.clientHeight-writingScroll<=2
+      },{passive:true})
     }
   }
   status()
@@ -1404,7 +1621,7 @@ async function dispatch(action,i){
     case 'restore':Book.change(current,current.history[i],true);changed();break
     case 'transfer':{
       const allow=mode!=='roleplay'
-      sheet('导入和备份','<small>本区最多保存 8 MiB。快照包含对话、历史和未发送文字。'+(db.friends?'旧分线快照不含好友、群聊和好友原著。':'')+'明文文件请妥善保管。</small>'+
+      sheet('导入和备份','<small>本区最多保存 '+((Book.shelfLimit?.(mode)??8*1024*1024)/1048576)+' MiB。快照包含对话、历史和未发送文字。'+(db.friends?'旧分线快照不含好友、群聊和好友原著。':'')+'明文文件请妥善保管。</small>'+
         button('read',allow?'导入 TXT、Markdown 或本区快照':'导入本区快照')+
         (db.records.length?button('backup','导出本区快照'):''))
       return
@@ -1497,6 +1714,41 @@ async function dispatch(action,i){
   closeSheet()
   room()
 }
+// Avoid forcing layout in an IME input callback. Follow an insertion at the very
+// end only. Editing the middle of a chapter must not snap to its final line.
+let writingScroll=0,tailFrame,followingTail=false
+function followEnd(page){
+  cancelAnimationFrame(tailFrame)
+  tailFrame=requestAnimationFrame(()=>{
+    if(page.isConnected&&page!==preedit&&page===document.activeElement&&
+       page.selectionStart===page.value.length&&page.selectionEnd===page.selectionStart){
+      const bottom=page.scrollHeight-page.clientHeight
+      if(bottom-page.scrollTop>1)page.scrollTop=bottom
+      followingTail=true
+    }
+  })
+}
+if(phone&&!appleUI)window.addEventListener('resize',()=>{
+  const page=$('#page')
+  // Closing the keyboard while rereading above an end caret must not jump
+  // back down. Typing at that caret explicitly resumes following.
+  if(page&&followingTail&&page===document.activeElement)followEnd(page)
+})
+// A caret move without a keystroke should survive leaving the editor.
+function rememberWritingPosition(){
+  // The iPhone adapter owns its local scroll ratio, independently of the shared writing cursor.
+  if(window.maguaIPhone?.trackReading)return
+  const page=$('#page')
+  if(!phone||!window.MaguaNative||!current||!project||!page||mode!=='novel'||page.value!==current.text)return
+  const cursor=page.selectionStart,scroll=page.scrollTop
+  const mark=db.phonePosition
+  if(mark?.unit===current.id&&mark.revision===current.revision&&mark.cursor===cursor&&mark.scroll===scroll)return
+  db.phonePosition={unit:current.id,revision:current.revision,cursor,scroll}
+  db.resume={book:project.id,unit:current.id,revision:current.revision,cursor}
+  pending++;void persist()
+}
+document.addEventListener('focusout',e=>{if(e.target.id==='page')rememberWritingPosition()})
+window.addEventListener('maguaForeground',e=>{if(e.detail===false)rememberWritingPosition()})
 document.addEventListener('input',e=>{
   const {id,value}=e.target
   if(['bookQuestion','agentDraft','homePrompt','input'].includes(id)&&phone){
@@ -1513,7 +1765,15 @@ document.addEventListener('input',e=>{
   }else if(id==='page'){
     Book.change(current,value,firstChange)
     if(mode==='novel')db.resume={book:project.id,unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
-    if(phone)db.phonePosition={unit:current.id,revision:current.revision,cursor:e.target.selectionStart}
+    if(phone&&!appleUI){
+      if(mode==='novel'&&identity){
+        if(writingPage!==e.target||!snapshotDue)snapshotDue=Date.now()+12000
+        writingPage=e.target
+        quietUntil=Date.now()+1400
+      }
+      if(preedit!==e.target&&!e.isComposing)followEnd(e.target)
+    }
+    if(phone)db.phonePosition={unit:current.id,revision:current.revision,cursor:e.target.selectionStart,scroll:appleUI?e.target.scrollTop:writingScroll}
     firstChange=false
   }else if(id==='sample'||id==='memory')current.notes=value
   else if(id==='input'||id==='bookQuestion'){
@@ -1536,9 +1796,34 @@ async function run(action,i){
   finally{working=false;guide?.update()}
 }
 let composing=false
-document.addEventListener('compositionstart',e=>{if(e.target.closest('.agentBar'))composing=true})
-document.addEventListener('compositionend',()=>{composing=false})
-document.addEventListener('focusout',e=>{if(e.target.closest('.agentBar'))composing=false})
+for(const type of ['compositionstart','compositionend','focusout']){
+  document.addEventListener(type,e=>{
+    if(phone&&!appleUI&&e.target.id==='page'){
+      if(type==='compositionstart'){
+        preedit=e.target
+        cancelAnimationFrame(tailFrame)
+      }else{
+        if(preedit===e.target)preedit=undefined
+        if(type==='compositionend'){
+          followEnd(e.target)
+          if(writingPage===e.target)soon(pageDelay()||800)
+        }
+        if(type==='focusout'&&writingPage===e.target){
+          writingPage=undefined
+          soon()
+        }
+      }
+      return
+    }
+    if(!e.target.closest('.agentBar textarea'))return
+    composing=type==='compositionstart'
+    if(!appleUI){
+      e.target.toggleAttribute('data-composing',composing)
+      const send=e.target.closest('.agentBar').querySelector('[data-do="agent:send"],[data-do="agent:ask"]')
+      if(send)send.disabled=composing||send.dataset.do==='agent:send'&&!e.target.value.trim()
+    }
+  })
+}
 document.addEventListener('mousedown',e=>{
   if(e.target.closest('.agentBar button.primary')&&document.activeElement?.closest('.agentBar'))e.preventDefault()
 })
@@ -1570,6 +1855,7 @@ if(phone)window.maguaSelection=text=>{
   return true
 }
 home()
+if(phone&&!appleUI)window.MaguaNative?.homeMounted?.()
 if(phone)window.maguaIPhone?.connect({
   back:window.maguaBack, run, busy:()=>working||!!fault||!!pending,
   onHome:()=>!mode&&!modal.open&&!working&&!friends,

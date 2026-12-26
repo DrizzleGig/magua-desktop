@@ -20,6 +20,63 @@ try {
   const offline = window.maguaTestOffline === true
   const name = 'fiction_author', password = 'simulator-only-20010'
   const initial = '桥头的第二盏灯亮了。', added = '小舟把伞推向林溪。'
+  // Independent fixture. Exercise the real Swift file bridge and upload cache
+  // across simctl terminate; only the temporary lab can request these stages.
+  if (window.maguaTestTransfer) {
+    const seed = window.maguaTestTransfer === 'seed'
+    phase = 'transfer-login'
+    const connect = create => window.MaguaAccount('novel_transfer',password,create,{remember:false})
+    if (!seed) {
+      const other = await connect(false)
+      await other.revokeOthers()
+      if (await other.sync(Book.open('novel',null),Book.id)) return 'partial-visible'
+    }
+    const writer = await connect(seed)
+    if (!writer.novelLarge || !writer.novelPages || Book.shelfLimit('novel')!==40*1024*1024 ||
+        Book.shelfLimit('roleplay')!==8*1024*1024) return 'wrong-capacity'
+    const text='1'+'波'.repeat(3100001)
+    let token=960000
+    const native = (op, fields={}) => new Promise((resolve,reject)=>{
+      const id=++token, parent=window.maguaResult
+      const timeout=setTimeout(()=>{window.maguaResult=parent;reject(Error('timeout'))},45000)
+      window.maguaResult=(key,ok,value)=>{
+        if (key!==id) return parent(key,ok,value)
+        clearTimeout(timeout)
+        window.maguaResult=parent
+        if (ok) resolve(value)
+        else reject(Error('native storage'))
+      }
+      window.webkit.messageHandlers.magua.postMessage(JSON.stringify({id,op,mode:'novel',vault:writer.uid,...fields}))
+    })
+    if (seed) {
+      phase='transfer-save'
+      if (await native('load')) return 'unexpected-library'
+      const shelf=Book.open('novel',null)
+      const story=Book.record('novel','潮汐')
+      const unit=story.units[0]
+      unit.text=text
+      unit.revision=1
+      unit.input='留在本机的草稿'
+      shelf.records.push(story)
+      shelf.generation=1
+      await native('save',{base:0,text:JSON.stringify(shelf)})
+    }
+    phase='transfer-reload'
+    const shelf=JSON.parse(await native('load'))
+    const unit=shelf.records[0].units[0]
+    if (unit.text!==text || unit.input!=='留在本机的草稿') return 'local-mismatch'
+    phase='transfer-upload'
+    const reply=await writer.sync(shelf,Book.id)
+    if (seed) return 'interruption-missed'
+    if (reply?.next?.online?.rev!==1) return 'revision-mismatch'
+    phase='transfer-readback'
+    const reader=await connect(false)
+    const result=await reader.sync(Book.open('novel',null),Book.id)
+    const book=result?.next?.records[0]
+    if (book?.id!==shelf.records[0].id || book.units[0]?.id!==unit.id ||
+        book.units[0].text!==text || book.units[0].input) return 'reread-mismatch'
+    return 'resumed'
+  }
   let peer, base
   if (!offline) {
     phase = 'seed'

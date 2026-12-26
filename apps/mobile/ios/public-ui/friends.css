@@ -431,3 +431,20 @@ button:disabled{opacity:.6}
 :host(.handsetChat.compactPhone) #overlay .factEntry .row [data-act^="forgetFact:"]{color:var(--sub)}
 :host(.handsetChat.compactPhone) #overlay #factSearch{min-height:46px;border-radius:16px;background:var(--pale);border-color:transparent}
 :host(.handsetChat.compactPhone) #overlay #factSearch:focus{border-color:var(--rose)}
+@media(max-height:540px) and (max-width:540px){
+ :host(.handsetChat.compactPhone) #room .composer.longLine{padding:5px 10px max(4px,env(safe-area-inset-bottom));gap:2px 4px}
+ :host(.handsetChat.compactPhone) #room .composer.longLine textarea{max-height:clamp(88px,24dvh,100px);scroll-padding-block:8px}
+ :host(.handsetChat.compactPhone) #room .composer.longLine .draftQuote{padding-block:4px}
+ :host(.handsetChat.compactPhone) #room .composer [data-act=send]{min-height:44px}
+}
+:host(.handsetChat.compactPhone) #messages .earlier{
+ display:flex;margin:0 auto 8px;min-height:44px;padding:8px 18px;
+ background:var(--paper);border-radius:22px;color:var(--rose);font-size:14px
+}
+:host(.handsetChat.compactPhone) #room .composer textarea{touch-action:manipulation}
+:host(.handsetChat.compactPhone) #messages{overflow-anchor:none}
+:host(.handsetChat.compactPhone) #room .composer textarea:focus{box-shadow:inset 0 0 0 1px #8563da65}
+:host(.handsetChat.compactPhone) #room .composer [data-act=send]:disabled{opacity:.45}
+@media(max-height:330px){
+ :host(.handsetChat.compactPhone) #room .composer textarea{max-height:66px}
+}

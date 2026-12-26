@@ -20,7 +20,7 @@ class IPhoneExport(unittest.TestCase):
     def test_current_version_and_offline_target(self):
         info = plistlib.loads((project / "Info.plist").read_bytes())
         self.assertEqual(info["CFBundleShortVersionString"], "2.0.0")
-        self.assertEqual(info["CFBundleVersion"], "20011")
+        self.assertEqual(info["CFBundleVersion"], "20012")
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
         pbx = plistlib.loads((project / "Magua.xcodeproj/project.pbxproj").read_bytes())
@@ -111,6 +111,11 @@ class IPhoneExport(unittest.TestCase):
                        "safeAreaLayoutGuide", "keyboardLayoutGuide", "UIScreenEdgePanGestureRecognizer"):
             self.assertIn(marker, swift)
         self.assertEqual((project/"Shortcuts.swift").read_bytes(), (IOS/"Shortcuts.swift").read_bytes())
+        self.assertIn('mode == "novel" ? 40 * 1024 * 1024 : 8 * 1024 * 1024', swift)
+        self.assertIn("maguaNovelStorage=40", swift)
+        self.assertIn("maguaNovelStorage", (project/"web/book.js").read_text(encoding="utf-8"))
+        self.assertIn("novelStage", (project/"lab/client.js").read_text(encoding="utf-8"))
+        self.assertIn("novelPages", (project/"lab/server.mjs").read_text(encoding="utf-8"))
         self.assertIn("trackReading", (project/"web/app.js").read_text(encoding="utf-8"))
         self.assertIn("webViewWebContentProcessDidTerminate", swift)
         self.assertIn("replyIDs.removeAll()", swift)

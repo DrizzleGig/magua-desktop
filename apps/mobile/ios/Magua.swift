@@ -61,7 +61,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let saved=UserDefaults.standard.string(forKey:"writingStyle") ?? ""
         let style=Self.validStyle(saved) ? saved : "medium:normal"
         let calendar = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion:17,minorVersion:0,patchVersion:0))
-        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
+        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaNovelStorage=40;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
                                injectionTime:.atDocumentStart,forMainFrameOnly:true)
         config.userContentController.addUserScript(start)
         web = WKWebView(frame:.zero,configuration:config)
@@ -585,7 +585,8 @@ private enum Storage {
             generation = n
         }
         let data = Data(text.utf8)
-        guard op == "save", data.count <= 8 * 1024 * 1024, generation == base,
+        let limit = mode == "novel" ? 40 * 1024 * 1024 : 8 * 1024 * 1024
+        guard op == "save", data.count <= limit, generation == base,
               let next = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               next["generation"] as? Int == base+1, next["mode"] as? String == mode else { throw Problem.invalid }
         try data.write(to:file,options:[.atomic,.completeFileProtection])

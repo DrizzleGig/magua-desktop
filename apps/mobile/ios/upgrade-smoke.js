@@ -77,7 +77,31 @@ try {
   const reopened=last===two+extra
   if(!old&&(!reopened&&last!==two||before.records[0].units[0].text!==one))return 'old-text-mismatch'
   step='chapters'
-  await action('phone:continue')
+  if(reopened){
+    step='restore-selection'
+    if(before.phonePosition?.cursor!==2 || before.phonePosition.unit!==before.records[0].units[1].id)
+      return 'checkpoint-missing'
+    const selected=await new Promise(resolve=>{
+      const watcher=new MutationObserver(()=>{
+        const field=get('#page')
+        if(!field)return
+        watcher.disconnect()
+        queueMicrotask(()=>{
+          field.focus()
+          field.setSelectionRange(0,field.value.length)
+          requestAnimationFrame(()=>requestAnimationFrame(()=>{
+            // Replacing with the same text must not duplicate it or alter the old fixture.
+            const intact=field.value===last&&field.selectionStart===0&&field.selectionEnd===last.length
+            if(intact)field.setRangeText(last)
+            resolve(intact&&field.value===last)
+          }))
+        })
+      })
+      watcher.observe(document.body,{childList:true,subtree:true})
+      get('[data-do="phone:continue"]').click()
+    })
+    if(!selected)return 'selection-collapsed'
+  }else await action('phone:continue')
   if(old){
     await type(()=>get('#title'),'街角邮局')
     await action('create')
@@ -92,6 +116,16 @@ try {
     if(!reopened)await type(()=>get('#page'),two+extra)
   }
   await wait(async()=> (await load('novel'))?.records[0]?.units[1]?.text===(old?two:two+extra))
+  if(!old&&!reopened){
+    step='checkpoint'
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+    const editor=get('#page')
+    editor.focus()
+    editor.setSelectionRange(2,2)
+    editor.dispatchEvent(new Event('select'))
+    window.dispatchEvent(new CustomEvent('maguaForeground',{detail:false}))
+    await wait(async()=> (await load('novel'))?.phonePosition?.cursor===2)
+  }
   await action('back')
   await wait(()=>get('#screen.shelf'))
   await action('back')
