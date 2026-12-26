@@ -20,7 +20,10 @@ class ReleasePlan(unittest.TestCase):
                 scratch = Path(work) / "swift cache"
                 args = [str(source), "--scratch-path", str(scratch), "--arch", cpu,
                         "--output-directory", str(Path(work) / "helper")]
-                with patch.object(helper, "publish") as publish, patch.object(subprocess, "run") as run:
+                # platform.machine() can itself spawn a Windows version query. Keep it
+                # independent of the fake Swift process, even on a cold Python interpreter.
+                with patch.object(helper.platform, "machine", return_value=cpu), \
+                        patch.object(helper, "publish") as publish, patch.object(subprocess, "run") as run:
                     with patch.object(sys, "argv", args + ["--swift-only"]):
                         helper.main()
                     invocation = run.call_args

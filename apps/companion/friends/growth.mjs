@@ -1,5 +1,6 @@
 // Private facts are derived only from messages the author actually sent, after consent.
 // Store message ids for revocation. No second copy of a private fact in an index or summary.
+const temporary=/(?:就今天|仅这次|就这次|只限今天|这回先|这一次先|这次先|今天先|只这一次|仅限这次|只限这回|只限这一次|只是这次|就今晚|今晚先|只限今晚|今天例外|平时不用这样)/u
 const excluded=/(?:密码|口令|密钥|验证码|电话|住址|身份证|银行卡|手机号|不要记|别记|不用记|不许记|忘记|忘掉|保密|秘密|https?:|[a-z0-9_-]{16}|\d{6}|@|病历|诊断|卡号|住在|定位|邮箱|护照|支付|登录码|令牌|API\s*key|[０-９]{6})/iu
 // Only a complete, named activity can change a plan. "改到周六" alone is ambiguous.
 function appointment(line){
@@ -18,14 +19,20 @@ function fact(text){
  const candidate=rename?.[1]??line.match(/^(?:我叫|以后叫我|请叫我|现在叫我|改叫我|以后请叫我)([\p{L}·]{1,15})$/u)?.[1]
  if(candidate&&/吗|呢|什么|或者|还是|不叫|如果|试试|也行|看看|再说|开玩笑|可以|可能|也许|大概|或许|要不|要不要|怎么样|好吗/u.test(candidate))return
  if(rename)return ['称呼','name','rename',candidate]
- if(/(?:吗|么|嘛|呢|吧)$/u.test(line))return
- if(candidate)return ['称呼','name','rename',candidate]
  const style=line.match(/^(?:以后|下次|今后)(?:请|你)?(?:回复|回我|说话|聊的时候)?(简短点|短一点|别太长|详细一点|多说点|展开说|别老反问|别总问我问题|别一直追问|少反问|少问点|多问点|多问我几句|先听我说完|等我说完再给建议|先别急着给建议|先给我个办法|直接给我建议)(?:就好|吧)?$/u)
  if(style)return ['相处习惯',/问/u.test(style[1])?'style:ask':/听|建议|办法/u.test(style[1])?'style:listen':'style:length']
+ if(/(?:吗|么|嘛|呢|吧)$/u.test(line))return
+ if(candidate)return ['称呼','name','rename',candidate]
  if(/^(?:以后|请|以后请|我希望你)?(?:说话简短一点|回复短一点|少问一点|多说一点|慢慢说|先听我说|别急着给建议|说话直接一点|多用表情|少用表情|不用每次都反问|别每句都反问|别总追问|可以多问我一点|让我先说完|少给建议)$/u.test(line)){
    return ['相处习惯',/表情/u.test(line)?'style:emoji':/说话简短|回复短|多说/u.test(line)?'style:length':/追问|反问|多问/u.test(line)?'style:ask':'style:listen']
  }
- const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u)
+ const progress=line.match(/^(?:我)?(?:今天|刚刚|刚|终于|已经)?(?:把)?《([^《》]{1,30})》[，, ]*(?:我)?(?:今天|刚刚|刚|终于|已经|又)?(?:写|更|更新)到(?:了)?(?:第[一二三四五六七八九十百千万零〇两0-9]{1,8}章|[一二三四五六七八九十百零两0-9]{1,5}万字|[0-9]{1,4}\.[0-9]{1,2}万字)(?:了)?[呀啦]?$/u)
+ if(progress)return ['写作近况','writing:'+progress[1]]
+ // An explicit revision of a named chapter supersedes the earlier status
+ // for that book. Intentions and questions are not completed work.
+ const revision=line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了)$/u)
+ if(revision)return ['写作近况','writing:'+revision[1]]
+ const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u)
  if(writing)return ['写作近况','writing:'+writing[1]]
  const chapter=line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:刚|终于|已经)?(?:写完|修完|改完|更完|发出|发布)了$/u)
    ||line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:写完|修完|改完|更完|发布)了《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章$/u)
@@ -95,7 +102,7 @@ export function relationship(room,priorIds){
    }
    byTopic.delete(key)
    if(!hidden.has(id)&&action!=='cancel'&&action!=='retire'){
-     const item={id,text,kind,index:i,topic:key.split(':')[1]}
+     const item={id,text,kind,index:i,topic:key.includes(':')?key.slice(key.indexOf(':')+1):undefined}
      if(action==='rename')item.alias=day
      else if(action)item.day=day
      byTopic.set(key,item)
@@ -161,12 +168,38 @@ export function listeningStyle(room,context=relationship(room)){
  return ''
 }
 // Use the last explicit choice, including a change of mind in one burst of messages.
+export const switchTopic=/^(?:算了[，, ]*)?(?:换个话题|说点别的|咱们聊点别的|先不聊这个|聊点别的|当我没说)(?:吧|了|啦)?[。！!～~\s]*$/u
+const topicBreak=/(?:^|[，,。！!\s])((?:换个话题|先不聊这个|说点别的|当我没说)(?:吧|了|啦)?)[，,。！!\s]+/u
+function lastTopicBreak(text){
+ let last
+ for(const match of text.matchAll(new RegExp(topicBreak,'gu')))last=match
+ return last
+}
+// Keep recall and the actual request on the same side of an explicit topic change.
+export function recentTurn(history,context){
+ const recent=[]
+ for(let i=history.length-1;i>=0&&history[i][0]==='self'&&recent.length<4;i--){
+   const [,text,id]=history[i]
+   if(context.hidden.has(id))continue
+   const change=lastTopicBreak(text)
+   if(change){
+     const rest=text.slice(change.index+change[0].length).trim()
+     if(rest)recent.unshift(rest)
+     recent.unshift(change[1])
+     break
+   }
+   recent.unshift(text)
+   if(switchTopic.test(text.trim()))break
+ }
+ return recent
+}
 export function responseChoice(text){
  let mode=''
  for(const clause of text.split(/[。，,！!；;\n]|不过|但是|还是/u)){
    if(/^(?:算了|当我没说|换个话题|说点别的|先不聊这个)/u.test(clause.trim()))mode=''
-   else if(/让我吐槽|只想有人听|陪我待会|听我讲讲|先陪陪我|先听我说就好|听我说就行|不求解决|先听我说|只想(?:聊聊|说说|吐槽|发发牢骚)|听我(?:说说|吐槽)|(?:别|不要|不用|不想|不需要|不必).{0,8}(?:建议|办法|劝我|安慰我|怎么办|分析|想想|出主意|解决|支招)/u.test(clause))mode='listen'
-   else if(/给我支个招|陪我捋捋|帮我捋一捋|替我想个办法|你会怎么(?:选|办|写)|有啥办法/u.test(clause))mode='help'
+   else if(/让我吐槽|陪我缓一缓|先让我倒倒苦水|只想有人听|陪我待会|听我讲讲|先陪陪我|先听我说就好|听我说就行|不求解决|先听我说|只想(?:聊聊|说说|吐槽|发发牢骚)|听我(?:说说|吐槽)|(?:别|不要|不用|不想|不需要|不必).{0,8}(?:建议|办法|劝我|安慰我|怎么办|分析|想想|出主意|解决|支招)/u.test(clause))mode='listen'
+   else if(/听我(?:把话)?说完就(?:好|行)|不是要你出主意|不是让你想办法|先听我讲就行|只想让你听我说|别急着分析|先别帮我想办法|我只想说出来/u.test(clause))mode='listen'
+   else if(/给我支个招|咱俩一起想想|帮我理理思路|陪我捋捋|帮我捋一捋|替我想个办法|你会怎么(?:选|办|写)|有啥办法|想听你说说办法/u.test(clause))mode='help'
    else if(/(?:怎么(?:办|做)|给(?:我)?(?:一点|点|个)?(?:建议|办法)|帮我(?:想想|分析|出个主意)|该如何|想听听你的建议)/u.test(clause))mode='help'
  }
  return mode
@@ -175,8 +208,8 @@ export function responseChoice(text){
 function firstPart(room,i,context){
  const line=room.messages[i],prior=room.messages[i-1]
  if(line?.[0]!=='self'||prior?.[0]!=='self'||prior[2]===room.learning||context.hidden.has(prior[2]))return
- if(/^(?:先听我说就好|听我说就行|我只想吐槽|先听我说就行)[呀啊啦。！!～~\s]*$/u.test(line[1].trim())&&
-    /^(?:这招没用|这个办法不行|这样没用)[啊呀。！!～~\s]*$/u.test(prior[1].trim()))return prior[2]
+ if(/^(?:先听我说就好|先听我讲就行|听我说就行|我只想吐槽|先听我说就行|听我(?:把话)?说完就(?:好|行)|我只想让你听我说)[呀啊啦。！!～~\s]*$/u.test(line[1].trim())&&
+    /^(?:这招没用|这个办法不行|这样没用|不是要你出主意|不是让你想办法)[啊呀。！!～~\s]*$/u.test(prior[1].trim()))return prior[2]
 }
 // Link clear feedback to the immediately preceding exchange. No stored profile or inferred intimacy.
 export function recentFeedback(room,context=relationship(room)){
@@ -204,7 +237,7 @@ export function recentFeedback(room,context=relationship(room)){
      continue
    }
    if(author!=='self')return
-   if(context.hidden.has(id)||excluded.test(text))break
+   if(context.hidden.has(id)||excluded.test(text)||temporary.test(text)||switchTopic.test(text.trim())||topicBreak.test(text))break
    if(answered){turn.unshift(text);continue}
    if(feedback)return
    const line=text.trim().replace(/[呀啊啦。！!～~\s]+$/u,'')
@@ -212,9 +245,9 @@ export function recentFeedback(room,context=relationship(room)){
    if(firstPart(room,i,context)){
      feedback={id,mode:'listen',corrected:true}
      i--
-   }else if(/^(?:这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我说就好|听我说就行|我只想吐槽)$/u.test(line))feedback={id,mode:'listen',corrected:true}
-   else if(/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了)$/u.test(line))feedback={id,mode:'help'}
-   else if(/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好)$/u.test(line))feedback={id,mode:'listen'}
+   }else if(/^(?:不是让你想办法|不是要你出主意|这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我讲就行|先听我说就好|听我说就行|我只想吐槽)$/u.test(line))feedback={id,mode:'listen',corrected:true}
+   else if(/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了|你这么一说我知道怎么写了)$/u.test(line))feedback={id,mode:'help'}
+   else if(/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好|听我说完舒服多了)$/u.test(line))feedback={id,mode:'listen'}
    else if(responseChoice(text))return
  }
  if(!feedback||!turn.length||responseChoice(turn.join('\n'))!==(feedback.corrected?'help':feedback.mode))return
@@ -227,13 +260,17 @@ export function recentFeedback(room,context=relationship(room)){
 export function supportMode(room,context=relationship(room)){
  if(!room.learning||room.members.length!==1||context.turns<2||
    context.facts.some(f=>f.kind==='相处习惯'&&f.topic==='listen'))return ''
- let finished=false,sampled=0,matched=0,mode='',turn=''
+ let finished=false,sampled=0,matched=0,mode='',turn='',closed=false
  for(let i=room.messages.length-1;i>=0&&sampled<6;i--){
    const [author,text,id]=room.messages[i]
    if(id===room.learning||context.hidden.has(id))break
    if(author==='self'){
-     if(!finished||excluded.test(text)||turn)continue
-     turn=responseChoice(text)
+     if(!finished||closed)continue
+     if(excluded.test(text)||temporary.test(text)){turn='';closed=true;continue}
+     if(switchTopic.test(text.trim())){closed=true;continue}
+     const change=lastTopicBreak(text)
+     if(!turn)turn=responseChoice(change?text.slice(change.index+change[0].length):text)
+     if(change)closed=true
      continue
    }
    if(author!==room.members[0])continue
@@ -243,6 +280,7 @@ export function supportMode(room,context=relationship(room)){
      if(turn){mode=turn;matched++}
    }
    turn=''
+   closed=false
    finished=true
  }
  if(finished&&sampled<6&&turn&&(!mode||mode===turn)){matched++;mode=turn}
@@ -254,16 +292,36 @@ export function supportStyle(room,context=relationship(room)){
  if(mode==='help')return '最近几次遇到难题时，你想一起想办法。下次卡住时，先商量一个小办法，想倾诉时就听你说。'
  return mode==='listen'?'最近几次聊烦心事时，你都想先被听见。再聊到烦心事，先听你说，想要办法时再一起想。':''
 }
+// Resolve “那这本呢” only across one unambiguous exchange. Never guess from
+// the last updated book, a character's own words or an earlier consent period.
+function priorBook(room,context,end){
+ const titles=new Set()
+ let answered=false
+ for(let i=end-1;i>=0&&end-i<=10;i--){
+   const [author,text,id]=room.messages[i]
+   if(id===room.learning||context.hidden.has(id))break
+   if(author!=='self'){
+     if(answered)break
+     answered=true
+     continue
+   }
+   if(excluded.test(text)||switchTopic.test(text.trim())||topicBreak.test(text))return
+   if(answered)for(const [,name] of text.matchAll(/《([^《》]{1,30})》/gu))titles.add(name)
+ }
+ if(titles.size===1)return [...titles][0]
+}
 export function recall(room,context=relationship(room),kind='reply'){
  const facts=context.facts.filter(f=>!room.pins?.includes(f.id))
- const query=[]
- for(let i=room.messages.length-1;i>=0&&query.length<4;i--){
-   const [sender,text,id]=room.messages[i]
-   if(sender!=='self'&&query.length)break
-   if(sender==='self'&&!context.hidden.has(id))query.push(text.slice(-240))
- }
- const latest=query.join('\n')
+ let end=room.messages.length
+ while(end&&room.messages[end-1][0]!=='self')end--
+ const query=recentTurn(end===room.messages.length?room.messages:room.messages.slice(0,end),context)
+ const latest=query.map(text=>text.slice(-240)).join('\n')
  const books=new Set(Array.from(latest.matchAll(/《([^《》]{1,30})》/gu),m=>m[1]))
+ const follows=kind==='reply'&&!books.size&&/(?:这|那)本(?:书|小说)?(?:呢|的?进度|写)|(?:上次|上回|之前|我)?写到(?:哪|第几章)/u.test(latest)
+ if(follows){
+   const title=priorBook(room,context,end)
+   if(title)books.add(title)
+ }
  const score=f=>{
    const exact=f.topic&&latest.includes(f.topic)
    if(exact)return 10
@@ -273,15 +331,17 @@ export function recall(room,context=relationship(room),kind='reply'){
    if(['偏好','约定','你叮嘱的事'].includes(f.kind)&&f.topic?.length>=3){
      for(let i=0;i+1<f.topic.length;i++)if(latest.includes(f.topic.slice(i,i+2)))return 7
    }
-   if(f.kind==='写作近况'&&(kind==='hello'||/写|书|小说|进度|章/u.test(latest)))return 5
+   if(f.kind==='写作近况'&&books.has(f.topic))return 10
+   if(f.kind==='写作近况'&&!follows&&(kind==='hello'||/写|书|小说|进度|章/u.test(latest)))return 5
    if(f.kind==='约定'&&(kind==='hello'||/说好|约好|约定|答应/u.test(latest)))return 4
    if(f.kind==='偏好'&&/喜欢|吃|喝|偏好/u.test(latest))return 3
    if(f.kind==='你叮嘱的事'&&/叮嘱|要你记|让你记/u.test(latest))return 3
    return 0
  }
  // Only include relevant background. A direct request to recall memories may span topics.
- const broad=/还记得|你记得|你知道我|记住了什么/u.test(latest)
- return facts.filter(f=>f.kind!=='写作近况'||!books.size||books.has(f.topic)).reverse().map(f=>({f,rank:score(f)})).filter(({rank})=>rank||broad)
+ const progressOnly=books.size&&/写到|更到|更新到|进度|第几章|多少万字/u.test(latest)
+ const broad=!follows&&!progressOnly&&/还记得|你记得|你知道我|记住了什么/u.test(latest)
+ return facts.filter(f=>f.kind!=='写作近况'||(!books.size&&!follows)||books.has(f.topic)).reverse().map(f=>({f,rank:score(f)})).filter(({rank})=>rank||broad)
    .sort((a,b)=>b.rank-a.rank).slice(0,8).map(({f})=>[f.kind,f.text])
 }
 export function forget(room,id){

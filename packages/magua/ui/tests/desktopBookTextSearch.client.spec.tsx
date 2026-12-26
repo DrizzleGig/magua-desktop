@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { BookTextSearch } from '../src/client/desk/BookTextSearch.tsx'
-import { chapterTail } from '../src/client/desk/manuscript-preview.ts'
+import { chapterTail, editedWords, manuscriptHitHeight } from '../src/client/desk/manuscript-preview.ts'
 import { useDesk } from '../src/client/desk/Foundation.tsx'
 import { runLeaveGuard } from '../src/client/workspace/leave-guard.ts'
 
@@ -60,4 +60,33 @@ it('uses bounded pages and can return to the start of the same book',async()=>{
   fireEvent.click(await screen.findByText('bodySearchMore'))
   fireEvent.click(await screen.findByText('back'))
   await waitFor(()=>expect(searchBook.mock.calls.map(args=>args[3])).toEqual([0,20,0]))
+})
+
+it('counts appended words without changing the library rules on mixed Unicode and replacements',()=>{
+  const count=(s:string)=>[...s.replace(/\s/gu,'')].length
+  const saved='河'.repeat(1_100_000)+'🌉渡口'
+  for(const [before,after] of [[saved,saved+' 归来\n🌉　'],[saved,saved.slice(0,-1)],['灯','船'],
+    ['\uD800 ','\uD800 \n\uDC00'],['\uD800','\uD800🌉'],['甲','甲\t\t'],['','🌉\n乙']] as const){
+    expect(editedWords(before,count(before),after)).toBe(count(after))
+  }
+})
+
+it('measures a late search hit from its hard line without laying out half a million characters',()=>{
+  const text='船上的人还没有回来。\n'.repeat(51000)+'楼上的灯亮了。明天\n渡口'
+  const laidOut:number[]=[]
+  const height=(s:string)=>s.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/4))*41.5,15)
+  const end=text.indexOf('明天')
+  const result=manuscriptHitHeight(text,end,height(text),part=>{laidOut.push(part.length);return height(part)})
+  expect(result).toBe(height(text.slice(0,end)))
+  expect(Math.max(...laidOut)).toBeLessThan(20)
+  expect(manuscriptHitHeight(text,text.length,123,()=>{throw Error('no probe')})).toBe(123)
+})
+
+it('handles a wrapped paragraph, blank lines, a final newline and a hit in the middle of a line',()=>{
+  const height=(s:string)=>s.split('\n').reduce((n,line)=>n+Math.max(1,Math.ceil(line.length/7))*31,7)
+  for(const text of ['灯塔'.repeat(120),'第一章\n\n\n窗外的那艘船\n','开头\n船'.repeat(21)+'\n\n']){
+    for(let end=1;end<=text.length;end++){
+      expect(manuscriptHitHeight(text,end,height(text),height)).toBe(height(text.slice(0,end)))
+    }
+  }
 })

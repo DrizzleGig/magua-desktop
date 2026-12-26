@@ -57,6 +57,32 @@ if(kind==='browser'){
  const css=join(out,'app.css')
  writeFileSync(css,readFileSync(css,'utf8')+'\n.web-links{display:flex;gap:24px;justify-content:center;margin:12px 0}.web-links a{display:inline-flex;align-items:center;min-height:44px;color:var(--accent);font-size:14px;text-underline-offset:4px}.web-links a:focus-visible{outline:2px solid currentColor}\n')
 }
+if(kind==='public'&&process.argv[4]==='--android-qa'){
+ // Keep the three existing script scopes, order and CSP. Reduce WebView parsing
+ // without changing the published, desktop or iOS bundles.
+ for(const file of ['book.js','friends.js','app.js']){
+   const path=join(out,file)
+   const {code}=esbuild.transformSync(readFileSync(path,'utf8'),{
+     target:'es2022',minify:true,charset:'utf8',legalComments:'inline'
+   })
+   writeFileSync(path,code)
+ }
+ // Build smaller copies from the existing artwork. Keep original assets,
+ // public builds, avatar crops and the private user's media untouched.
+ const sharp=require(require.resolve('sharp',{paths:[join(root,'apps/web')]}))
+ // Avoid decoding the full desktop icon on the Android splash screen.
+ await sharp(join(root,'apps/desktop/resources/icon-windows.png')).resize(256,256,{fit:'contain',background:'#0000'}).png().toFile(join(out,'qa-icon.png'))
+ // Start decoding the default chat scene after the landing page can paint.
+ // Only a bundled asset is warmed. No conversation or account is opened.
+ const boot=join(out,'app.js')
+ writeFileSync(boot,readFileSync(boot,'utf8')+"\n;window.requestIdleCallback?.(()=>{if(!document.hidden&&document.querySelector('#homePrompt')){const img=new Image();img.src='ferry.png';img.decode().catch(()=>{})}})\n")
+ for(const [name,width] of [['magua.png',256],['ferry.png',864],['roleplay-scene.png',1152],['launcher-atlas.png',960]]){
+   const file=join(out,name)
+   const compact=await sharp(readFileSync(file)).resize({width,withoutEnlargement:true}).png({palette:true,quality:95,effort:3}).toBuffer()
+   writeFileSync(file,compact)
+ }
+ html=html.replace('<link rel="stylesheet" href="app.css">','<link rel="stylesheet" href="app.css">\n  <link rel="preload" as="image" href="magua.png">\n  <link rel="preload" as="style" href="friends.css">')
+}
 writeFileSync(join(out,'index.html'),html)
 if(kind==='browser'){
  const hash=createHash('sha256')

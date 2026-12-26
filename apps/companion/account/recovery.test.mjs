@@ -135,13 +135,44 @@ test('desktop and mobile retain both withdrawals after upload, sign-out, and ano
 })
 
 function mobileExchange(src,env,run){
+ const storage=src.indexOf('let localPages')
+ const select=src.indexOf('async function selectPage(',storage)
+ assert.ok(storage>0&&select>storage)
+ const editing=src.indexOf('let writingPage,')
+ const afterEditing=src.indexOf('let chatHold=',editing)
  const guard=src.indexOf('const bridgeHold=')
  const report=src.indexOf('function report(',guard)
  const start=src.indexOf('async function exchange(')
  const end=src.indexOf('async function cycle(',start)
- assert.ok(guard>0&&report>guard&&start>report&&end>start)
- return run(src.slice(guard,report)+src.slice(start,end)+'\nexchange',env)
+ assert.ok(editing>0&&afterEditing>editing&&guard>=afterEditing&&report>guard&&start>report&&end>start)
+ return run(src.slice(storage,select)+src.slice(editing,afterEditing)+'\n'+src.slice(guard,report)+src.slice(start,end)+'\nexchange',env)
 }
+
+test('Android preedit never uploads, confirmed bursts wait for idle with a deadline and blur releases the delay',async()=>{
+ const {readFileSync}=await import('node:fs')
+ const {createContext,runInContext}=await import('node:vm')
+ const src=readFileSync(new URL('../../mobile/web/app.js',import.meta.url),'utf8')
+ const sent=[],delays=[]
+ const owner={roleplaySync:2,async sync(db){sent.push(db.mode);return null}}
+ const ctx={identity:owner,mode:'novel',db:{mode:'novel',generation:2},pending:0,writing:false,Book:{id},
+   document:{activeElement:{isConnected:true}},Date:{now:()=>5000},soon:ms=>delays.push(ms),report(){}}
+ const send=mobileExchange(src,createContext(ctx),runInContext)
+ const edit=runInContext('(ime,due)=>{writingPage=document.activeElement;preedit=ime?writingPage:undefined;quietUntil=6400;snapshotDue=due}',ctx)
+ edit(true,4000)
+ await send(owner,'novel')
+ assert.deepEqual(sent,[])
+ assert.deepEqual(delays,[])
+ edit(false,6000)
+ await send(owner,'novel')
+ assert.deepEqual(delays,[1000])
+ assert.deepEqual(sent,[])
+ edit(false,5000)
+ await send(owner,'novel')
+ edit(false,17000)
+ ctx.document.activeElement=null
+ await send(owner,'novel')
+ assert.deepEqual(sent,['novel','novel'])
+})
 
 test('mixed phone resources reject a legacy bridge before opening either chat copy, while books still sync',async()=>{
  const {readFileSync}=await import('node:fs')

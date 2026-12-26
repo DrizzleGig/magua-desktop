@@ -11,7 +11,7 @@
  *   <root>/books/<bookId>/revisions/<chapterId>.jsonl
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { access, appendFile, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access, appendFile, mkdir, open as openFile, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { NovelConflictError, NovelError, NovelNotFoundError } from './errors.ts'
@@ -142,6 +142,8 @@ interface SearchCorpusFile {
 /** One cached chapter metadata entry. */
 interface ChapterIndexEntry {
   readonly id: string
+  readonly ctimeMs?: number
+  readonly ino?: number
   readonly mtimeMs: number
   readonly size: number
   readonly meta: ChapterMeta
@@ -522,10 +524,36 @@ async function readJson(path: string, missing: unknown = null): Promise<unknown>
   }
 }
 
-async function writeJson(path: string, value: unknown): Promise<void> {
+async function writeJson(path: string, value: unknown, durable = false): Promise<void> {
   const temporary = `${path}.${randomUUID()}.tmp`
-  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, 'utf8')
-  await rename(temporary, path)
+  const file = await openFile(temporary, 'wx')
+  try {
+    try {
+      await file.writeFile(`${JSON.stringify(value, null, 2)}\n`, 'utf8')
+      if (durable) await file.sync()
+    } finally {
+      await file.close()
+    }
+  } catch (error) {
+    // Reclaim only this incomplete write. The destination and its journal survive.
+    await rm(temporary, { force: true }).catch(() => undefined)
+    throw error
+  }
+  // Windows readers that omit FILE_SHARE_DELETE can briefly block replacement.
+  // Keep the same temporary file, journal, and writer lock throughout. Never
+  // remove the destination, replay the edit, or report success before rename.
+  const backoff = [15, 35, 70, 140, 220, 350]
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(temporary, path)
+      return
+    } catch (error) {
+      const delay = backoff[attempt]
+      if (process.platform !== 'win32' || delay === undefined || !isRecord(error) ||
+          (error.code !== 'EPERM' && error.code !== 'EBUSY' && error.code !== 'EACCES')) throw error
+      await new Promise<void>(resolve => setTimeout(resolve, delay))
+    }
+  }
 }
 
 /** Compact local timestamp for a backup file name. */
@@ -767,6 +795,8 @@ export class NovelLibrary {
     readonly entries: ReadonlyMap<string, SearchCorpusEntry>
   }>
 
+  private readonly indexLoads = new Map<string, { signature: string; pending: Promise<ChapterMeta[]> }>()
+
   /** Chapter metadata reused across listings; `book.updatedAt` and file stats invalidate entries. */
   private readonly chapterIndexCache = new Map<string, {
     readonly signature: string
@@ -989,7 +1019,7 @@ export class NovelLibrary {
   }
 
   private async saveBook(book: BookFile, ...published: Chapter[]): Promise<void> {
-    await writeJson(join(this.bookDir(book.id), 'book.json'), book)
+    await writeJson(join(this.bookDir(book.id), 'book.json'), book, true)
     for (const chapter of published) this.reviewsChanged(book.id, chapter.id)
   }
 
@@ -1050,7 +1080,7 @@ export class NovelLibrary {
   private async appendRevision(record: RevisionRecord): Promise<void> {
     const directory = join(this.bookDir(record.bookId), 'revisions')
     await mkdir(directory, { recursive: true })
-    await appendFile(this.revisionFile(record.bookId, record.chapterId), `${JSON.stringify(record)}\n`, 'utf8')
+    await appendFile(this.revisionFile(record.bookId, record.chapterId), `${JSON.stringify(record)}\n`, { flush: true })
   }
 
   /** List every book, newest edit first. */
@@ -2055,6 +2085,20 @@ export class NovelLibrary {
     const memory = this.chapterIndexCache.get(book.id)
     if (memory !== undefined && memory.signature === signature) return [...memory.metas]
 
+    // The sync and editor can ask for the same cold index together. Share only
+    // the in-flight work for this book signature. Never retain chapter prose.
+    const previous = this.indexLoads.get(book.id)
+    if (previous?.signature === signature) return [...await previous.pending]
+    const pending = this.readChapterMetas(book, signature)
+    this.indexLoads.set(book.id, { signature, pending })
+    try {
+      return await pending
+    } finally {
+      if (this.indexLoads.get(book.id)?.pending === pending) this.indexLoads.delete(book.id)
+    }
+  }
+
+  private async readChapterMetas(book: Book, signature: string): Promise<ChapterMeta[]> {
     let stored: unknown | null = null
     try {
       stored = await readJson(this.chapterIndexFile(book.id))
@@ -2068,7 +2112,7 @@ export class NovelLibrary {
     if (isChapterIndex(stored) && stored.bookId === book.id
       && stored.bookUpdatedAt === book.updatedAt
       && stored.entries.length === book.chapterIds.length
-      && book.chapterIds.every(id => cached.has(id))) {
+      && book.chapterIds.every(id => cached.get(id)?.meta.id === id && cached.get(id)?.meta.bookId === book.id)) {
       const metas = [...cached.values()].map(entry => entry.meta).sort((left, right) => left.order - right.order)
       this.chapterIndexCache.set(book.id, { signature, metas })
       return metas
@@ -2081,12 +2125,19 @@ export class NovelLibrary {
       if (info === null) {
         throw new NovelNotFoundError('CHAPTER_NOT_FOUND', `Chapter ${chapterId} does not exist in book ${book.id}`)
       }
+      const previous = cached.get(chapterId)
+      if (previous && previous.meta.id === chapterId && previous.meta.bookId === book.id
+        && previous.ino === info.ino && previous.ctimeMs === info.ctimeMs
+        && previous.mtimeMs === info.mtimeMs && previous.size === info.size) {
+        entries.push(previous)
+        continue
+      }
       const value = await readJson(file)
-      if (!isChapter(value) || value.bookId !== book.id) {
+      if (!isChapter(value) || value.bookId !== book.id || value.id !== chapterId) {
         throw new NovelNotFoundError('CHAPTER_NOT_FOUND', `Chapter ${chapterId} does not exist in book ${book.id}`)
       }
       const { content: _content, ...meta } = value
-      entries.push({ id: value.id, mtimeMs: info.mtimeMs, size: info.size, meta })
+      entries.push({ id: value.id, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs, ino: info.ino, size: info.size, meta })
     }
     const metas = entries.map(entry => entry.meta).sort((left, right) => left.order - right.order)
     const index: ChapterIndexFile = {
@@ -2687,7 +2738,7 @@ export class NovelLibrary {
    * @returns the collected hits, total match count, and whether matches remain.
    */
   private scanSearch(
-    entries: readonly SearchCorpusEntry[],
+    entries: readonly Pick<SearchCorpusEntry, "id" | "meta" | "content" | "lower">[],
     needle: string,
     limit: number,
     skip: number,
@@ -2699,9 +2750,12 @@ export class NovelLibrary {
       const batch = entries.slice(batchOffset, batchOffset + 32)
       for (const entry of batch) {
         const meta = entry.meta
+        // Case folding can expand earlier characters and shift the saved offset.
+        const literal = entry.lower.length !== entry.content.length || lower.length !== needle.length
+          ? new RegExp(needle.replace(/[.*+?^{}$()|[\]\\]/g, '\\$&'), 'giu') : null
         let from = 0
         while (true) {
-          const found = entry.lower.indexOf(lower, from)
+          const found = literal ? literal.exec(entry.content)?.index ?? -1 : entry.lower.indexOf(lower, from)
           if (found < 0) break
           total += 1
           if (total > skip && hits.length < limit) {
@@ -2722,6 +2776,42 @@ export class NovelLibrary {
     return { query: needle, hits, total, truncated: skip + hits.length < total }
   }
 
+  /** Scan large books in chapter order without retaining or persisting a second copy. */
+  private async searchProse(book: Book, needle: string, limit: number, skip: number): Promise<BookSearchResult> {
+    const memory = this.searchCorpusCache.get(book.id)
+    if (memory?.signature === this.corpusSignature(book)) {
+      return this.scanSearch([...memory.entries.values()].sort((a, b) => a.meta.order - b.meta.order), needle, limit, skip)
+    }
+    // Byte sizes also cover punctuation and short lines omitted by word counts.
+    const bound = 8 * 1024 * 1024
+    const previous = await stat(this.searchCorpusFile(book.id)).catch(() => null)
+    let bytes = 0
+    let large = (previous?.size ?? 0) > bound || book.chapterIds.length > 256
+    for (let i = 0; i < book.chapterIds.length && !large; i += 16) {
+      const sizes = await Promise.all(book.chapterIds.slice(i, i + 16).map(async id =>
+        (await stat(this.chapterFile(book.id, id)).catch(() => null))?.size ?? bound + 1))
+      for (const size of sizes) {
+        bytes += size
+        if (size >= 1_000_000 || bytes > bound) large = true
+      }
+    }
+    if (!large) {
+      const entries = await this.loadSearchEntries(book)
+      return this.scanSearch(entries.sort((a, b) => a.meta.order - b.meta.order), needle, limit, skip)
+    }
+    this.searchCorpusCache.delete(book.id)
+    let total = 0
+    const hits: BookSearchHit[] = []
+    for (const meta of await this.loadChapterMetas(book)) {
+      const { content } = await this.requireChapter(book.id, meta.id)
+      const entry = { id: meta.id, meta, content, lower: content.toLocaleLowerCase() }
+      const page = this.scanSearch([entry], needle, limit - hits.length, Math.max(0, skip - total))
+      for (const hit of page.hits) hits.push(hit)
+      total += page.total
+    }
+    return { query: needle, hits, total, truncated: skip + hits.length < total }
+  }
+
   /**
    * Search one page of a book's prose.
    * @param bookId - book id.
@@ -2736,9 +2826,7 @@ export class NovelLibrary {
     const capped = Math.min(Math.max(Math.trunc(limit), 1), 200)
     const skip = Math.max(0, Math.trunc(offset))
     const book = await this.requireBook(bookId)
-    const entries = (await this.loadSearchEntries(book)).slice()
-      .sort((left, right) => left.meta.order - right.meta.order)
-    return this.scanSearch(entries, needle, capped, skip)
+    return this.searchProse(book, needle, capped, skip)
   }
 
   /**
@@ -2753,9 +2841,7 @@ export class NovelLibrary {
     if (needle === '') throw new NovelError('INVALID_INPUT', '搜索词不能为空')
     const capped = Math.min(Math.max(Math.trunc(maxHits), 1), 100_000)
     const book = await this.requireBook(bookId)
-    const entries = (await this.loadSearchEntries(book)).slice()
-      .sort((left, right) => left.meta.order - right.meta.order)
-    return this.scanSearch(entries, needle, capped, 0)
+    return this.searchProse(book, needle, capped, 0)
   }
 
 
@@ -2865,7 +2951,7 @@ export class NovelLibrary {
       ...(options.draft === undefined ? {} : { draft: options.draft }),
       ...(options.snapshot === undefined ? {} : { snapshot: options.snapshot }),
     }
-    await writeJson(this.journalFile(book.id), journal)
+    await writeJson(this.journalFile(book.id), journal, true)
     try {
       return await this.publishCommit(journal, false)
     } catch (failure) {
@@ -2942,8 +3028,28 @@ export class NovelLibrary {
         || draft.status !== 'applied' || draft.appliedRevision !== chapter.revision
         || draft.content !== chapter.content || !isDeepStrictEqual(applied, draft)) throw conflict
     }
-    const history = await this.listRevisions(bookId, chapter.id)
+    // An interrupted append can leave part of a UTF-8 character or just
+    // the newline missing. Only the exact journal may supply missing bytes.
+    const path = this.revisionFile(bookId, chapter.id)
+    const bytes = await readFile(path).catch((error: unknown) => {
+      if (isRecord(error) && error.code === 'ENOENT') return Buffer.alloc(0)
+      throw error
+    })
+    const boundary = bytes.lastIndexOf(10) + 1
+    const fragment = bytes.subarray(boundary)
+    const expected = Buffer.from(`${JSON.stringify(revision)}\n`)
+    const partial = fragment.length > 0 && expected.subarray(0, fragment.length).equals(fragment)
+    const history = this.parseRevisionRecords(chapter.id, (partial ? bytes.subarray(0, boundary) : bytes).toString('utf8'))
     const tail = history.filter(item => item.revision >= revision.revision)
+    if (partial) {
+      if (tail.length || !isDeepStrictEqual(current, chapter)) throw conflict
+      const last = history.at(-1)
+      if (last && (last.revision !== revision.revision - 1 || last.contentHash !== revision.previousContentHash)) throw conflict
+      // A competing edit between validation and repair must never be truncated.
+      if (!(await readFile(path)).equals(bytes)) throw conflict
+      await appendFile(path, expected.subarray(fragment.length), { flush: true })
+      return true
+    }
     if (tail.length > 1 || (tail.length === 1 && !isDeepStrictEqual(tail[0], revision))) throw conflict
     return tail.length === 1
   }
@@ -2954,12 +3060,12 @@ export class NovelLibrary {
     if (snapshot) {
       const file = this.snapshotFile(book.id, chapter.id, snapshot.revision)
       await mkdir(dirname(file), { recursive: true })
-      await writeJson(file, snapshot)
+      await writeJson(file, snapshot, true)
     }
-    await writeJson(this.chapterFile(book.id, chapter.id), chapter)
+    await writeJson(this.chapterFile(book.id, chapter.id), chapter, true)
     if (!recorded) await this.appendRevision(revision)
     await this.saveBook(book)
-    if (draft) await writeJson(this.draftFile(book.id, draft.id), draft)
+    if (draft) await writeJson(this.draftFile(book.id, draft.id), draft, true)
     await rm(this.journalFile(book.id), { force: true })
     this.reviewsChanged(book.id, chapter.id)
     return chapter
@@ -3083,7 +3189,7 @@ export class NovelLibrary {
    */
   async undoInfo(bookId: string, chapterId: string): Promise<UndoAvailability> {
     const chapter = await this.requireChapter(bookId, chapterId)
-    const revisions = await this.listRevisions(bookId, chapterId)
+    const revisions = await this.readRevisionRecords(bookId, chapterId)
     const latest = revisions.find(record => record.revision === chapter.revision)
     if (latest !== undefined && (latest.source === 'undo' || latest.source === 'redo')) {
       const cursor = latest.restoredRevision
@@ -3472,7 +3578,7 @@ export class NovelLibrary {
    */
   async redoInfo(bookId: string, chapterId: string): Promise<RedoAvailability> {
     const chapter = await this.requireChapter(bookId, chapterId)
-    const revisions = await this.listRevisions(bookId, chapterId)
+    const revisions = await this.readRevisionRecords(bookId, chapterId)
     const latest = revisions.find(record => record.revision === chapter.revision)
     const stack = this.redoStack(latest)
     if (stack.length === 0) {
@@ -3564,7 +3670,9 @@ export class NovelLibrary {
     return this.withPublishedBook(bookId, async () => {
       const book = await this.requireBook(bookId)
       const chapter = await this.requireChapter(bookId, chapterId)
-      const { revisions: byRevision, drafts } = await this.reviewHistory(chapter, await this.readDraftFiles(bookId, chapterId))
+      const { revisions: byRevision, drafts } = this.checkedDrafts(
+        chapter, await this.readDraftFiles(bookId, chapterId), await this.readRevisionRecords(bookId, chapterId),
+      )
       const versions = new Set(drafts.filter(draft =>
         draft.revisionScope !== 'source' && draft.baseRevision < chapter.revision).map(draft => draft.baseRevision))
       const originals: DraftReviewSnapshot['originals'] = []
@@ -3622,6 +3730,11 @@ export class NovelLibrary {
    */
   async listRevisions(bookId: string, chapterId: string): Promise<RevisionRecord[]> {
     await this.requireChapter(bookId, chapterId)
+    return this.readRevisionRecords(bookId, chapterId)
+  }
+
+  /** The caller has already validated this chapter and its book membership. */
+  private async readRevisionRecords(bookId: string, chapterId: string): Promise<RevisionRecord[]> {
     let text: string
     try {
       text = await readFile(this.revisionFile(bookId, chapterId), 'utf8')
@@ -3629,6 +3742,10 @@ export class NovelLibrary {
       if (isRecord(error) && error.code === 'ENOENT') return []
       throw error
     }
+    return this.parseRevisionRecords(chapterId, text)
+  }
+
+  private parseRevisionRecords(chapterId: string, text: string): RevisionRecord[] {
     return text.split('\n').filter(line => line.trim().length > 0).map((line) => {
       const value: unknown = JSON.parse(line)
       if (!isRevision(value)) throw new NovelError('INVALID_INPUT', `Corrupt revision record in ${chapterId}`)

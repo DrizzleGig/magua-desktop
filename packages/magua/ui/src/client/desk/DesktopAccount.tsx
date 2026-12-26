@@ -5,7 +5,7 @@ import { Dialog,type DeskProps,type Page } from './Foundation.tsx'
 import { runLeaveGuard } from '../workspace/leave-guard.ts'
 import type { Words } from './words.ts'
 
-type Reply = { checkedRevision?:number; name?:string; reauthRequired?:boolean; signup?:boolean; target?:string; restart?:boolean; error?:string }
+type Reply = { novelPages?:boolean; novelLarge?:boolean; checkedRevision?:number; name?:string; reauthRequired?:boolean; signup?:boolean; target?:string; restart?:boolean; error?:string }
 type Invoke = (action:string,body?:unknown)=>Promise<Reply|null>
 function channel(){
   return (window as Window & { dshDesktopWorkspace?:{ account?:Invoke } }).dshDesktopWorkspace?.account
@@ -14,6 +14,8 @@ function channel(){
 export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknown)=>void){
   const [bridge]=useState(()=>channel())
   const [name,setName]=useState<string>()
+  const large=useRef(false)
+  const pages=useRef(false)
   const [checking,check]=useState(!!bridge)
   const [notice,label]=useState('')
   const [epoch,refresh]=useState(0)
@@ -41,6 +43,8 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const request=useCallback(async (data:unknown)=>{
     if(!bridge)throw Error('offline')
     const answer=await bridge('sync',data)
+    if(answer?.novelPages===true)pages.current=true
+    if(answer?.novelLarge===true)large.current=true
     if(answer?.reauthRequired){
       if(alive.current)pause()
       throw Error(w.signAgain)
@@ -75,7 +79,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       manual.current=false
       if(sendPosition)watch?.invalidate()
       if(!background||!watch)label(w.syncing)
-      const status=await syncBooks({ books:api.books,rename:api.files.renameBook,store:localStorage,exchange,
+      const status=await syncBooks({ pages:pages.current,large:large.current,books:api.books,rename:api.files.renameBook,store:localStorage,exchange,
         ...(watch&&!sendPosition?{windows:{watch,probe,allowProbe}}:{}),
         canApply:()=>alive.current&&canApply.current })
       if(!alive.current||blocked.current)return
@@ -115,6 +119,8 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
     alive.current=true
     if(bridge)void bridge('state').then((v)=>{
       if(!live||typeof v?.name!=='string')return
+      pages.current=v.novelPages===true
+      large.current=v.novelLarge===true
       setName(v.name)
       if(v.reauthRequired)pause()
     })

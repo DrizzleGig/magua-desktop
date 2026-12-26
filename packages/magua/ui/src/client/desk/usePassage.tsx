@@ -15,7 +15,7 @@ const pair=[0,1] as const
 const readers=['he','zhou'] as const
 
 /** @param room - active chapter. @param editor - source of explicit text ranges. @returns Operations and views for one scene. */
-export function usePassage(room:BookRoom,editor:RefObject<HTMLTextAreaElement|null>){
+export function usePassage(room:BookRoom,editor:RefObject<HTMLTextAreaElement|null>,absolute:(at:number)=>number=at=>at){
   const {s}=room
   const {api,w,fail,model,inherited}=useDesk()
   const c=s.chapter
@@ -43,7 +43,7 @@ export function usePassage(room:BookRoom,editor:RefObject<HTMLTextAreaElement|nu
   useEffect(()=>addLeaveGuard(async()=>!pending.current),[])
   const capture=()=>{
     const el=editor.current
-    select(el&&el.selectionEnd>el.selectionStart?[el.selectionStart,el.selectionEnd]:undefined)
+    select(el&&el.selectionEnd>el.selectionStart?[absolute(el.selectionStart),absolute(el.selectionEnd)]:undefined)
   }
   useEffect(()=>{
     if(active&&view==='read'&&v?.pick!==undefined)target.current?.scrollIntoView({block:'nearest'})
@@ -68,7 +68,7 @@ export function usePassage(room:BookRoom,editor:RefObject<HTMLTextAreaElement|nu
     if(busy||!c)return
     if(!clean){fail(w.saveExcerpt);return}
     const el=editor.current
-    const range=el&&el.selectionStart!==el.selectionEnd?[el.selectionStart,el.selectionEnd] as const:selection
+    const range=el&&el.selectionStart!==el.selectionEnd?[absolute(el.selectionStart),absolute(el.selectionEnd)] as const:selection
     const a=range?.[0]??null,b=range?.[1]??c.content.length
     const item=beginPassage(c,a,b,false,w)
     if(!item.quote.trim()){fail(w.selectHint);return}

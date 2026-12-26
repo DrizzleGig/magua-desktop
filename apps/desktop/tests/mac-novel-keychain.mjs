@@ -8,7 +8,7 @@ import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {login} from '../../companion/account/client.mjs'
 import {service} from '../../companion/account/server.mjs'
-import {chapterStep} from './mac-novel-peer.mjs'
+import {chapterStep,largeFixture} from './mac-novel-peer.mjs'
 
 const native=process.platform==='darwin'
 if(native){
@@ -47,8 +47,8 @@ async function phase(step){
   }else await chapterStep(root,url,step,secret,mock)
   console.log(native?'MAC_ELECTRON_NOVEL_PHASE_OK':'WINDOWS_SIMULATED_NOVEL_PHASE_OK',step)
 }
-async function start(port,chapters){
-  const server=service(join(root,'test.sqlite'),{signup:true,chapters}).listen(port,'127.0.0.1')
+async function start(port,chapters,delta=false){
+  const server=service(join(root,'test.sqlite'),{signup:true,chapters,delta}).listen(port,'127.0.0.1')
   await once(server,'listening')
   return server
 }
@@ -90,6 +90,28 @@ try{
   assert.deepEqual(other.records[0].units.map(entry=>entry.text),['另一台设备修改了第一章','在原来的第二章续写'])
   assert.equal(other.resume.cursor,6)
   assert.equal(other.online.rev,4)
+  await stop(server)
+  server=await start(port,true,true)
+  // A newly connected peer enables paged storage before the Mac reopens its old ticket.
+  const writer=await login(url,'harbor09',password,false,{cache:null})
+  const upgraded=(await writer.sync(blank(),randomUUID)).next
+  upgraded.records[0].units[1].text=largeFixture(false)
+  upgraded.records[0].units[1].revision++
+  await writer.sync(upgraded,randomUUID)
+  await phase('large')
+  await phase('lost')
+  await stop(server)
+  server=await start(port,true,true)
+  await phase('resume')
+  await phase('final')
+  const reader=await login(url,'harbor09',password,false,{cache:null})
+  const verified=(await reader.sync(blank(),randomUUID)).next
+  assert.equal(verified.records.length,1)
+  assert.deepEqual(verified.records[0].units.map(entry=>entry.id),originalIds)
+  assert.equal(verified.records[0].units[0].text,'另一台设备修改了第一章')
+  assert(verified.records[0].units[1].text===largeFixture(true))
+  assert.equal(verified.resume.cursor,6)
+  console.log(native?'MAC_DELTA_RECEIPT_RESTART_OK':'WINDOWS_SIMULATED_DELTA_RECEIPT_RESTART_OK')
   console.log(native?'MAC_NOVEL_KEYCHAIN_PEER_READBACK_OK':'WINDOWS_SIMULATED_NOVEL_PEER_READBACK_OK')
 }finally{
   await stop(server)

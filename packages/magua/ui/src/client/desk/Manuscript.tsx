@@ -1,4 +1,7 @@
 /** A book and chapter selector over the existing revision-aware editor. */
+import { windowsPosition } from './windows-chapter-position.ts'
+import { WindowsChapterHistory } from './windows-chapter-history.ts'
+import { chapterField, chapterView, chapterSlice, editChapterView, turnChapter, largeChapter, type ChapterView } from './windows-chapter-view.ts'
 import { UseTrial } from './ToolMarket.tsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from '@magua/novel-core'
@@ -15,7 +18,7 @@ import { usePassage } from './usePassage.tsx'
 import { Partner } from './Partner.tsx'
 import { BranchRoom } from './BranchRoom.tsx'
 import { BookTextSearch, type TextTarget } from './BookTextSearch.tsx'
-import { chapterTail, manuscriptWords } from './manuscript-preview.ts'
+import { chapterTail, editedWords, manuscriptHitHeight } from './manuscript-preview.ts'
 
 export type Session = ReturnType<typeof useChapterSession>
 export interface BookRoom {
@@ -28,6 +31,7 @@ export interface BookRoom {
 }
 const unchanged = () => {}
 const windowsDesktop = () => document.documentElement.dataset.platform==='win32'
+const desktopEditor = () => windowsDesktop()||document.documentElement.dataset.platform==='darwin'
 const notifySave = () => window.dispatchEvent(new Event('magua:chapter-saved'))
 const lastChapter = (book: string) => 'magua.author.chapter.'+book
 export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
@@ -143,9 +147,11 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
     choose(b.id,first.id,true)
   }
   const close = () => {panel('');inspect(undefined);search('');note('')}
+  const localNovel = api.mode==='novel'
   const props:BookRoom = { s,book,chapters,panel,syncStatus,edit:()=>write(true) }
   const error = s.error && <p role="alert" className="m-error">{s.error}</p>
-  const visible = books.filter(b=>!b.archived && b.title.includes(q.trim()))
+  const query=q.trim()
+  const visible = modal==='shelf'?books.filter(b=>!b.archived && b.title.includes(query)):[]
   const load = loading && !s.error
   return <>
     {load ? <div className="m-busy">{w.loading}</div> : fan ? <BranchRoom key={id+'-'+chapter?.id} {...props}/> :
@@ -158,13 +164,13 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
         {!fan && <Tool icon="plus" name={w.newBook} label run={()=>panel('newBook')}/>}
       </div>
       {visible.map(b=><button className="m-list" key={b.id} data-active={b.id===id}
-        onClick={()=>void act(async()=>choose(b.id))}><span>{b.title}<small>{b.chapterCount} {w.chapter} · {b.wordCount} {w.count}</small></span><Icon name="next"/></button>)}
+        onClick={()=>void act(async()=>choose(b.id))}><span>{b.title}<small>{b.chapterCount} {w.chapter} · {b.wordCount} {w.count}{localNovel&&b.sourceHash&&' · '+w.bookOnDevice}</small></span><Icon name="next"/></button>)}
       {!visible.length && <small>{w.emptyBook}</small>}{error}
     </Dialog>}
     {modal==='chapters' && <Dialog title={book?.title ?? w.chapters} close={close}>
       <div className="m-row"><input className="m-fill" value={q} onChange={e=>search(e.target.value)} placeholder={w.search}
         onKeyDown={e=>{
-          if(fan||!windowsDesktop()||e.key!=='Enter'||e.defaultPrevented||e.repeat||e.nativeEvent.isComposing||
+          if(fan||!desktopEditor()||e.key!=='Enter'||e.defaultPrevented||e.repeat||e.nativeEvent.isComposing||
              e.keyCode===229||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!q.trim())return
           e.preventDefault()
           submitSearch.current?.click()
@@ -172,13 +178,13 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
         <Tool icon="lib" name={fan?w.origin:w.shelf} run={()=>{search('');panel('shelf')}} label/>
         {!fan && <Tool icon="plus" name={w.newChapter} run={()=>panel('newChapter')} label/>}
       </div>
-      {!fan&&id&&<BookTextSearch submit={submitSearch} key={JSON.stringify([id,q.trim()])} bookId={id} query={q.trim()}
+      {!fan&&id&&<BookTextSearch submit={submitSearch} key={JSON.stringify([id,query])} bookId={id} query={query}
         open={match=>void act(async()=>{
-          if(windowsDesktop()&&editing&&chapter?.id===match.chapterId&&s.chapterRef.current===chapter){
+          if(desktopEditor()&&editing&&chapter?.id===match.chapterId&&s.chapterRef.current===chapter){
             panel('');search('');locate(match)
           }else choose(id,match.chapterId,true,'',match)
         })}/>}
-      {chapters.map((row,i)=>row.title.includes(q.trim())&&<button data-active={row.id===chapter?.id} key={row.id} className="m-list"
+      {chapters.map((row,i)=>row.title.includes(query)&&<button data-active={row.id===chapter?.id} key={row.id} className="m-list"
         onClick={()=>void act(async()=>choose(row.bookId,row.id,true))}><span>{String(i+1).padStart(2,'0')}　{row.title}</span><Icon name="next"/></button>)}{error}
     </Dialog>}
     {(modal==='newBook'||modal==='newChapter'||modal==='rename') && <Dialog title={w[modal]} close={close}>
@@ -190,7 +196,9 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
       })}/>{error}
     </Dialog>}
     {modal==='import' && <Dialog title={fan?w.newSource:w.importFile} close={close}>
-      <p>{w.importHelp}</p><input type="file" accept=".txt,.md,.markdown" disabled={!!s.busy} onChange={(e)=>{
+      <p>{w.importHelp}</p>
+      {localNovel&&<p>{w.importLocal}</p>}
+      <input type="file" accept=".txt,.md,.markdown" disabled={!!s.busy} onChange={(e)=>{
         const f = e.target.files?.[0]
         if(!f) return
         const path = window.__DSH_HOST_PATHS__?.pathFor(f)
@@ -288,6 +296,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
   const { s,book,panel,edit,writing,cover }=room
   const { page }=useDesk()
   const { api,w,go,intent } = useDesk()
+  const localImport=api.mode==='novel'&&!!book?.sourceHash
   const [focus,hide] = useState(false)
   const [more,menu] = useState(false)
   const [question,seed] = useState('')
@@ -302,7 +311,79 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
   const editor = useRef<HTMLTextAreaElement>(null)
   const { chapter,content } = s
   const recovery=useManuscriptRecovery(s,writing)
-  const trial=usePassage(room,editor)
+  const segmented=desktopEditor()&&api.mode==='novel'&&!!chapter&&chapter.content.length>=largeChapter
+  const [view,move]=useState<ChapterView|null>(()=>{
+    if(!segmented||!chapter)return null
+    const at=Number(localStorage.getItem('magua.author.position.'+chapter.id))
+    return chapterView(content,at)
+  })
+  const slice=view&&view.start+view.tail<=content.length?view:null
+  const base=slice?.start??0
+  const shown=slice?chapterSlice(content,slice):content
+  const fieldMap=useMemo(()=>chapterField(shown),[shown])
+  const shownRef=useRef(shown)
+  useLayoutEffect(()=>{shownRef.current=shown},[shown])
+  const absolute=(at:number)=>base+fieldMap.source(at)
+  const trial=usePassage(room,editor,absolute)
+  const composing=useRef(false)
+  const [history]=useState(()=>new WindowsChapterHistory())
+  const [preeditText,previewComposition]=useState<string|null>(null)
+  const win=windowsDesktop()&&api.mode==='novel'
+  const mac=document.documentElement.dataset.platform==='darwin'&&api.mode==='novel'
+  const protectInput=win||mac
+  const refocus=useRef(false)
+  const changedHere=useRef(false)
+  const savedRevision=useRef(chapter?.revision)
+  useEffect(()=>{
+    if(!win||!chapter||!segmented||savedRevision.current===chapter.revision)return
+    savedRevision.current=chapter.revision
+    if(!changedHere.current||chapter.content!==content)return
+    changedHere.current=false
+    const at=localStorage.getItem('magua.author.position.'+chapter.id)
+    if(at!==null)void windowsPosition(chapter,Number(at)).catch(()=>{})
+  },[chapter,content,segmented,win])
+  useEffect(()=>{
+    const field=editor.current
+    if(!win||!writing||!slice||!chapter||!field||room.hit||recovery.locked||chapter.content!==content)return
+    const savedKey='magua.author.position.'+chapter.id
+    if(localStorage.getItem(savedKey)!==null)return
+    let active=true
+    void windowsPosition(chapter).then(at=>{
+      if(!active||at===undefined||composing.current||editor.current!==field||
+         localStorage.getItem(savedKey)!==null||field.selectionStart!==0||field.selectionEnd!==0)return
+      localStorage.setItem(savedKey,String(at))
+      move(chapterView(content,at))
+    }).catch(()=>{})
+    return ()=>{active=false}
+  },[win,writing,chapter,content,view,room.hit,recovery.locked])
+  useLayoutEffect(()=>{history.observe(content)},[content,history])
+  const acceptInput=(el:HTMLTextAreaElement,typing=false)=>{
+    if(!chapter||s.chapterRef.current?.id!==chapter.id||recovery.locked||
+       editor.current!==el||el.value===fieldMap.value)return
+    followEnd.current=el.selectionStart===el.value.length
+    trial.resetSelection()
+    const next=fieldMap.change(el.value)
+    if(win&&slice){
+      const caret=chapterField(next).source(el.selectionStart)
+      const complete=history.edit(content,slice,shown,next,caret,typing?performance.now():undefined)
+      localStorage.setItem('magua.author.position.'+chapter.id,String(base+caret))
+      changedHere.current=true
+      recovery.type(complete)
+    }else{
+      recovery.type(slice?editChapterView(content,slice,shown,next):next)
+    }
+  }
+  const jump=(part:ChapterView|null,at:number)=>{
+    if(!chapter||composing.current||s.busy||recovery.locked)return
+    trial.resetSelection()
+    localStorage.setItem('magua.author.position.'+chapter.id,String(at))
+    move(part)
+  }
+  const turn=(direction:-1|1)=>{
+    if(!slice)return
+    const next=turnChapter(content,slice,direction)
+    jump(next,next.start)
+  }
   const start=(view:'discuss'|'read'|'blind')=>{
     if(!chapter) {panel(book?'newChapter':'newBook');return}
     hide(false)
@@ -318,16 +399,56 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
   useLayoutEffect(()=>{
     const field=editor.current
     if(!field||!chapter||api.mode!=='novel')return
+    if(refocus.current){
+      refocus.current=false
+      field.focus({preventScroll:true})
+    }
     const key='magua.author.position.'+chapter.id
     const at=localStorage.getItem(key)
-    if(at!==null&&/^\d+$/.test(at))field.setSelectionRange(Number(at),Number(at))
-    const capture=()=>{localStorage.setItem(key,String(field.selectionStart))}
+    if(slice){
+      if(!nativeSize)fit()
+      const scroll=field.closest<HTMLElement>('.m-scroll')
+      if(scroll)scroll.scrollTop=0
+    }
+    if(at!==null&&/^\d+$/.test(at)){
+      const cursor=fieldMap.local(Number(at)-base)
+      field.setSelectionRange(cursor,cursor)
+      if(slice&&cursor>0&&cursor<field.value.length&&room.hit?.chapterId!==chapter.id){
+        const scroll=field.closest<HTMLElement>('.m-scroll')
+        const measure=document.createElement('textarea')
+        if(scroll&&field.parentElement){
+          measure.readOnly=true
+          measure.tabIndex=-1
+          measure.setAttribute('aria-hidden','true')
+          Object.assign(measure.style,{position:'absolute',visibility:'hidden',height:'0px',minHeight:'0px',width:field.offsetWidth+'px',font:getComputedStyle(field).font,lineHeight:getComputedStyle(field).lineHeight})
+          measure.value=field.value.slice(0,cursor)
+          field.parentElement.appendChild(measure)
+          try{scroll.scrollTop+=field.getBoundingClientRect().top-scroll.getBoundingClientRect().top+measure.scrollHeight-scroll.clientHeight*0.4}
+          finally{measure.remove()}
+        }
+      }
+      // Restore a writer at the end without measuring the whole chapter again.
+      if(desktopEditor()&&cursor>0&&cursor===field.value.length&&room.hit?.chapterId!==chapter.id){
+        const scroll=field.closest<HTMLElement>('.m-scroll')
+        if(scroll){
+          const below=field.getBoundingClientRect().bottom-scroll.getBoundingClientRect().bottom+24
+          if(below>0)scroll.scrollTop+=below
+        }
+      }
+    }
+    const capture=()=>{
+      if(!field.isConnected||editor.current!==field||(win&&composing.current))return
+      // The native input event arrives before React updates the content.
+      const current=chapterField(shownRef.current)
+      const source=field.value===current.value?current:chapterField(current.change(field.value))
+      localStorage.setItem(key,String(base+source.source(field.selectionStart)))
+    }
     field.addEventListener('select',capture)
     field.addEventListener('keyup',capture)
     field.addEventListener('input',capture)
     field.addEventListener('pointerup',capture)
     return ()=>{for(const type of ['select','keyup','input','pointerup'])field.removeEventListener(type,capture)}
-  },[writing,chapter?.id,api.mode])
+  },[writing,chapter?.id,api.mode,view])
   const lastRevision=useRef(chapter?.revision)
   useEffect(()=>{
     if(api.mode==='novel'&&chapter&&(!windowsDesktop()||chapter.revision!==lastRevision.current))notifySave()
@@ -338,34 +459,44 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
     const field=editor.current
     const hit=room.hit
     if(!writing||!field||!hit||hit===handledHit.current||chapter?.id!==hit.chapterId)return
+    if(slice&&(hit.offset<base||hit.offset+hit.query.length>base+shown.length)&&
+       content.slice(hit.offset,hit.offset+hit.query.length).toLocaleLowerCase()===hit.query.toLocaleLowerCase()){
+      move(chapterView(content,hit.offset,hit.query.length))
+      return
+    }
     handledHit.current=hit
-    const end=hit.offset+hit.query.length
-    if(field.value.slice(hit.offset,end).toLocaleLowerCase()!==hit.query.toLocaleLowerCase()){
+    const start=fieldMap.local(hit.offset-base)
+    const end=fieldMap.local(hit.offset-base+hit.query.length)
+    if(hit.offset<base||hit.offset+hit.query.length>base+shown.length||field.value.slice(start,end).toLocaleLowerCase()!==hit.query.toLocaleLowerCase()){
       s.setError(w.snapshotChanging)
       return
     }
     field.focus({preventScroll:true})
-    field.setSelectionRange(hit.offset,end)
+    field.setSelectionRange(start,end)
+    localStorage.setItem('magua.author.position.'+chapter.id,String(hit.offset))
     const scroll=field.closest<HTMLElement>('.m-scroll')
     if(!scroll)return
     // A hit at the end already has an exact layout. Avoid cloning a full chapter.
-    if(windowsDesktop()&&end===field.value.length){
+    if(desktopEditor()&&end===field.value.length){
       scroll.scrollTop+=field.getBoundingClientRect().bottom-scroll.getBoundingClientRect().top-scroll.clientHeight*0.65
       return
     }
     // The textarea expands with the prose. Measure the actual wrapped prefix only on navigation.
-    const prefix=field.cloneNode(false)
+    const measured=desktopEditor()&&nativeSize&&field.value.length>=16384
+    const prefix=measured?document.createElement('textarea'):field.cloneNode(false)
     if(!(prefix instanceof HTMLTextAreaElement)||!field.parentElement)return
+    if(measured)Object.assign(prefix.style,{cssText:field.style.cssText,fieldSizing:'fixed'})
     prefix.setAttribute('aria-hidden','true')
     prefix.tabIndex=-1
     Object.assign(prefix.style,{position:'absolute',visibility:'hidden',height:'0px',minHeight:'0px',width:field.offsetWidth+'px'})
-    prefix.value=field.value.slice(0,end)
     field.parentElement.appendChild(prefix)
     try{
-      scroll.scrollTop+=field.getBoundingClientRect().top-scroll.getBoundingClientRect().top+prefix.scrollHeight-scroll.clientHeight*0.4
+      const height=(part:string)=>{prefix.value=part;return prefix.scrollHeight}
+      const top=measured?manuscriptHitHeight(field.value,end,field.scrollHeight,height):height(field.value.slice(0,end))
+      scroll.scrollTop+=field.getBoundingClientRect().top-scroll.getBoundingClientRect().top+top-scroll.clientHeight*0.4
     }finally{prefix.remove()}
-  },[room.hit,writing,chapter?.id])
-  const nativeSize=windowsDesktop()&&typeof CSS!=='undefined'&&CSS.supports?.('field-sizing','content')
+  },[room.hit,writing,chapter?.id,view])
+  const nativeSize=desktopEditor()&&typeof CSS!=='undefined'&&CSS.supports?.('field-sizing','content')
   const followEnd=useRef(false)
   const fit = () => {
     const el=editor.current
@@ -385,7 +516,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
       if(below>0)scroll.scrollTop+=below
     }
     followEnd.current=false
-  },[content,focus,writing,size,style,page,chapter?.id])
+  },[content,focus,writing,size,style,page,chapter?.id,view])
   useEffect(()=>{
     const container=editor.current?.closest('.m-scroll')
     if(!writing||!container||nativeSize)return
@@ -396,8 +527,33 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
       if(!writing||document.querySelector('dialog[open],[aria-modal=true]')) return
-      if(windowsDesktop()&&api.mode==='novel'&&page==='room'&&editor.current&&e.target===editor.current&&
-         e.ctrlKey&&!e.altKey&&!e.shiftKey&&!e.metaKey&&e.key.toLowerCase()==='f'&&!e.defaultPrevented&&
+      // A Mac IME may still own the draft when a shortcut arrives without isComposing.
+      if(mac&&editor.current&&e.target===editor.current&&(composing.current||e.isComposing||e.keyCode===229)){
+        if(e.metaKey&&['s','f'].includes(e.key.toLowerCase()))e.preventDefault()
+        return
+      }
+      if(win&&editor.current&&e.target===editor.current){
+        const k=e.key.toLowerCase()
+        if(composing.current||e.isComposing||e.keyCode===229){
+          if(e.ctrlKey&&(k==='f'||k==='s'))e.preventDefault()
+          return
+        }
+        if(slice&&e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.defaultPrevented&&(k==='z'||k==='y')){
+          e.preventDefault()
+          if(!chapter||s.chapterRef.current?.id!==chapter.id||recovery.locked||s.busy||s.saveReview)return
+          const result=history.step(content,k==='y'||e.shiftKey)
+          if(!result)return
+          trial.resetSelection()
+          localStorage.setItem('magua.author.position.'+chapter.id,String(result.caret))
+          refocus.current=true
+          changedHere.current=true
+          recovery.type(result.text)
+          move(chapterView(result.text,result.caret))
+          return
+        }
+      }
+      if(desktopEditor()&&api.mode==='novel'&&page==='room'&&editor.current&&e.target===editor.current&&
+         (windowsDesktop()?e.ctrlKey&&!e.metaKey:e.metaKey&&!e.ctrlKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='f'&&!e.defaultPrevented&&
          !e.isComposing&&e.keyCode!==229){
         e.preventDefault()
         if(!e.repeat)panel('chapters')
@@ -418,8 +574,8 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
   const chars=useMemo(()=>{
     if(!writing)return 0
     if(!dirty&&chapter)return chapter.wordCount
-    return windowsDesktop()?manuscriptWords(content):countWords(content)
-  },[content,writing,dirty,chapter?.wordCount])
+    return desktopEditor()&&chapter?editedWords(chapter.content,chapter.wordCount,content):countWords(content)
+  },[content,writing,dirty,chapter?.wordCount,chapter?.content])
   const preview=useMemo(()=>writing ? chapterTail(content,1,150) : chapterTail(content,2,480),[content,writing])
   const typography = {
     ...(nativeSize?{fieldSizing:'content' as const,paddingBottom:15}:{}),
@@ -438,7 +594,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
     </header>
     <div className="m-scroll">
       <section className="m-opening">
-        <div><small>{book?w.last:w.novel}</small><h1>{first}</h1><h3>{latest}</h3>
+        <div><small>{book?w.last:w.novel}{localImport&&' · '+w.bookOnDevice}</small><h1>{first}</h1><h3>{latest}</h3>
           <p>{preview || book?.description}</p>
           <div className="m-row"><button className="m-solid" onClick={resume} data-action="write">
             <Icon name="pen"/>{chapter?w.openBook:w.beginWriting}<Icon name="arrow"/></button>
@@ -470,7 +626,9 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
         <small>{s.saveReview?w.conflict:s.busy?w.wait:s.saveState==='error'?w.saveFailed:dirty?w.dirty:w.saved}</small>
       </button>
       <span className="m-fill"/>
-      {room.syncStatus&&<small className="m-sync-status" role="status">{room.syncStatus}</small>}
+      {localImport&&<small className="m-sync-status" role="status" title={w.importLocal}>{w.bookOnDevice}</small>}
+      {room.syncStatus&&(!localImport||![w.inSync,w.textSynced,w.syncing].includes(room.syncStatus))&&
+        <small className="m-sync-status" role="status">{room.syncStatus}</small>}
       {recovery.status}
       {trial.undoButton}
       {!!marked && <Tool icon="files" name={w.review+' '+marked} label run={()=>panel('drafts')}/>}
@@ -482,19 +640,43 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
     {recovery.dialog}
     <section className="m-deskPaper" data-focus={focus}>
       <div className="m-scroll" key={chapter.id}>
+        {(segmented||slice)&&<div className="m-row" data-chapter-view={base} style={{position:"sticky",top:0,zIndex:2,background:"var(--bg)",padding:"6px 16px",flexWrap:"wrap"}}>
+          {slice&&<>
+            <small>{w.sectionEdit} · {base}–{base+shown.length} / {content.length}</small>
+            <span className="m-fill"/>
+            <button disabled={!base} onClick={()=>jump(chapterView(content,0),0)}>{w.chapterStart}</button>
+            <button disabled={!base} onClick={()=>turn(-1)}>{w.prevPart}</button>
+            <button disabled={!slice.tail} onClick={()=>turn(1)}>{w.nextPart}</button>
+            <button disabled={!slice.tail} onClick={()=>jump(chapterView(content,content.length),content.length)}>{w.chapterEnd}</button>
+          </>}
+          <button onClick={()=>{
+            const at=absolute(editor.current?.selectionStart??0)
+            jump(slice?null:chapterView(content,at),at)
+          }}>{slice?w.wholeChapter:w.sectionMode}</button>
+        </div>}
         <div className="m-sheet">
           <small>{first}</small>
           <button className="m-heading" onClick={()=>panel('rename')} title={w.rename}>{chapter.title}</button>
-          <textarea ref={editor} aria-label={w.current} placeholder={w.emptyBook} value={content} readOnly={s.busy==='passage'||recovery.locked}
+          <textarea ref={editor} key={slice?base+"-"+slice.tail:"full"} aria-label={w.current} placeholder={w.emptyBook} value={protectInput&&preeditText!==null?preeditText:fieldMap.value}
+            onCompositionStart={()=>{composing.current=true}} onCompositionEnd={e=>{
+              composing.current=false
+              if(protectInput){
+                previewComposition(null)
+                acceptInput(e.currentTarget)
+              }
+            }} readOnly={s.busy==='passage'||recovery.locked}
             onSelect={trial.capture} onMouseUp={trial.capture} onChange={(e)=>{
-              followEnd.current=e.target.selectionStart===e.target.value.length
-              trial.resetSelection();recovery.type(e.target.value)
+              if(protectInput&&composing.current){
+                previewComposition(e.currentTarget.value)
+                return
+              }
+              acceptInput(e.currentTarget,(e.nativeEvent as InputEvent).inputType==='insertText')
             }} style={typography}/>
           {trial.selection&&<div className="m-tags m-selection">
             <Tool name={w.stageScene} label icon="quote" disabled={trial.busy} run={()=>start('discuss')}/>
             <Tool name={w.compareWays} label icon="side" disabled={trial.busy} run={()=>start('blind')}/>
             <Tool name={w.reader} label icon="people" disabled={trial.busy} run={()=>start('read')}/>
-            <UseTrial busy={trial.busy} excerpt={()=>editor.current?content.slice(editor.current.selectionStart,editor.current.selectionEnd):''}/>
+            <UseTrial busy={trial.busy} excerpt={()=>editor.current?fieldMap.value.slice(editor.current.selectionStart,editor.current.selectionEnd):''}/>
           </div>}
           {trial.place}
           <div className="m-row"><button onClick={()=>{hide(false);if(trial.available)trial.resume();else start('discuss')}}><i className="m-mark"/>{trial.available?w.inProgress:w.invite}</button>
@@ -508,7 +690,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
         <div className="m-partner" hidden={trial.active}>
           <Partner scope={JSON.stringify(['novel',chapter.bookId,chapter.id,chapter.createdAt])} key={chapter.id+'-'+String(talk)+'-'+question} label={latest} text={content} initial={question} busy={!!s.busy}
             generate={(stage,q,model)=>{s.onGenerateDraft(stage,q,model);panel('drafts')}}
-            excerpt={()=>content.slice(editor.current?.selectionStart,editor.current?.selectionEnd)}
+            excerpt={()=>fieldMap.value.slice(editor.current?.selectionStart,editor.current?.selectionEnd)}
             tools={<Tool icon="leaf" name={w.note} run={()=>panel('note')}/>}
             lead={<div className="m-reading"><small>{w.invite}</small><h2>{w.thinkTitle}</h2>
               {preview && <blockquote>{preview}</blockquote>}

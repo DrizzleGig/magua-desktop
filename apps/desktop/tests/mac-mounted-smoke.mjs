@@ -73,7 +73,28 @@ try{
  await click('main.m-book .m-opening [data-action="write"]')
  await enter('dialog[open] form.m-row input','渡口测试')
  await click('dialog[open] form.m-row button.m-solid')
- await enter('.m-sheet textarea','雾里传来一声汽笛。')
+ await until(()=>page(`document.documentElement.dataset.platform==='darwin'&&!!document.querySelector('.m-sheet textarea:read-write')`),'Mac editor ready',45)
+ // Real packaged renderer, synthetic DOM composition and shortcut events.
+ const composing=await page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   field.focus()
+   field.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'雾里传来一声qi')
+   field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true}))
+   const consumed=['f','s'].map(key=>!field.dispatchEvent(new KeyboardEvent('keydown',{key,metaKey:true,bubbles:true,cancelable:true})))
+   return consumed
+ })()`)
+ assert.deepEqual(composing,[true,true])
+ await pause(900)
+ assert.equal(await page(`!document.querySelector('dialog[open]')&&document.querySelector('.m-sheet textarea')?.value==='雾里传来一声qi'`),true)
+ assert.equal(await page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'雾里传来一声汽笛。')
+   field.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'汽笛。'}))
+   return true
+ })()`),true)
+ await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='雾里传来一声汽笛。'`),'composition commit',15)
+ console.log('MAC_MOUNTED_PREEDIT_SHORTCUTS_GUARDED')
  await pause(1500)
  await click('main.m-book .m-bar .m-bookmenu + small + button')
  await pause(800)
@@ -83,6 +104,30 @@ try{
  await until(()=>readdirSync(library,{recursive:true}).some(f=>f.split(/[/\\\\]/).at(-2)==='chapters'&&f.endsWith('.json')&&JSON.parse(readFileSync(join(library,f),'utf8')).content==='雾里传来一声汽笛。'),'saved chapter on disk',14)
  console.log('SAVED_CHAPTER_ON_DISK')
  await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='雾里传来一声汽笛。'`),'reopen editor',45)
+ assert.equal(await page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   field.focus()
+   return !field.dispatchEvent(new KeyboardEvent('keydown',{key:'f',metaKey:true,bubbles:true,cancelable:true}))
+ })()`),true)
+ await until(()=>page(`document.activeElement.matches('dialog[open] input.m-fill')`),'Command-F focus',15)
+ await enter('dialog[open] input.m-fill','汽笛')
+ const search=ime=>page(`(()=>{
+   const field=document.querySelector('dialog[open] input.m-fill')
+   return [field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:${ime},bubbles:true,cancelable:true}))]
+ })()`)
+ assert.deepEqual(await search(true),[true])
+ assert.deepEqual(await search(false),[false])
+ await until(()=>page(`(()=>{
+   const match=[...document.querySelectorAll('dialog[open] button.m-list')].find(el=>el.querySelector('small')?.textContent.includes('汽笛'))
+   if(!match)return false
+   match.click()
+   return true
+ })()`),'full text match',25)
+ await until(()=>page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   return !document.querySelector('dialog[open]')&&field?.value.slice(field.selectionStart,field.selectionEnd)==='汽笛'
+ })()`),'selected matching text',15)
+ console.log('MAC_MOUNTED_COMMAND_F_IME_SEARCH_SELECTION_OK')
  await click('main.m-book .m-bar button:first-child')
  await until(()=>page(`document.querySelectorAll('button[data-mode]').length===4`),'return from novel',45)
  console.log('NORMAL_CREATE_WRITE_REOPEN_OK')

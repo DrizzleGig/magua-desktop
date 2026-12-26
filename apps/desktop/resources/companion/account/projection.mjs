@@ -11,20 +11,20 @@ export function encode(a){
 export const digest=async obj=>encode(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes(JSON.stringify(obj)))))
 // Deliberate allowlist. Raw manuscript sources, drafts, candidate replies, keys and local histories stay put.
 // The last edit is a locator, never a second copy of the text. A mismatched revision drops it.
-function locator(books,mark){
+function locator(books,mark,reuse){
  if(!mark)return null
  const book=books.find(b=>b.id===mark.book)
  const unit=book?.units.find(u=>u.id===mark.unit)
- if(!unit||unit.revision!==mark.revision||!Number.isSafeInteger(mark.cursor)||mark.cursor<0||mark.cursor>unit.text.length)return null
+ if(!unit||unit.revision!==mark.revision||!Number.isSafeInteger(mark.cursor)||mark.cursor<0||mark.cursor>(unit.text===null?reuse?.[unit.id]?.length:unit.text.length))return null
  return {book:book.id,unit:unit.id,revision:unit.revision,cursor:mark.cursor}
 }
 export function project(db){
- if(db.mode==='novel')return {mode:'novel',resume:locator(db.records,db.resume),books:db.records.map(({id,title,current,units})=>({
+ if(db.mode==='novel')return {mode:'novel',resume:locator(db.records,db.resume,db.reuse),books:db.records.map(({id,title,current,units})=>({
    id,title,current,units:units.map(({id,name,text,notes,revision})=>({id,name,text,notes,revision}))}))}
  if(db.mode!=='roleplay')throw Error('该空间不参与同步')
  return {mode:'roleplay',...JSON.parse(backup(db.friends||empty()))}
 }
-export function restore(db,value,makeId,repair=true){
+export function restore(db,value,makeId,repair=true,reuse){
  if(value.mode!==db.mode||!['roleplay','novel'].includes(value.mode))throw Error('资料空间不符')
  if(db.mode==='novel'){
    const ids=new Set()
@@ -36,13 +36,19 @@ export function restore(db,value,makeId,repair=true){
      return {id,title,source:'',current,units:units.map(u=>{
        check(u.id)
        const {name,text,revision,notes}=u
+       if(text===null&&reuse?.[u.id]){
+         const previous=old?.units.find(t=>t.id===u.id)
+         if(previous?.text!==null||previous.name!==name||previous.notes!==notes||previous.revision!==revision)
+           throw Error('章节索引已改变，请重新同步')
+         return previous
+       }
        if(![name,text,notes].every(s=>typeof s==='string')||!Number.isSafeInteger(revision)||revision<1)throw Error('章节内容异常')
        const before=old?.units.find(t=>t.id===u.id)
        const history=before&&before.text!==text?[before.text,...before.history].slice(0,25):before?.history||[]
        return {id:u.id,input:'',proposal:null,messages:[],...before,history,name,text,revision,notes}
      })}
    })
-   return {...db,records,resume:locator(records,value.resume)}
+   return {...db,records,resume:locator(records,value.resume,reuse)}
  }
  const state=openBackup(JSON.stringify(value),makeId,true)
  const old=db.friends||empty()
@@ -56,13 +62,19 @@ export function restore(db,value,makeId,repair=true){
 }
 const profileFields=['name','avatar']
 const roomFields=['bg','memo','pins','remark','photo','media','learning','forgotten','card']
-export async function fingerprints(val){
+export async function fingerprints(val,reuse){
  const entries=[]
  if(val.mode==='novel'){
    if(val.resume)entries.push(['resume',val.resume])
    for(const b of val.books){
      entries.push([b.id,[b.title,b.current]],[b.id+':title',b.title],[b.id+':current',b.current])
      for(const u of b.units){
+       if(u.text===null&&reuse?.[u.id]){
+         const ref=reuse[u.id]
+         entries.push([u.id,null,ref.hash],[u.id+':text',null,ref.text])
+         for(const field of ['name','notes'])entries.push([u.id+':'+field,u[field]])
+         continue
+       }
        entries.push([u.id,u])
        for(const field of ['name','text','notes'])entries.push([u.id+':'+field,u[field]])
      }
@@ -79,7 +91,14 @@ export async function fingerprints(val){
    }
  }
  entries.sort(([a],[b])=>a.localeCompare(b))
- return Object.fromEntries(await Promise.all(entries.map(async ([id,v])=>[id,await digest(v)])))
+ // Bound the number of encoded chapter buffers in flight on a first sync.
+ const result={}
+ for(let i=0;i<entries.length;i+=8){
+   const group=entries.slice(i,i+8)
+   const hashes=await Promise.all(group.map(([,value,known])=>known??digest(value)))
+   for(let j=0;j<group.length;j++)result[group[j][0]]=hashes[j]
+ }
+ return result
 }
 // A normal daily reading tick is deterministic on either device. Do not
 // promote the less advanced version when the reader set a new manual limit.

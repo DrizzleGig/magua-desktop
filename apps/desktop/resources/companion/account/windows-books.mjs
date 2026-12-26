@@ -31,7 +31,7 @@ export async function onlyNavigation(db) {
     if (!moved && previous[current] !== await digest(book.current)) moved = true
   }
   if (!moved) return
-  const local = await fingerprints(shelf)
+  const local = await fingerprints(shelf,db.reuse)
   for (const key of new Set([...Object.keys(previous), ...Object.keys(local)])) {
     if (!ignored.has(key) && previous[key] !== local[key]) return
   }

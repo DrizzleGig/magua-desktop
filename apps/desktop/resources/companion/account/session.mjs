@@ -1,5 +1,6 @@
 // Only the main process holds an account session. The renderer sees a display name and scoped data.
-import {readFileSync,statSync} from 'node:fs'
+import {clearTransfer} from './transfer.mjs'
+import {readFileSync,statSync,unlinkSync} from 'node:fs'
 import {macCredentials,writePrivate} from '../mac-credentials.mjs'
 import {join} from 'node:path'
 import {execFileSync} from 'node:child_process'
@@ -47,7 +48,21 @@ function uploadJournal(root,uid,mode){
        throw Error('请检查本机同步记录的读取权限')
      }
    },
-   save(value){writePrivate(file,value)}
+   save(value){writePrivate(file,value)},
+   transfer(slot,value){
+     if(mode!=='novel'||!/^(?:up|pages|r(?:[0-9]|[1-9][0-9]|1[0-8][0-9]|19[01])|p(?:[0-9]|[12][0-9]|3[0-5]))$/.test(slot))throw Error('invalid-cache-slot')
+     const path=join(root,uid,'novel-transfer-v1-'+slot+'.sealed')
+     try{
+       if(value===null){unlinkSync(path);return}
+       if(value!==undefined){writePrivate(path,JSON.stringify(value));return}
+       const stat=statSync(path)
+       if(stat.size>(slot==='up'?48:3)*1024*1024||Date.now()-stat.mtimeMs>7*86400000){
+         unlinkSync(path)
+         return
+       }
+       return JSON.parse(readFileSync(path,'utf8'))
+     }catch(error){if(error?.code!=='ENOENT')throw error}
+   }
  }
 }
 export async function desktopSession(root,uid,safe,url=endpoint,platform=process.platform,reportMacIssue){
@@ -94,11 +109,13 @@ export async function desktopSession(root,uid,safe,url=endpoint,platform=process
  }
  async function access(command,body){
    if(changing)throw Error('正在切换账号')
-   if(command==='state')return {name:owner?.id||'',...(owner?.reauthRequired?{reauthRequired:true}:{})}
+   if(command==='state')return {name:owner?.id||'',...(owner?.novelPages?{novelPages:true}:{}),...(owner?.novelLarge?{novelLarge:true}:{}),...(owner?.reauthRequired?{reauthRequired:true}:{})}
    if(command==='check')return availability(url)
    if(command==='sync'){
      if(!owner||!['novel','roleplay'].includes(body?.mode))throw Error('请登录')
-     return owner.sync(body,id,uploadJournal(root,owner.uid,body.mode))
+     const result=await owner.sync(body,id,uploadJournal(root,owner.uid,body.mode))
+     if(result?.next&&body.mode==='novel'&&owner?.novelLarge)return {...result,novelLarge:true,...(owner.novelPages?{novelPages:true}:{})}
+     return result
    }
    if(busy)throw Error('请稍候')
    busy=true
@@ -106,6 +123,7 @@ export async function desktopSession(root,uid,safe,url=endpoint,platform=process
      if(command==='logout'&&owner){
        persist({})
        changing=true
+       await clearTransfer(uploadJournal(root,owner.uid,'novel').transfer)
        await owner.logout().catch(()=>undefined)
        return {restart:true}
      }

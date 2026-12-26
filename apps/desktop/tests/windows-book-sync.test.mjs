@@ -14,10 +14,10 @@ import { login } from '../resources/companion/account/client.mjs'
 const id = () => randomUUID().replaceAll('-', '')
 const blank = () => ({ mode: 'novel', records: [] })
 
-async function setup(t) {
+async function setup(t,pages=false) {
   const directory = await mkdtemp(join(tmpdir(), 'magua-win-books-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
-  const server = service(':memory:', { signup: true }).listen(0, '127.0.0.1')
+  const server = service(':memory:', { signup: true,pages }).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise(resolve => server.close(resolve)))
   const url = 'http://127.0.0.1:' + server.address().port + '/account/v1'
@@ -42,7 +42,7 @@ async function setup(t) {
         lib.writeChapter(book, chapter, { content, baseRevision, source: 'author' }),
     }
     const sync = (options = {}) => syncBooks({
-      books, store, exchange: data => pc.sync(data, id),
+      pages,large:pages,books, store, exchange: data => pc.sync(data, id),
       rename: (book, title) => lib.renameBook(book, title), canApply: () => true, ...options,
     })
     return { books, sync, lib }
@@ -243,4 +243,43 @@ test('the 8 MiB bound counts the projected UTF-8 book, including names but exclu
   unit.text += '灯'
   await assert.rejects(syncBooks(input), /limit/)
   assert.equal(sends, 1)
+})
+
+test('a cold desktop reads only changed chapters and rechecks a concurrent remote edit',async t=>{
+  const {books,book,phone,last,pull,reopen,storage}=await setup(t,true)
+  const ids=[]
+  for(let i=0;i<48;i++)ids.push((await books.createChapter(book,'补章'+i)).id)
+  let pc=await reopen()
+  const reads=[]
+  const run=()=>pc.sync({books:{...pc.books,async readChapter(...args){
+    reads.push(args[1])
+    return pc.books.readChapter(...args)
+  }}})
+  assert.equal(await run(),'synced')
+  const size=ids.length+2
+  const baseline=reads.length
+  assert.ok(baseline>=48)
+  const other=await pull(phone)
+  pc=await reopen()
+  reads.length=0
+  assert.equal(await run(),'synced')
+  assert.equal(reads.length,0)
+  const edit=ids[16]
+  await pc.books.writeChapter(book,edit,'新的一行。',1)
+  pc=await reopen()
+  assert.equal(await run(),'synced')
+  assert.deepEqual(reads,[edit])
+  const remote=await pull(other)
+  assert.equal(remote.records[0].units[18].text,'新的一行。')
+  const incoming=remote.records[0].units[5]
+  incoming.text='另一台设备的文字'
+  incoming.revision++
+  await pull(remote)
+  reads.length=0
+  assert.equal(await run(),'updated')
+  assert.ok(reads.length>0&&reads.every(chapter=>chapter===ids[3]))
+  assert.equal((await pc.books.readChapter(book,ids[3])).content,incoming.text)
+  assert.equal((await pc.books.readChapter(book,last.id)).content,'船靠岸了。')
+  assert.doesNotMatch(JSON.stringify([...storage]),/新的一行|船靠岸|另一台设备的文字/)
+  t.diagnostic(JSON.stringify({size,initialReads:baseline,unchanged:0,localEdit:1,remoteUnique:new Set(reads).size}))
 })

@@ -146,19 +146,26 @@ export function apply(ctx) {
       } }))
     ctx.effect(() => ctx.webServer.register({ kind: 'exact', path: '/desktop-smoke-office-operations/' + input.extension,
       async handler(_request, response) {
+        let operation = 'input'
+        let since = Date.now()
+        const next = name => { operation = name; since = Date.now() }
         try {
           const bytes = Buffer.from(input.bytes, 'base64')
           const source = (operation) => ({ key: 'desktop-smoke-' + operation + '-' + input.extension, version: 'fixture', bytes: bytes.length,
             async read() { return { bytes, version: 'fixture' } } })
+          next('renderImages')
           const rendered = await ctx.officeKit.renderImages({ extension: input.extension, source: source('images'),
             maxImages: 4, maxPixels: 16777216, maxDimension: 8192, maxBytes: 64 * 1024 * 1024 })
           const format = { docx: 'odt', xlsx: 'ods', pptx: 'odp' }[input.extension]
+          next('convertTo')
           const converted = await ctx.officeKit.convertTo({ extension: input.extension, format,
             source: source('convert'), output: { owner: 'desktop-smoke', name: 'converted.' + format } })
+          if (input.extension === 'xlsx') next('recalculate')
           const recalculated = input.extension === 'xlsx'
             ? await ctx.officeKit.recalculate({ extension: 'xlsx', format: 'xlsx', source: source('recalculate'),
               output: { owner: 'desktop-smoke', name: 'recalculated.xlsx' } })
             : undefined
+          next('verifyOutput')
           response.end(JSON.stringify({
             images: rendered.images.map(image => Buffer.from(image.png.subarray(0, 8)).toString('hex')),
             converted: (await readFile(converted.path)).subarray(0, 4).toString('hex'),
@@ -166,7 +173,7 @@ export function apply(ctx) {
           }))
         } catch (error) {
           response.statusCode = 500
-          response.end(inspect(error, { depth: 5 }))
+          response.end(operation + ' after ' + (Date.now() - since) + ' ms: ' + inspect(error, { depth: 5 }))
         }
       } }))
   }

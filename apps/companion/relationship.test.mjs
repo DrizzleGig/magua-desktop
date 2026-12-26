@@ -1,10 +1,46 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {empty,newRoom,memorySuggestions,remembered,prompt} from './friends/library.mjs'
-import {growth,conversationPace,listeningStyle,relationship,forget,recall,recentFeedback} from './friends/growth.mjs'
+import {growth,conversationPace,listeningStyle,relationship,forget,recall,recentFeedback,supportMode} from './friends/growth.mjs'
 import {phoneChat} from './friends/phone-chat.mjs'
 import {NaturalChat,mergeDelay} from './friends/natural.mjs'
 
+test('只限定今天的倾听不积累为习惯，完整交流后才按偏好回应',()=>{
+  const {room,say}=setup()
+  room.learning='begin'
+  for(let i=0;i<2;i++){
+    say('我又卡文了');say('今天先陪我缓一缓');say('好','p')
+  }
+  assert.equal(supportMode(room),'')
+  for(let i=0;i<2;i++){say('写这章没思路，帮我理理思路');say('看看开场','p')}
+  assert.equal(supportMode(room),'help')
+  say('今天先听我说');say('好','p');say('谢谢你听我说')
+  assert.equal(recentFeedback(room),undefined)
+})
+test('明确停更和恢复只更新这一本，撤回后旧进度也不回流',()=>{
+  const {room,say}=setup()
+  room.learning='begin'
+  say('《旧桥》写到第三章了');say('《回家》写到第五章了')
+  say('《旧桥》先搁一搁')
+  assert.deepEqual(growth(room).map(r=>r.text),['《回家》写到第五章了','《旧桥》先搁一搁'])
+  say('《旧桥》恢复更新了吗？')
+  const latest=say('《旧桥》恢复更新了')
+  assert.equal(growth(room).at(-1).id,latest)
+  forget(room,latest)
+  assert.deepEqual(growth(structuredClone(room)).map(r=>r.text),['《回家》写到第五章了'])
+})
+test('修订与定稿只更新对应作品，撤销后旧进度不补位，今晚的要求不固化',()=>{
+ const {room,say}=setup()
+ room.learning='begin'
+ say('《旧桥》写到第三章了');say('《回家》写到第五章了')
+ const last=say('我刚刚把《旧桥》的第三章定稿了')
+ say('《回家》第五章重写好了吗？');say('我准备把《回家》第五章重写好了')
+ assert.equal(growth(room).at(-1).id,last)
+ forget(room,last)
+ assert.deepEqual(growth(structuredClone(room)).map(r=>r.text),['《回家》写到第五章了'])
+ for(let i=0;i<2;i++){say('就今晚，帮我想想怎么办');say('看看开头','p')}
+ assert.equal(supportMode(room),'')
+})
 function setup(){
  const f=empty()
  f.people.p={name:'小江',book:'渡口',chapter:1}
@@ -19,6 +55,132 @@ function setup(){
  }
  return {f,room,say,request:()=>prompt(f,'p','p',room.messages.slice(-24))}
 }
+test('连发换题后只唤起新书的进度，重开、遗忘及再次主动问旧书各自生效',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('《回声》写到第八章了');say('嗯','p')
+ const id=say('《远山》写到第七章');say('嗯','p')
+ for(let i=0;i<15;i++){say('下雨了');say('嗯','p')}
+ say('还记得《回声》上次写到哪了吗？');say('换个话题吧')
+ assert.deepEqual(recall(room),[])
+ say('《远山》的进度呢？');say('好了，就这些，换你了')
+ assert.deepEqual(recall(structuredClone(room)),[['写作近况','《远山》写到第七章']])
+ assert.doesNotMatch(request(),/第八章/)
+ forget(room,id)
+ assert.deepEqual(recall(structuredClone(room)),[])
+ say('好的','p');say('再说说《回声》的进度')
+ assert.deepEqual(recall(room),[['写作近况','《回声》写到第八章了']])
+})
+test('只沿用紧邻的作者书名，不能从角色回复、撤回、换题或多本中猜测',()=>{
+ for(const which of ['ok','two','actor','withdraw','forget','switch','restart','older','private']){
+   const {room,say}=setup()
+   room.learning='begin'
+   const fact=say('《海边》写到第七章');say('嗯','p')
+   say('《灯火》写到第三章');say('嗯','p')
+   for(let i=0;i<18;i++){say('下雨了');say('嗯','p')}
+   const id=say(which==='two'?'《海边》和《灯火》':which==='actor'?'要聊小说吗':which==='private'?'《海边》别记':'我想说说《海边》')
+   say('《灯火》吗','p')
+   if(which==='older'){say('雨停了');say('是啊','p')}
+   if(which==='switch')say('换个话题吧')
+   if(which==='restart')room.learning=id
+   if(which==='withdraw')forget(room,id)
+   if(which==='forget')forget(room,fact)
+   say('你还记得这本写到哪了吗？')
+   assert.deepEqual(recall(structuredClone(room)),which==='ok'?[['写作近况','《海边》写到第七章']]:[],which)
+ }
+})
+test('同一条里换题或交还话头时保留真正的新内容',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('《灯火》写到第三章');say('嗯','p')
+ say('《海边》写到第七章');say('嗯','p')
+ say('《灯火》卡住了，帮我想想，换个话题，说说《海边》的进度，你怎么看？')
+ assert.match(request(),/只接换题之后/)
+ assert.doesNotMatch(request(),/做得到的办法/)
+ assert.deepEqual(recall(room),[['写作近况','《海边》写到第七章']])
+ say('前几天好委屈');say('我的小说终于签约了，你觉得呢？')
+ assert.match(request(),/一起高兴/)
+ say('如果终于签约了，你觉得呢？')
+ assert.doesNotMatch(request(),/一起高兴/)
+})
+test('分开说的纠正只影响下一次相似难题，撤回后不沿用',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('开头卡住了，给我个办法');say('试试倒叙','p')
+ const first=say('不是让你想办法')
+ const last=say('先听我讲就行')
+ assert.match(request(),/不给解决方案/)
+ say('我听着呢','p');say('结尾又卡住了')
+ assert.match(request(),/上回对方不想继续试办法/)
+ forget(room,last)
+ assert.ok(relationship(room).hidden.has(first))
+ assert.doesNotMatch(request(),/上回对方不想继续试办法|先听我讲就行|不是让你想办法/)
+})
+test('同条消息换题后只保留最后的意图，不能把已放弃的请求算成习惯',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('帮我捋捋');say('换个话题，昨晚下雨了');say('雨大吗','p')
+ say('结尾卡住了，帮我捋捋');say('好','p')
+ assert.equal(supportMode(room),'')
+ say('换个话题，想听你说说办法，先不聊这个，下午去划船')
+ assert.doesNotMatch(request(),/先给一个做得到的办法/)
+ say('我也想去','p')
+ assert.equal(supportMode(room),'')
+})
+test('口语报进度保留完整书名，定向问书不带出无关偏好，撤回也不退回旧稿',()=>{
+ const {room,say}=setup()
+ room.learning='begin'
+ say('我喜欢桂花茶');say('好','p')
+ const old=say('我今天把《河岸:下》更到第十二章了');say('好','p')
+ say('《河岸:上》今天更新到了第九章');say('好','p')
+ const latest=say('《河岸:下》写到12.5万字啦');say('好','p')
+ for(const text of ['如果《河岸:下》写到18万字啦','《河岸:下》更新到了第十六章吗','《河岸:下》写到第十章了吗？','我打算把《河岸:下》更到第十九章'])say(text)
+ say('还记得《河岸:下》写到哪了吗？')
+ assert.deepEqual(recall(structuredClone(room)),[['写作近况','《河岸:下》写到12.5万字啦']])
+ forget(room,latest)
+ assert.ok(relationship(room).hidden.has(old))
+ assert.deepEqual(recall(room),[])
+ assert.ok(growth(room).some(f=>f.text.includes('第九章')))
+ say('以后回复短一点吧')
+ assert.ok(growth(room).some(f=>f.kind==='相处习惯'&&f.topic==='length'))
+})
+test('有明确反馈才在同类难题中延续接话方式，新选择和撤回优先',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('结尾卡住了，想听你说说办法');say('从结尾往前推','p')
+ const helpful=say('你这么一说我知道怎么写了');say('好呀','p')
+ say('写到这里又卡住了，你怎么看？')
+ assert.match(request(),/对方明确说有用/)
+ say('听我把话说完就行')
+ assert.match(request(),/不给解决方案/)
+ forget(room,helpful)
+ assert.equal(recentFeedback(room),undefined)
+})
+test('换题或明确说不要记的求助不积累为习惯，连续两次完整请求才调整',()=>{
+ for(const end of ['换个话题吧','这次别记']){
+   const {room,say}=setup()
+   room.learning='begin'
+   say('写不下去了，想听你说说办法');say(end);say('收到','p')
+   say('还是写不下去，想听你说说办法');say('试试从结尾写','p')
+   assert.equal(supportMode(room),'')
+   say('卡住了，帮我想想');say('好','p')
+   assert.equal(supportMode(room),'help')
+ }
+})
+test('分两条纠正求助方式，按新要求切回建议，忘掉后不沿用纠正',()=>{
+ const {room,say,request}=setup()
+ room.learning='begin'
+ say('结尾卡住了，给我个建议');say('提前写结局','p')
+ const first=say('不是要你出主意')
+ const second=say('听我说完就好')
+ say('嗯','p');say('又卡文了')
+ assert.match(request(),/上回对方不想继续试办法/)
+ say('想听你说说办法')
+ assert.doesNotMatch(request(),/上回对方不想继续试办法/)
+ forget(room,second)
+ assert.ok(relationship(room).hidden.has(first))
+ assert.doesNotMatch(request(),/不是要你出主意|听我说完就好/)
+})
 test('作者报新进度按书名更正，查上回写到哪不混进另一本，撤回不退回旧章',()=>{
  const {room,say,request}=setup()
  room.learning='begin'

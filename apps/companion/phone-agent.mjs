@@ -2,6 +2,25 @@ import {phoneLocal} from './phone-local.mjs'
 if(typeof window!=='undefined')window.MaguaLocal=phoneLocal
 import {visibleAnswer,replyMarkup} from './phone-dialog.mjs'
 export {visibleAnswer}
+// Start measuring at the number of explicit lines, not one line. A candidate
+// replacement can shrink a wrapped line but cannot remove these hard breaks.
+export function measureDraft(node,limit,onWrap){
+ const value=node.value
+ let rows=1
+ for(let i=value.indexOf('\n');i>=0&&rows<8;i=value.indexOf('\n',i+1))rows++
+ let floor=44
+ if(rows>1){
+   const css=getComputedStyle(node)
+   const content=rows*parseFloat(css.lineHeight)+parseFloat(css.paddingTop)+parseFloat(css.paddingBottom)
+   if(Number.isFinite(content))floor=Math.min(limit,Math.max(floor,Math.ceil(content)+2))
+ }
+ const resize=height=>{if(node.style.height!==height+'px')node.style.height=height+'px'}
+ resize(floor)
+ if(rows===1)onWrap(node.scrollHeight)
+ const height=node.scrollHeight
+ if(rows===1||height>node.clientHeight)resize(Math.min(limit,Math.max(floor,height+2)))
+ return height
+}
 // The default conversation has its own on-device journal. It never projects a manuscript.
 export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,device,configure,getKey}){
  let book,thread,working,entry='',next='',warning=''
@@ -83,8 +102,11 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
  function fit(node){
   if(!node||window.maguaIPhone)return
   const bar=node.closest('.agentBar'),expand=bar?.querySelector('.expandQuestion')
-  const send=bar?.querySelector('[data-do="agent:send"]')
-  if(send)send.disabled=!node.value.trim()
+  if(bar&&!bar.ontouchstart)bar.ontouchstart=e=>{
+    if(node.hasAttribute('data-composing')&&e.target.closest('.talkSend'))e.preventDefault()
+  }
+  const send=bar?.querySelector('[data-do="agent:send"],[data-do="agent:ask"]')
+  if(send)send.disabled=node.hasAttribute('data-composing')||send.dataset.do==='agent:send'&&!node.value.trim()
   if(expand){
     if(!expand.onclick)expand.onclick=()=>{
       const open=bar.classList.toggle('fullQuestion')
@@ -98,11 +120,8 @@ export function phoneAgent({call,button,icon,esc,sheet,close,phone,journal,devic
   const top=node.scrollTop
   const lines=node.value.includes('\n')
   if(expand)expand.hidden=!lines||!!working
-  node.style.height='44px'
-  if(expand&&!working&&!lines&&node.scrollHeight>50)expand.hidden=false
-  const height=node.scrollHeight
-  node.style.height=Math.min(152,height+2)+'px'
-  node.scrollTop=end?height:top
+  const height=measureDraft(node,152,h=>{if(expand&&!working&&h>50)expand.hidden=false})
+  if(!node.hasAttribute('data-composing'))node.scrollTop=end?height:top
  }
  let watch
  function release(){watch?.disconnect();watch=null}

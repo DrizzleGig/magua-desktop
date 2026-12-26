@@ -1,7 +1,7 @@
 import {privateLines} from './persona.mjs'
 import {stickers} from './stickers.mjs'
-import {conversationPace,listeningStyle,supportMode,responseChoice,recall,relationship,recentFeedback} from './growth.mjs'
-import {finishedTurn} from './natural.mjs'
+import {conversationPace,listeningStyle,supportMode,responseChoice,recall,relationship,recentFeedback,recentTurn,switchTopic} from './growth.mjs'
+import {handoverOnly} from './natural.mjs'
 import {conversation} from '../friend-record.mjs'
 
 /** The same calendar day on either device, even when the OS changes time zone. */
@@ -135,13 +135,9 @@ export function prompt(state,id,who,history,kind='reply') {
     if(author!=='self'&&!room.members.includes(author))throw Error('聊天成员不匹配')
     return [label(author),msg.slice(-1600)]
   })
-  const recent=[]
-  for(let i=history.length-1;i>=0&&history[i][0]==='self'&&recent.length<4;i--){
-    if(!context.hidden.has(history[i][2]))recent.unshift(history[i][1])
-  }
-  const switchTopic=/^(?:算了[，, ]*)?(?:换个话题|说点别的|咱们聊点别的|先不聊这个|聊点别的|当我没说)(?:吧|了|啦)?[。！!～~\s]*$/u
+  const recent=recentTurn(history,context)
   const at=recent.findLastIndex(line=>switchTopic.test(line.trim()))
-  const moved=at>=0&&recent.slice(at+1).some(line=>!finishedTurn(line))
+  const moved=at>=0&&recent.slice(at+1).some(line=>!handoverOnly(line))
   if(moved)recent.splice(0,at+1)
   const turn=recent.join('\n')
   const choice=responseChoice(turn)
@@ -150,11 +146,12 @@ export function prompt(state,id,who,history,kind='reply') {
   const wording=text=>text.trim().replace(/[。！!，,～~…\s]+$/gu,'')
   const repeats=replies.length===2&&wording(replies[0][1])&&wording(replies[0][1])===wording(replies[1][1])
   const update=context.facts.findLast(f=>recent.includes(f.text)&&['称呼','偏好'].includes(f.kind))
-  const latest=recent.findLast(line=>!finishedTurn(line))||recent.at(-1)||''
+  const latest=recent.findLast(line=>!handoverOnly(line))||recent.at(-1)||''
   const feedback=opening?undefined:recentFeedback(room,context)
   const change=switchTopic.test(latest.trim())
   const venting=/(?:好累|心烦|烦死|好烦|委屈|难受|难过|不开心|不顺|被否|被拒|沮丧|有点烦|很累|很烦)/u.test(turn)
-  const celebrate=/(?:好消息|终于.{0,14}(?:写完|过了|完成|签约|成功|上岸)|我(?:拿到|收到).{0,8}(?:录取|稿费|offer)|太开心了)/iu.test(latest)&&!/(?:没|如果|要是|但是|可是|并不|万一|[?？])/u.test(latest)
+  const news=latest.replace(/[，,。 ]+(?:你怎么看|你觉得呢|你说吧|听听你的想法)[。！？?!～~\s]*$/u,'')
+  const celebrate=/(?:好消息|终于.{0,14}(?:写完|过了|完成|签约|成功|上岸)|我(?:拿到|收到).{0,8}(?:录取|稿费|offer)|太开心了)/iu.test(news)&&!/(?:没|如果|要是|但是|可是|并不|万一|[?？])/u.test(news)
   const stuck=/(?:卡住了|又卡在|卡文|写不下去|写不动了|想不出|不知道.{0,6}怎么写)/u.test(latest)
   const closing=/(?:晚安|我先睡了|先不聊了|明天再聊|改天再聊)[啦呀吧哦。！!～~]*$/u.test(turn)
   return [

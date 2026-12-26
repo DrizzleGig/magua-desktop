@@ -5,6 +5,24 @@ import {planSteps} from './handset.mjs'
 import {nextSpeaker} from './friends/growth.mjs'
 import {prompt} from './friends/library.mjs'
 
+test('明确说等后半段时收住，用户交还话头后只接一次',t=>{
+  const {room,jobs,chat,tick,say}=setup(t)
+  chat.visit('A',room);chat.enable('A',room,5,5)
+  say('等我把后半段打完');say('这一章卡了好久');tick(9000)
+  assert.equal(jobs.length,0)
+  say('我都发完了，你觉得呢');tick(8000)
+  assert.equal(jobs.length,1)
+})
+test('长消息分开发，没发完时不抢话，交还后只回应一次',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ say('我还有两条消息没发');say('我改了好久');tick(9000)
+ say('还是想用第一版');tick(9000)
+ assert.equal(jobs.length,0)
+ say('好了，该你说了');tick(9000)
+ assert.equal(jobs.length,1)
+ assert.equal(chat.settings('A').listening,false)
+})
 function setup(t){
  t.mock.timers.enable({apis:['setTimeout']})
  const jobs=[],chat=new NaturalChat(job=>jobs.push(job))
@@ -13,6 +31,54 @@ function setup(t){
  const tick=ms=>t.mock.timers.tick(ms)
  return {jobs,chat,room,say,tick}
 }
+test('半句和组织语言会等待，交还话头才接一次，不把问句或小说台词当成催促',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ for(const [start,end] of [['等下，我还有半句','说完啦，你来接吧'],['我先把这段打完','就说到这，你说说看'],['先别回，我还在组织语言','发好了，轮到你了']]){
+   say(start);say('渡口的灯灭了');tick(10000)
+   assert.equal(chat.settings('A').listening,true)
+   say('台词是“你来接吧”');say('轮到你了？');tick(10000)
+   assert.equal(jobs.length,0)
+   say(end);assert.equal(chat.settings('A').listening,false)
+   say('这条不用回');tick(8000)
+   assert.equal(jobs.length,0)
+ }
+ say('还没发完呢');say('又亮了');tick(10000)
+ assert.equal(jobs.length,0)
+ say('说完啦，你来接吧');tick(5000)
+ assert.equal(jobs.length,1);assert.ok(chat.start(jobs[0],room))
+ chat.destroy()
+})
+test('拆开发的停顿不抢话，明确交还话头才计一次，仍尊重不用回',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ for(const text of ['先别急，我分开发','我这段没打完，等我一下','等我把剩下的发完','你先别说话，我还有几句']){
+   say(text);say('渡口那一段改完了');tick(14000)
+   assert.equal(jobs.length,0)
+   say('发好了，现在你说吧');say('这条不用回');tick(8000)
+   assert.equal(jobs.length,0)
+   assert.equal(chat.settings('A').listening,false)
+ }
+ say('我分开发');say('好了，就这些，换你了');tick(mergeDelay)
+ assert.equal(jobs.length,1);assert.ok(chat.start(jobs[0],room))
+ assert.equal(chat.settings('A').left,4)
+ chat.destroy()
+})
+test('分段发和继续打字跨多条等待，明确交接才开始一次，保留当次不用回',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ for(const [start,end] of [['我分几段发，你先别接','可以接了'],['先别接话，我还没打完','发完了，听听你的想法'],['还有一条，先别急着回','好了，到你说了'],['等我捋一捋','好，这回发完了，你来吧']]){
+   say(start);say('最后一章改了两遍');tick(12000)
+   assert.equal(chat.settings('A').listening,true)
+   say(end);say('这条不用回');tick(4000)
+   assert.equal(chat.settings('A').listening,false)
+   assert.equal(jobs.length,0)
+ }
+ say('我还在写，等等');say('后来终于签约了，你觉得呢？');tick(mergeDelay)
+ assert.equal(jobs.length,1);assert.ok(chat.start(jobs[0],room))
+ assert.equal(chat.settings('A').left,4)
+ chat.destroy()
+})
 test('未授权时不调用，连发三句只生成一次且只记一次额度',t=>{
  const {room,jobs,chat,tick,say}=setup(t)
  chat.visit('A',room);say();tick(5000);assert.equal(jobs.length,0)

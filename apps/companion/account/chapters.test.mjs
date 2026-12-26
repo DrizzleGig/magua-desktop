@@ -184,6 +184,50 @@ test('lost split receipt survives a restart, revoked credentials and a further o
  assert.deepEqual(project(b),project(saved))
 })
 
+for(const scenario of ['position','both moved','remote edit','no proof']){
+ test('lost chapter reply across a newer position update and login / '+scenario,async t=>{
+   const {left:peer,right:author,url,password}=await users(t)
+   const initial=manuscript()
+   if(scenario==='position')delete initial.resume
+   const a=await settle(author,initial)
+   let b=await settle(peer,blank())
+   const trace=wire(t)
+   let saved
+   const journal={load:()=>saved,save:v=>{saved=v}}
+   change(a,0,'靠岸了')
+   trace.drop()
+   await assert.rejects(author.sync(a,id,journal),/reply lost/)
+   assert.ok(saved.length<2048&&!saved.includes('靠岸了'))
+   const offline=structuredClone(a)
+   change(offline,0,'靠岸了，灯亮了')
+   b=await settle(peer,b)
+   assert.equal(unit(b,0).text,'靠岸了')
+   if(scenario==='remote edit')change(b,0,'另一台设备改写了结尾')
+   b.records[0].current=unit(b,1).id
+   b.resume={book:b.records[0].id,unit:unit(b,1).id,revision:unit(b,1).revision,cursor:1}
+   b=await settle(peer,b)
+   assert.equal(b.online.rev,a.online.rev+2)
+   if(scenario==='no proof')saved=undefined
+   await peer.revokeOthers()
+   const again=await phone(url,'author09',password,false,{cache:null,expectedUid:author.uid})
+   trace.clear()
+   const next=await again.sync(offline,id,journal)
+   assert.equal(trace.log.some(x=>x.write),false)
+   const fork=scenario==='remote edit'||scenario==='no proof'
+   assert.equal(next.conflict,fork)
+   const list=next.next.records[0].units
+   assert.equal(list.length,fork?3:2)
+   assert.equal(list[0].text,'靠岸了，灯亮了')
+   if(fork)assert.equal(list[2].text,unit(b,0).text)
+   else {
+     assert.equal(next.next.resume?.unit,scenario==='position'?unit(b,1).id:offline.resume.unit)
+     const stored=await settle(again,next.next,journal)
+     const remote=await settle(peer,b)
+     assert.equal(unit(remote,0).text,'靠岸了，灯亮了')
+     assert.deepEqual(project(remote),project(stored))
+   }
+ })
+}
 test('an incomplete, substituted or stale download never changes the caller’s book',async t=>{
  const {left,right}=await users(t)
  let a=await settle(left,manuscript())

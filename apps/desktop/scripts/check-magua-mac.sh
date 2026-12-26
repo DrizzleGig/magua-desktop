@@ -132,7 +132,7 @@ node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-ci.test.mjs
   apps/companion/account/compatibility.test.mjs apps/companion/relationship.test.mjs apps/companion/natural.test.mjs \
   apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
 # The navigation test in this file runs only on Windows.
-node --test apps/companion/account/chapters.test.mjs
+node --test --test-concurrency=1 apps/companion/account/chapters.test.mjs apps/companion/account/transfer.test.mjs apps/companion/account/pages.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
 # Exercise the POSIX lock, link and native helper cases that Windows skips.
@@ -141,6 +141,8 @@ pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
   apps/desktop/tests/installer-packaging.spec.ts apps/desktop/tests/keyboard.spec.ts \
   apps/desktop/tests/preload-menu.client.spec.ts apps/desktop/tests/desktop-upload-plan.spec.ts \
   packages/magua/ui/tests/macSyncIndex.client.spec.ts packages/magua/ui/tests/desktopAccount.client.spec.tsx \
+  packages/magua/novel-core/tests/storage-retry.spec.ts packages/magua/novel-core/tests/search-corpus.spec.ts \
+  packages/magua/ui/tests/windowsChapterHistory.client.spec.ts packages/magua/ui/tests/windowsChapterPosition.client.spec.ts packages/magua/ui/tests/windowsChapterView.client.spec.ts \
   apps/desktop/tests/workspace-read-fence.spec.ts packages/magua/ui/tests/desktopBookTextSearch.client.spec.tsx \
   packages/magua/ui/tests/windowsSyncIndex.client.spec.ts packages/magua/ui/tests/windowsBookSync.client.spec.tsx \
   apps/desktop/tests/preload-app.spec.ts apps/desktop/tests/desktop-package-environment.spec.ts
@@ -149,7 +151,8 @@ echo "MAC_NATIVE_AND_RECOVERY_OK $arch $GITHUB_SHA" | tee -a "$GITHUB_STEP_SUMMA
 build)
   # SwiftPM must re-evaluate its graph. The scratch directory never crosses jobs.
   previous_stamp=$(stat -f '%i:%m' "$swift_bin")
-  MAGUA_MAC_RECHECK_SWIFT=1 pnpm run "package:desktop:mac:$arch:unsigned"
+  MAGUA_MAC_RECHECK_SWIFT=1 pnpm run "package:desktop:mac:$arch:unsigned" 2>&1 |
+    sed -E 's/([?&]token=)[^&[:space:]#]*/\1[redacted]/g'
   test -f "$swift_root/magua-rechecked"
   if [[ "$previous_stamp" = "$(stat -f '%i:%m' "$swift_bin")" ]]; then
     echo 'MAC_SWIFT_INCREMENTAL_BINARY_UNCHANGED'
@@ -176,7 +179,7 @@ test "$(lipo "$exe" -archs)" = "$cpu"
 codesign --verify --deep --strict "$mount/Magua.app"
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 test ! -f "$resources/app-update.yml"
-for path in account/windows-books.mjs friends/growth.mjs friends/library.mjs web/index.html web/windows-input.js account/session.mjs account/sync.mjs account/chapters.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
+for path in account/windows-books.mjs friends/growth.mjs friends/library.mjs web/index.html web/windows-input.js account/session.mjs account/sync.mjs account/chapters.mjs account/transfer.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
   cmp "apps/desktop/resources/companion/$path" "$resources/companion/$path"
 done
 echo 'MAC_PACKAGED_COMPANION_BYTES_OK'

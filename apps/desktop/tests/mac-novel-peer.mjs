@@ -1,14 +1,20 @@
 // One disposable Mac profile across real Electron launches. All user content is synthetic.
 import assert from 'node:assert/strict'
 import {randomUUID} from 'node:crypto'
-import {readFileSync,writeFileSync} from 'node:fs'
+import {readFileSync,writeFileSync,readdirSync} from 'node:fs'
 import {basename,dirname,join,resolve} from 'node:path'
 import {desktopSession} from '../resources/companion/account/session.mjs'
 
 const id=()=>randomUUID().replaceAll('-','')
 const name='harbor09'
-const steps=['legacy','upgrade','renew','edit','reopen']
+const steps=['legacy','upgrade','renew','edit','reopen','large','lost','resume','final']
 const read=file=>JSON.parse(readFileSync(file,'utf8'))
+
+export function largeFixture(changed){
+  const text=Array.from({length:12},(_,i)=>String.fromCharCode(0x4e00+i).repeat(131071)+'🌉').join('')
+  const at=Math.floor(text.length/2)
+  return changed?text.slice(0,at)+'渡口的灯火'+text.slice(at):text
+}
 
 export async function chapterStep(root,url,step,password,safe){
   assert(steps.includes(step))
@@ -53,6 +59,10 @@ export async function chapterStep(root,url,step,password,safe){
     const response=await previous(endpoint,request)
     trace.push({action:msg.action,status:response.status,write:!!msg.data,
       parts:msg.parts?.filter(pair=>pair.length===2).length})
+    if(step==='lost'&&msg.action==='novelPut'&&response.ok){
+      await response.arrayBuffer()
+      throw Error('lost synthetic acknowledgement')
+    }
     return response
   }
   try{
@@ -67,6 +77,19 @@ export async function chapterStep(root,url,step,password,safe){
       throw Error('unstable checkpoint')
     }
     let book
+    if(step==='lost'){
+      const pending=read(local)
+      const unit=pending.records[0].units[1]
+      unit.text=largeFixture(true)
+      unit.revision++
+      writeFileSync(local,JSON.stringify(pending),{mode:0o600,flush:true})
+      await assert.rejects(exchange(pending),/lost synthetic acknowledgement/)
+      assert.equal(trace.filter(x=>x.action==='novelPut').length,1)
+      const staged=readdirSync(join(vault,uid)).filter(p=>p.endsWith('.sealed'))
+      assert(staged.length>0)
+      for(const f of staged)assert(!readFileSync(join(vault,uid,f),'utf8').includes('渡口的灯火'))
+      return
+    }
     if(step==='legacy'){
       const units=['初稿的第一章','初稿的第二章'].map((text,n)=>({id:id(),name:'第'+(n+1)+'章',text,notes:'',revision:1}))
       const entry={id:id(),title:'潮汐',current:units[0].id,units}
@@ -97,6 +120,17 @@ export async function chapterStep(root,url,step,password,safe){
         book=await exchange(book)
         assert.deepEqual(trace.filter(x=>x.write).map(x=>x.parts),[0])
         assert(!trace.some(x=>x.action==='novelParts'))
+      }
+      if(step==='large'){
+        assert(entry.units[1].text===largeFixture(false))
+        assert(trace.some(x=>x.action==='novelRead'))
+        assert(!trace.some(x=>x.write))
+      }
+      if(step==='resume'||step==='final'){
+        assert(entry.units[1].text===largeFixture(true))
+        assert(!trace.some(x=>x.action==='novelPut'))
+        if(step==='resume')assert(trace.some(x=>x.action==='novelHave'))
+        else assert(!trace.some(x=>x.write))
       }
       if(step==='reopen'){
         assert.equal(entry.units[1].text,'在原来的第二章续写')

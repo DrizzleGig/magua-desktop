@@ -3,7 +3,7 @@ import {phoneChat} from './phone-chat.mjs'
 import {parsePersona,privateCard,fields} from './persona.mjs'
 import {phoneGuide} from '../phone-guide.mjs'
 window.MaguaGuide=phoneGuide
-import {phoneAgent} from '../phone-agent.mjs'
+import {phoneAgent,measureDraft} from '../phone-agent.mjs'
 window.MaguaAgent=phoneAgent
 import {deviceModel,storedModel} from '../device-model.mjs'
 import {visibleAnswer} from '../phone-dialog.mjs'
@@ -22,19 +22,29 @@ import {append,runtime,provenance,replay,liveReply} from './runtime.mjs'
 if(window.MaguaNative?.phoneTools?.()===true)window.MaguaPhone=phoneUI
 window.MaguaSpeech=speech
 /** One shadow root and one roleplay vault per visit. The old branching editor keeps its records. */
-window.MaguaFriends=({db,call,device,authenticated,automatic,syncHold='',service,save,flush,leave,makeId,guide})=>{
+window.MaguaFriends=({db,call,device,authenticated,automatic,syncHold='',service,save,flush,leave,makeId,guide,resumeChat=false})=>{
  const host=document.createElement('div')
  const mobile=Boolean(window.MaguaPhone)
  const compactChat=mobile&&!window.maguaIPhone
  if(mobile)host.className='handsetChat'
  if(compactChat)host.classList.add('compactPhone')
  const root=host.attachShadow({mode:'open'})
+ // While the shadow stylesheet is pending a tap at the future draft can
+ // hit a completely different message in the unstyled thread. Keep the
+ // landing page as the only hit target until the room can be laid out.
+ const deferRoom=compactChat&&resumeChat
+ if(deferRoom)host.style.display='none'
  root.innerHTML='<link rel="stylesheet" href="friends.css"><main id="app"></main><dialog id="overlay"></dialog><div id="toast" role="status"></div>'
  // The shadow stylesheet loads independently of the restored chat and its draft.
- if(compactChat)root.querySelector('link').addEventListener('load',()=>{
-   const input=root.querySelector('#draft')
-   if(host.isConnected&&input&&expanded)fitDraft(input)
- },{once:true})
+ const styled=compactChat&&new Promise(resolve=>{
+   const sheet=root.querySelector('link')
+   sheet.addEventListener('load',()=>{
+     const input=root.querySelector('#draft')
+     if(host.isConnected&&input&&expanded)fitDraft(input)
+     resolve()
+   },{once:true})
+   sheet.addEventListener('error',resolve,{once:true})
+ })
  document.body.append(host)
  const state=db.friends??=empty()
  const {people,rooms,drafts,pics,sources}=state
@@ -45,10 +55,15 @@ window.MaguaFriends=({db,call,device,authenticated,automatic,syncHold='',service
  let imported
  let newPicture,fromPreferences=false
  const natural=new NaturalChat(deliver)
- let keepBottom=true,viewportHeight=0
+ let keepBottom=true,viewportHeight=0,viewportWidth=0
  const followSize=mobile&&typeof ResizeObserver!=='undefined'?new ResizeObserver(([entry])=>{
    if(!entry.target.isConnected)return
-   viewportHeight=entry.target.clientHeight
+   const height=entry.target.clientHeight,width=entry.target.clientWidth
+   // Opening the observer after the initial bottom layout fires once even
+   // when the viewport hasn't changed. Avoid a second forced scroll.
+   if(compactChat&&height===viewportHeight&&width===viewportWidth)return
+   viewportHeight=height
+   viewportWidth=width
    if(keepBottom)entry.target.scrollTop=entry.target.scrollHeight
    positionLatest(entry.target)
  }):null
@@ -125,13 +140,7 @@ function go(id,anchor){
  returnPanel=undefined
  if(local?.read(id,rooms[id]))save()
  selected=id;expanded=true;onlyHere=false
- tab='chat';filter='all';modal.close();render(anchor)
- const draft=$('#draft')
- if(local&&draft){
-   const caret=local.caret(id,draft.value)
-   draft.setSelectionRange(caret,caret)
-   fitDraft(draft)
- }
+ tab='chat';filter='all';modal.close();render(anchor,true)
 }
 const nav=(a,k,title)=>btn(a,icon(k)+title,'nav '+(tab===a?'active':''))
 function rail(){
@@ -172,6 +181,7 @@ function findHere(target,q,offset=0){
 }
 function list(q=''){
  const target=$('#rows')
+ if(!target)return
  const option=(a,i,t)=>btn(a,icon(i)+t,'wide')
  if(tab==='discover'){
 
@@ -222,27 +232,49 @@ function positionLatest(thread){
  const jump=$('#latestLine')
  if(!jump)return
  jump.hidden=keepBottom||thread.clientHeight<100
+ if(jump.hidden)return
  jump.style.bottom=($('.composer').offsetHeight+($('#holdTurn')?.offsetHeight||0)+10)+'px'
 }
-function fitDraft(el){
+function fitDraft(el,previous,mount=false){
  if(!compactChat){
    el.style.height='auto'
    el.style.height=Math.min(112,el.scrollHeight+2)+'px'
    return
  }
  const bar=el.closest('.composer')
- bar.classList.toggle('emptyDraft',!el.value.trim())
- const top=el.scrollTop,tail=el.selectionStart===el.value.length
- const lines=el.value.includes('\n')
+ // A WebView tap can commit the current candidate on blur, re-enable the
+ // button and then generate a click for the same finger. Cancel before blur.
+ if(!bar.ontouchstart)bar.ontouchstart=e=>{
+   if(composing&&e.target.closest('[data-act="send"]'))e.preventDefault()
+ }
+ const value=el.value,empty=!value.trim()
+ const top=mount?0:el.scrollTop,tail=el.selectionStart===value.length
+ const lines=value.includes('\n')
+ bar.classList.toggle('emptyDraft',empty)
+ bar.querySelector('[data-act="send"]').disabled=composing||empty
+ // Pinyin candidates replace an existing span, often in the middle of a
+ // multi-line draft. Let the IME own the caret until the commit arrives.
+ if(composing&&!mount)return
+ // Keep the existing width and scroll position when appending to a multiline
+ // draft. Collapsing it to 44px for every IME update also resizes the thread.
+ if(tail&&previous&&value.startsWith(previous)&&previous.includes('\n')&&bar.classList.contains('longLine')){
+   const height=el.scrollHeight
+   if(height>el.clientHeight){
+     const next=Math.min(112,height+2)+'px'
+     if(el.style.height!==next)el.style.height=next
+     if(!composing)el.scrollTop=height
+   }
+   return
+ }
  bar.classList.toggle('longLine',lines)
- bar.querySelector('[data-act="send"]').disabled=!el.value.trim()
- el.style.height='44px'
- if(!lines&&el.scrollHeight>48)bar.classList.add('longLine')
- const height=el.scrollHeight
- el.style.height=Math.min(112,height+2)+'px'
- el.scrollTop=tail?height:top
- const thread=$('#messages')
- if(thread&&keepBottom)thread.scrollTop=thread.scrollHeight
+ const height=measureDraft(el,112,h=>{if(h>48)bar.classList.add('longLine')})
+ if(!composing)el.scrollTop=tail?height:top
+ // Measuring soft wraps can clamp the thread scroll offset. When the draft
+ // returns to its old height ResizeObserver won't see the intermediate size.
+ if(!mount&&keepBottom&&(!followSize||height>46)){
+   const thread=$('#messages')
+   if(thread)thread.scrollTop=thread.scrollHeight
+ }
 }
 function message([who,m,mid],i,r,multi,media) {
  const target=local?.quoted(selected,r,mid)
@@ -279,9 +311,33 @@ function expandDraft(){
  input.focus()
  input.setSelectionRange(caret,caret)
 }
-function body(){
+// Keep indexes absolute for search, quotes, pins and speech. Only the DOM is paged.
+const threadPage=60
+function earlierButton(start){
+ return start?btn('earlier','查看更早的消息','earlier'):''
+}
+function prependMessages(){
+ const thread=$('#messages'),room=rooms[selected]
+ if(!thread||!room||!expanded)return
+ const end=Number(thread.dataset.start)
+ if(!end)return
+ const first=$('#m'+end),button=thread.querySelector('.earlier')
+ if(!first||!button)return
+ const top=first.getBoundingClientRect().top
+ const start=Math.max(0,end-threadPage),media=new Map(room.media),multi=group(selected)
+ keepBottom=false
+ thread.dataset.start=String(start)
+ button.outerHTML=earlierButton(start)+room.messages.slice(start,end).map((line,i)=>message(line,start+i,room,multi,media)).join('')
+ thread.scrollTop+=first.getBoundingClientRect().top-top
+ positionLatest(thread)
+}
+function body(anchor){
  if(!selected)return '<section id="room" class="thread mist"><div class="start"><div class="logo"></div><h1>想和谁说说话？</h1><p>导入一本小说，选一个角色。每位好友都有独立的记忆。</p>'+btn('add',icon('plus')+'添加朋友','primary')+'</div></section>'
  const r=rooms[selected], multi=group(selected), p=people[selected]
+ // On a quick resume, mount the visible tail plus overscan. Searches and
+ // explicit history requests still load a full page around the selection.
+ const amount=deferRoom&&resumeChat&&anchor===undefined?20:threadPage
+ const start=compactChat?Math.max(0,Math.min(anchor??r.messages.length,r.messages.length)-amount):0
  const media=new Map(r.media)
  const caption=multi?(r.members.length+1)+' 人 · 只共享群内消息':(r.card?.relationship|| (p.book==='原创角色'?'原创角色':'《'+p.book+'》 · 已读到第 '+p.chapter+' 章'))
  const pace=btn('pace','<span data-pace>'+paceLabel()+'</span>','tint','接话设置')
@@ -292,8 +348,8 @@ function body(){
   contact+
   (p?.book==='原创角色'?btn('settings','好友设置','online'):multi?'<span class="online">'+icon('people')+'自由聊天</span>':btn('settings',icon('book')+(p.rate?'每天读 '+p.rate+' 章':'暂停阅读'),'online'))+details+
 
-  '</div><div class="thread scroll fill '+safe(r.bg)+'" id="messages">'+(multi?'<div class="date">私聊不会带进群里</div>':mobile?'':'<div class="date">只有你和这位朋友</div>')+
-  r.messages.map((line,i)=>message(line,i,r,multi,media)).join('')+
+  '</div><div class="thread scroll fill '+safe(r.bg)+'" id="messages" data-start="'+start+'">'+(multi?'<div class="date">私聊不会带进群里</div>':mobile?'':'<div class="date">只有你和这位朋友</div>')+
+  earlierButton(start)+r.messages.slice(start).map((line,i)=>message(line,start+i,r,multi,media)).join('')+
   (!r.messages.length?'<div class="empty">'+(natural.settings(selected)?.left?'说句开场白吧。':'开启自然接话后，发完消息就能等对方回。')+'</div>':'')+'</div>'+
   '<div id="holdTurn"'+(natural.settings(selected)?.listening?'':' hidden')+'><span>等你说完</span>'+btn('resumeTurn','说完了，让对方接话','lite')+'</div>'+
   (compactChat?'<button id="latestLine" hidden type="button" data-act="latestLine">回到最新</button>':'')+
@@ -331,17 +387,85 @@ function restoreMacReading(position){
  if(!row){thread.scrollTop=position.scroll;return}
  thread.scrollTop+=row.getBoundingClientRect().top-thread.getBoundingClientRect().top-position.offset
 }
-function render(anchor){
+// A tap queued on the home page must not open the keyboard over the old
+// surface. Keep a single focus request tied to this input and this visit.
+let openingDraft
+function focusDraft(request=true){
+ const input=$('#draft')
+ if(!input||!expanded||closed||modal.open||document.hidden||!foreground)return
+ if(openingDraft?.input===input){
+   if(openingDraft.focus!==true)openingDraft.focus=request
+   return
+ }
+ if(request!==true){
+   const b=input.getBoundingClientRect()
+   if(request.x<b.left||request.x>=b.right||request.y<b.top||request.y>=b.bottom)return
+ }
+ input.focus({preventScroll:true})
+}
+async function presentDraft(input){
+ const pending=openingDraft={input,focus:false}
+ const requestFocus=e=>{
+   if(openingDraft!==pending||(e.touches?e.touches.length!==1:e.button!==0))return
+   pending.focus=true
+   if(e.cancelable)e.preventDefault()
+ }
+ // The touch can start on the old home surface. WebView may then send
+ // the compatibility mousedown to the newly mounted field before commit.
+ input.addEventListener('touchstart',requestFocus,{passive:false})
+ input.addEventListener('mousedown',requestFocus)
+ try{
+   await styled
+   if(openingDraft!==pending||!input.isConnected)return
+   if(await call('chatFrame')==='hidden')pending.focus=false
+ }catch{
+   // A missing frame signal must not strand an otherwise editable draft.
+ }finally{
+   input.removeEventListener('touchstart',requestFocus)
+   input.removeEventListener('mousedown',requestFocus)
+   if(openingDraft===pending){
+     openingDraft=undefined
+     if(pending.focus&&input.isConnected&&input===$('#draft')&&root.activeElement!==input)focusDraft(pending.focus)
+   }
+ }
+}
+root.addEventListener('pointerdown',e=>{
+ if(openingDraft&&e.target!==openingDraft.input)openingDraft.focus=false
+},true)
+// Unfolding a phone can expose the side list without leaving the room.
+// Mount it separately so the active textarea, selection and IME survive.
+const narrowRoom=compactChat?window.matchMedia('(max-width:760px), (max-height:520px)'):null
+function restoreInbox(){
+ if(!closed&&expanded&&!narrowRoom.matches&&!$('#inbox')){
+   app.insertAdjacentHTML('afterbegin',rail()+inbox())
+   list()
+ }
+}
+narrowRoom?.addEventListener('change',restoreInbox)
+function render(anchor,restoreCaret=false){
+ openingDraft=undefined
  composing=false
  if(expanded&&local&&selected&&foreground&&!document.hidden&&local.read(selected,rooms[selected]))save()
  speech.stop()
  app.className=expanded?'read':''
- app.innerHTML=rail()+inbox()+body()
+ const roomOnly=expanded&&narrowRoom?.matches
+ app.innerHTML=(roomOnly?'':rail()+inbox())+body(anchor)
  list()
  const thread=$('#messages')
  const hit=anchor===undefined?null:$('#m'+anchor)
  if(hit)keepBottom=false
- if(local&&expanded&&$('#draft'))fitDraft($('#draft'))
+ const draft=$('#draft')
+ if(local&&expanded&&draft){
+   if(restoreCaret){
+     const caret=local.caret(selected,draft.value)
+     draft.setSelectionRange(caret,caret)
+   }
+   fitDraft(draft,undefined,true)
+   if(restoreCaret&&resumeChat&&compactChat&&typeof window.MaguaNative?.chatFrame==='function'){
+     resumeChat=false
+     void presentDraft(draft)
+   }
+ }
  if(thread){
    if(hit){
      hit.scrollIntoView({block:'center',behavior:'instant'})
@@ -351,6 +475,7 @@ function render(anchor){
    if(local&&expanded){
      keepBottom=!hit
      viewportHeight=thread.clientHeight
+     viewportWidth=thread.clientWidth
      positionLatest(thread)
      thread.addEventListener('scroll',()=>{
        if(thread.clientHeight!==viewportHeight)return
@@ -688,7 +813,7 @@ function onForeground(event){
  onVisibility()
 }
 function onVisibility(){
- if(!foreground||document.hidden){interrupt();return}
+ if(!foreground||document.hidden){openingDraft=undefined;interrupt();return}
  if(selected&&available(selected))natural.visit(selected,rooms[selected])
 }
 function replyOptions(forRoom=false){
@@ -845,7 +970,7 @@ async function send(){
    if(!natural.settings(selected)?.left)return
  }else{
    const thread=$('#messages')
-   if(mobile&&thread&&thread.querySelectorAll('.message').length===r.messages.length-1){
+   if(mobile&&thread&&Number(thread.dataset.start)+thread.querySelectorAll('.message').length===r.messages.length-1){
      // Leave the live input in place so Android can keep the keyboard open for the next line.
      speech.stop()
      $('#draft').value='';fitDraft($('#draft'))
@@ -933,6 +1058,7 @@ function popPanel(){
 async function act(a,k,i){
  switch(a){
   case 'message':return messageMenu(k)
+  case 'earlier':return prependMessages()
   case 'latestLine':{
     const thread=$('#messages')
     thread.scrollTop=thread.scrollHeight
@@ -1276,7 +1402,7 @@ async function run(...args){
     ($('#book')&&args[0]==='card')
   ))pushPanel()
  // Returning to the inbox while a response is coming should not discard a paid turn.
- const sameChat=['back','chat','filter'].includes(args[0])||args[0]==='open'&&args[1]===selected
+ const sameChat=['back','chat','filter','earlier'].includes(args[0])||args[0]==='open'&&args[1]===selected
  if(!sameChat)interrupt()
  busy=true
  const button=args[0]==='generate'?modal.querySelector('[data-act="generate"]'):null
@@ -1296,17 +1422,23 @@ async function run(...args){
 root.addEventListener('input',e=>{
  if(e.target.id==='search')list(e.target.value.trim())
   if(e.target.id==='draft'||e.target.id==='longText'){
+    const previous=drafts[selected]
     drafts[selected]=e.target.value
     natural.typing(selected,rooms[selected],composing||e.isComposing,!!e.target.value.trim())
     local?.cursor(selected,e.target.selectionStart)
-    if(mobile&&e.target.id==='draft')fitDraft(e.target)
+    if(mobile&&e.target.id==='draft')fitDraft(e.target,previous)
     save()
   }
 })
 for(const event of ['compositionstart','compositionend']){
  root.addEventListener(event,e=>{
-   if(e.target.id!=='draft')return
+   if(e.target.id!=='draft'&&e.target.id!=='longText')return
    composing=event==='compositionstart'
+   if(compactChat&&e.target.id==='draft'){
+     const send=$('.composer [data-act="send"]')
+     if(send)send.disabled=composing||!e.target.value.trim()
+     if(!composing)fitDraft(e.target)
+   }
    natural.typing(selected,rooms[selected],composing,!!e.target.value.trim())
  })
 }
@@ -1364,9 +1496,10 @@ refreshDay()
 repairCopies()
 if(!showCopies&&folded.has(selected))selected=folded.get(selected)
 if(selected)restoreAutomatic(selected)
-render()
+if(!resumeChat||!selected)render()
 const clock=setInterval(()=>{if(!busy&&!modal.open&&refreshDay())render()},30000)
 return {
+ ready:deferRoom?styled.then(()=>{if(!closed)host.style.removeProperty('display')}):undefined,
  progress(label,hold){
    automatic=label
    if($('.footnote'))$('.footnote').textContent=label
@@ -1405,11 +1538,12 @@ return {
    if(action==='lastChat')return selected?run('open',selected):run('add')
  },
  inboxSync(){return run('sync')},
+ focusDraft,
   back(){
     if(compactChat&&onlyHere&&!modal.open){void run('exitFind');return}
     void run(modal.open?'close':expanded?'back':tab==='chat'?'home':'chat')
   },
- destroy(){speech.stop();followSize?.disconnect();closed=true;natural.destroy();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('maguaForeground',onForeground);replyControl?.abort();apiKey='';clearInterval(clock);clearTimeout(notice.timer);host.remove()},
+ destroy(){speech.stop();followSize?.disconnect();narrowRoom?.removeEventListener('change',restoreInbox);openingDraft=undefined;closed=true;natural.destroy();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('maguaForeground',onForeground);replyControl?.abort();apiKey='';clearInterval(clock);clearTimeout(notice.timer);host.remove()},
  fault(message){if(modal.open)error(message);else notice(message)}
 }
 }
