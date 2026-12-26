@@ -1,3 +1,4 @@
+import {checkNovelSize,packChapters,unpackChapters} from './chapters.mjs'
 import {recoverFriends} from '../friends/recovery.mjs'
 import {digest,fingerprints,project,restore,merge,preserveWithdrawals} from './projection.mjs'
 
@@ -54,7 +55,7 @@ async function previousTags(journal,purpose,base,unseal){
 }
 
 /** Run one authenticated exchange. The caller persists a merge before retrying. */
-export async function syncShelf(db,makeId,{post,token,seal,unseal,attempts=new Map(),journal,origin}){
+export async function syncShelf(db,makeId,{post,token,seal,unseal,attempts=new Map(),journal,origin,chapters=false}){
  const mode=db.mode
  const chat=mode==='roleplay'
  const friends=chat?recoverFriends(db.friends).state:db.friends
@@ -63,6 +64,8 @@ export async function syncShelf(db,makeId,{post,token,seal,unseal,attempts=new M
  const local=project(source),base=db.online||{rev:0,hashes:{}}
  // Only this signed-in device can identify its own lost acknowledgements.
  // Retain bounded ciphertext digests, never chapters, messages or credentials.
+ const split=mode==='novel'&&chapters
+ if(split)checkNovelSize(local)
  const hashes=await fingerprints(local)
  const dirty=differs(hashes,base.hashes)
  const purpose='upload-proof-v1:'+mode+':'+origin
@@ -73,9 +76,29 @@ export async function syncShelf(db,makeId,{post,token,seal,unseal,attempts=new M
    sent?.base===base.rev?[...sent.tags]:[]
  // A distinct action prevents an older server from silently accepting a
  // guarded write under legacy semantics. The vault mode stays unchanged.
- const action=chat?'syncRoleplay':'sync'
+ let action=chat?'syncRoleplay':'sync'
+ if(split)action='syncNovel'
  const body={action,token,mode,base:base.rev}
- let reply
+ let reply,priorIndex,legacy
+ if(split&&dirty){
+   // Read the current index before preparing ciphertext. After a lost
+   // receipt the server can already be ahead, even on the first upload.
+   const probe=await post({...body,inspect:true})
+   if(!Number.isSafeInteger(probe.rev)||probe.rev<base.rev)throw Error('版本异常，原稿已保留')
+   if(probe.rev===base.rev){
+     priorIndex=probe
+     if(probe.rev>0&&probe.novelSync===1){
+       const previous=await unseal(mode,probe.rev,probe.data)
+       legacy=project(restore(db,previous,makeId,false))
+       const prior=await fingerprints(legacy)
+       if(Object.keys(prior).some(k=>prior[k]!==base.hashes[k]))
+         throw Error('旧书架版本与本机记录不符，原稿已保留')
+     }
+   }else{
+     if(!probe.data)throw Error('章节清单缺失，原稿已保留')
+     reply=probe
+   }
+ }
  if(chat&&dirty&&base.rev>0&&checkWithdrawals(base.hashes,hashes)){
    // A local restore can keep the latest revision but lose its withdrawals.
    // Re-read without data. A concurrent edit still goes through normal CAS.
@@ -93,14 +116,15 @@ export async function syncShelf(db,makeId,{post,token,seal,unseal,attempts=new M
  }
  // If a write may already have committed, probe the original revision first.
  // Repeated outages cannot evict the one digest that proves the lost receipt.
- if(!reply&&dirty&&tags.length){
+ if(!reply&&!split&&dirty&&tags.length){
    const probe=await post(body)
    if(probe.data)reply=probe
    else if(probe.rev!==base.rev)throw Error('服务返回版本错误')
  }
  if(!reply){
    if(dirty){
-     body.data=await seal(mode,base.rev+1,local)
+     if(split)Object.assign(body,await packChapters(local,hashes,priorIndex,{post,token,seal,unseal,legacy,rev:base.rev+1}))
+     else body.data=await seal(mode,base.rev+1,local)
      tags.push(await digest(body.data))
      if(tags.length>5)tags.shift()
      if(journal){
@@ -120,7 +144,9 @@ export async function syncShelf(db,makeId,{post,token,seal,unseal,attempts=new M
    return {next,conflict:false,updated:repaired}
  }
  if(!Number.isSafeInteger(reply.rev)||reply.rev<=base.rev)throw Error('版本异常，原稿已保留')
- const cloud=await unseal(mode,reply.rev,reply.data)
+ const cloud=split&&reply.novelSync===2
+   ?await unpackChapters(reply,local,hashes,{post,token,unseal})
+   :await unseal(mode,reply.rev,reply.data)
  // Use the validated remote revision before folding conflicts. Hashing
  // the repaired form here would suppress the upload other devices need.
  const remote=project(restore(db,cloud,makeId,false))

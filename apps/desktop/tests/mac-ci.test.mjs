@@ -44,9 +44,10 @@ test('probe-only requests cannot select packaging or mounting and Intel depends 
     for(const s of steps.slice(-2))assert.equal(s.if,"success() && startsWith(github.event.head_commit.message, '[mac:full] ')")
     assert(!job.steps.some(s=>s['continue-on-error']))
   }
-  for(const name of ['workspace-read-fence.spec.ts','mac-keychain-runner.mjs','mac-index-crash.mjs','mac-continuity.mts','mac-snapshots.mts']){
+  for(const name of ['workspace-read-fence.spec.ts','mac-keychain-runner.mjs','mac-index-crash.mjs','mac-novel-keychain.mjs','account/chapters.test.mjs','mac-continuity.mts','mac-snapshots.mts']){
     assert(script.includes(name)&&script.indexOf(name)<script.indexOf('pnpm run "package:desktop:mac:'))
   }
+  assert(script.slice(script.indexOf('\nmounted)')).includes('account/chapters.mjs'))
   assert(script.includes('mac-mounted-smoke.mjs "$exe" "$registry"'))
   assert(script.includes('test "$(cat "$gate")" = "$previous"'))
 })

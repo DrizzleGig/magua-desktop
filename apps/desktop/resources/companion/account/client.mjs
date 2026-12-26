@@ -28,6 +28,12 @@ export async function login(url,name,password,register=false,{offline=false,reme
      throw reauth()
    }
    if(expired&&fields.token)throw reauth()
+   if(fields.mode==='novel'&&response.status===426&&fields.action==='sync'){
+     throw Object.assign(Error('长篇同步版本已更新，本机稿件已保留'),{code:'NOVEL_UPGRADE_REQUIRED'})
+   }
+   if((fields.action==='syncNovel'||fields.action==='novelParts')&&[400,426].includes(response.status)){
+     throw Object.assign(Error('服务暂不支持分章同步，已保留本机稿件'),{code:'NOVEL_PROTOCOL_UNAVAILABLE'})
+   }
    if(fields.action==='syncRoleplay'&&[400,426].includes(response.status)){
      throw Object.assign(Error('聊天同步需更新，已保留本机记录'),{code:'ROLEPLAY_UPGRADE_REQUIRED'})
    }
@@ -74,25 +80,19 @@ export async function login(url,name,password,register=false,{offline=false,reme
  }
  if(!/^[a-zA-Z0-9_-]{43}$/.test(ticket))throw Error('登录状态异常')
  const token=ticket
- if(protect)await protect({uid,salt,token,name,deviceKey:Buffer.from(await crypto.subtle.exportKey('raw',key)).toString('base64')})
+ let chapters=record.novelSync===2
+ if(protect)await protect({uid,salt,token,name,...(chapters?{novelSync:2}:{}),deviceKey:Buffer.from(await crypto.subtle.exportKey('raw',key)).toString('base64')})
  if(!offline&&cache){
    try{
      // Never cache a password or raw session. Explicit sign-out deletes this device's shortcut.
      const cipher=remember?await seal('ticket:'+accountKey,1,{token,expires:Date.now()+7*86400000}):null
-     await cache(accountKey,remember?{uid,salt,cipher}:null)
+     await cache(accountKey,remember?{uid,salt,cipher,...(chapters?{novelSync:2}:{})}:null)
    }catch{cacheWarning=true}
  }
- return {uid,id:name,offline,cacheWarning,roleplaySync,get reauthRequired(){return expired},async revokeOthers(){
-   await post({action:'revokeOthers',token})
- },async logout(){
-   const removal=cache?cache(accountKey,null):Promise.resolve()
-   const revoked=post({action:'logout',token}).catch(()=>null)
-   await removal
-   return revoked
- },async sync(db,makeId,journal){
+ async function exchange(db,makeId,journal){
    if(expired)throw reauth()
    if(process.platform==='win32'&&db.mode==='novel'){
-     if(db.windowsCheck!==undefined)return checkNovelRevision(db.windowsCheck,token,post)
+     if(db.windowsCheck!==undefined)return checkNovelRevision(db.windowsCheck,token,chapters?fields=>post({...fields,action:'syncNovel'}):post)
      if(db.windowsAutomatic){
        const hashes=await onlyNavigation(db)
        if(hashes){
@@ -103,10 +103,27 @@ export async function login(url,name,password,register=false,{offline=false,reme
            if(fields.data!==undefined)throw Error('unexpected-write')
            return post(fields)
          }
-         return syncShelf(view,makeId,{post:read,token,seal,unseal,origin:url})
+         return syncShelf(view,makeId,{post:read,token,seal,unseal,origin:url,chapters})
        }
      }
    }
-   return syncShelf(db,makeId,{post,token,seal,unseal,attempts,journal,origin:url})
+   return syncShelf(db,makeId,{post,token,seal,unseal,attempts,journal,origin:url,chapters})
+ }
+ return {uid,id:name,offline,cacheWarning,roleplaySync,get reauthRequired(){return expired},async revokeOthers(){
+   await post({action:'revokeOthers',token})
+ },async logout(){
+   const removal=cache?cache(accountKey,null):Promise.resolve()
+   const revoked=post({action:'logout',token}).catch(()=>null)
+   await removal
+   return revoked
+ },async sync(db,makeId,journal){
+   try{return await exchange(db,makeId,journal)}
+   catch(error){
+     // A cached v1 ticket can outlive another device's first split write.
+     // Only a refused legacy request may renegotiate, never a lost reply.
+     if(chapters||db.mode!=='novel'||error?.code!=='NOVEL_UPGRADE_REQUIRED')throw error
+     chapters=true
+     return exchange(db,makeId,journal)
+   }
  }}
 }

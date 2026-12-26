@@ -78,6 +78,7 @@ native)
 echo "Checking Electron Keychain persistence across fresh processes"
 node apps/desktop/tests/mac-keychain-runner.mjs
 node apps/desktop/tests/mac-index-crash.mjs
+node apps/desktop/tests/mac-novel-keychain.mjs
   ;;
 recovery)
 node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-ci.test.mjs apps/desktop/tests/mac-device.test.mjs apps/desktop/tests/mac-package.test.mjs \
@@ -85,6 +86,8 @@ node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-ci.test.mjs
   apps/companion/agent-usage.test.mjs apps/companion/knowledge.test.mjs \
   apps/companion/account/compatibility.test.mjs apps/companion/relationship.test.mjs apps/companion/natural.test.mjs \
   apps/companion/account/recovery.test.mjs apps/desktop/tests/windows-book-sync.test.mjs apps/desktop/tests/windows-chat-sync.test.mjs
+# The navigation test in this file runs only on Windows.
+node --test apps/companion/account/chapters.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
 # Exercise the POSIX lock, link and native helper cases that Windows skips.
@@ -128,7 +131,7 @@ test "$(lipo "$exe" -archs)" = "$cpu"
 codesign --verify --deep --strict "$mount/Magua.app"
 codesign -dv --verbose=2 "$mount/Magua.app" 2>&1 | grep -F 'Signature=adhoc'
 test ! -f "$resources/app-update.yml"
-for path in account/windows-books.mjs friends/growth.mjs friends/library.mjs web/index.html web/windows-input.js account/session.mjs account/sync.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
+for path in account/windows-books.mjs friends/growth.mjs friends/library.mjs web/index.html web/windows-input.js account/session.mjs account/sync.mjs account/chapters.mjs account/client.mjs account/projection.mjs friends/natural.mjs friends/persona.mjs friends/recovery.mjs mac-credentials.mjs device-files.mjs host.mjs preload.cjs web/app.js web/friends.js web/friends.css; do
   cmp "apps/desktop/resources/companion/$path" "$resources/companion/$path"
 done
 echo 'MAC_PACKAGED_COMPANION_BYTES_OK'
