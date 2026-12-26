@@ -20,7 +20,15 @@ test('only explicit requests on independent public Mac branches use standard run
   assert.deepEqual(workflow.permissions,{contents:'read'})
   assert.deepEqual(Object.keys(jobs),['apple-silicon','intel'])
   assert.equal(jobs['apple-silicon']['runs-on'],'macos-26')
-  assert.equal(jobs.intel['runs-on'],'macos-26-intel')
+  assert.equal(jobs.intel['runs-on'],'macos-15-intel')
+  assert.equal(jobs.intel.env.DEVELOPER_DIR,'/Applications/Xcode_26.3.app/Contents/Developer')
+  assert.equal(jobs.intel.steps.find(s=>s.name?.startsWith('Verify native architecture')).env.TEST_RUNNER_KIND,'${{ runner.environment }}')
+  assert(script.includes('test "$TEST_RUNNER_KIND" = github-hosted'))
+  const hash=script.indexOf("'ee82e57774d6650f94aa06302435d6f44a055b9411698db8ecb85d9a3bcc91d0'")
+  const signer=script.indexOf("'Developer ID Installer: Swift Open Source (V9AUD2URP3)'")
+  assert(hash>0&&hash<signer&&signer<script.indexOf('installer -pkg'))
+  assert(script.includes('xcrun swift --version | grep -F'))
+
   assert.equal(jobs.intel.needs,'apple-silicon')
   assert.match(jobs.intel.if,/needs\.apple-silicon\.result == 'success'/)
   assert.equal(workflow.env.DEVELOPER_DIR,'/Applications/Xcode_26.6.app/Contents/Developer')
@@ -48,6 +56,11 @@ test('probe-only requests cannot select packaging or mounting and Intel depends 
     assert(script.includes(name)&&script.indexOf(name)<script.indexOf('pnpm run "package:desktop:mac:'))
   }
   assert(script.slice(script.indexOf('\nmounted)')).includes('account/chapters.mjs'))
+  const appkit=script.indexOf('apps/desktop/tests/mac-ci-window.m')
+  assert(appkit>0&&appkit<script.indexOf('xcrun python3 packages/computer-use'))
+  for(const event of ['NSWindowDidMiniaturizeNotification','NSWindowDidDeminiaturizeNotification']){
+    assert(read('apps/desktop/tests/mac-ci-window.m').includes(event))
+  }
   assert(script.includes('mac-mounted-smoke.mjs "$exe" "$registry"'))
   assert(script.includes('test "$(cat "$gate")" = "$previous"'))
 })
@@ -55,13 +68,14 @@ test('probe-only requests cannot select packaging or mounting and Intel depends 
 test('SwiftPM incremental state is confined to a single immutable native job',()=>{
   const env={GITHUB_ACTIONS:'true',GITHUB_REPOSITORY:'DrizzleGig/magua-desktop',RUNNER_TEMP:tmpdir(),
     GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'100',GITHUB_RUN_ATTEMPT:'1',GITHUB_JOB:'apple-silicon',ARCH:'arm64',
-    MAGUA_MAC_RECHECK_SWIFT:'1',DEVELOPER_DIR:workflow.env.DEVELOPER_DIR}
+    MAGUA_MAC_RECHECK_SWIFT:'1',DEVELOPER_DIR:workflow.env.DEVELOPER_DIR,TOOLCHAINS:'org.swift.test'}
   const build=localMacOSPackageEnvironment(env)
   const path=macSwiftJobPath('arm64',env)
   assert.equal(path,join(realpathSync.native(tmpdir()),'magua-swift-100-1-arm64-'+env.GITHUB_SHA))
   assert.equal(macSwiftJobPath('arm64',build),path)
   assert.equal(build.MAGUA_MAC_RECHECK_SWIFT,'1')
   assert.equal(build.DEVELOPER_DIR,env.DEVELOPER_DIR)
+  assert.equal(build.TOOLCHAINS,env.TOOLCHAINS)
   assert.notEqual(macSwiftJobPath('x64',{...env,ARCH:'x64',GITHUB_JOB:'intel'}),path)
   for(const delta of [{GITHUB_SHA:'b'.repeat(40)},{GITHUB_RUN_ID:'101'},{GITHUB_RUN_ATTEMPT:'2'}]){
     assert.notEqual(macSwiftJobPath('arm64',{...env,...delta}),path)
