@@ -155,7 +155,8 @@ function fetchChapters(keys,parts,rev){
  return {rev,parts:found}
 }
 
-export function service(path,{signup=false,quota=100,proxy=false,chapters=false,pages=false,large=pages}={}){
+export function service(path,{signup=false,quota=100,proxy=false,chapters=false,delta=false,pages=delta,large=pages}={}){
+ pages=pages||delta
  large=large||pages
  const db=new DatabaseSync(path)
  db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA busy_timeout=5000;')
@@ -182,6 +183,10 @@ export function service(path,{signup=false,quota=100,proxy=false,chapters=false,
  }
  function pagedVault(uid){
    return !!one("SELECT 1 AS yes FROM vaults WHERE uid=? AND mode='novel' AND substr(data,1,26)='{\"large\":true,\"paged\":true'",uid)
+ }
+ function deltaVault(uid){
+   const prefix='{"large":true,"paged":true,"pieces":true'
+   return !!one("SELECT 1 AS yes FROM vaults WHERE uid=? AND mode='novel' AND substr(data,1,?)=?",uid,prefix.length,prefix)
  }
  const incoming=spool(path)
  function publish(uid,rev,saved,value){
@@ -225,6 +230,12 @@ export function service(path,{signup=false,quota=100,proxy=false,chapters=false,
    const migrated=largeVault(uid)
    const paged=migrated&&pagedVault(uid)
    if(paged&&b.pages!==1)return {upgradeRequired:'pages'}
+   const pieces=paged&&deltaVault(uid)
+   if(pieces&&b.delta!==1)return {upgradeRequired:'delta'}
+   // The feature is negotiated on the exact write base, including for an
+   // offline ticket issued before another device converted the same shelf.
+   const canSplit=(pieces||delta)&&b.delta===1&&b.pages===1
+   const capabilities=canSplit?{delta:1}:{}
    if(b.action==='novelHave'||b.action==='novelPut'){
      ensure((pages||paged)&&b.pages===1&&b.large===1,426)
      ensure(b.base===current,409)
@@ -263,9 +274,9 @@ export function service(path,{signup=false,quota=100,proxy=false,chapters=false,
      return result
    }
    if(b.data===undefined){
-     if(saved&&b.inspect===true)return {rev,novelSync:2,data:saved.head,...info}
-     if(row&&b.inspect===true)return {rev,novelSync:1,data:row.data}
-     return {rev}
+     if(saved&&b.inspect===true)return {rev,novelSync:2,data:saved.head,...info,...capabilities}
+     if(row&&b.inspect===true)return {rev,novelSync:1,data:row.data,...capabilities}
+     return {rev,...capabilities}
    }
    ensure(!b.inspect&&sealed(b.data)&&b.data.length<=3000000)
    let value
@@ -282,7 +293,8 @@ export function service(path,{signup=false,quota=100,proxy=false,chapters=false,
        ensure(typeof key==='string'&&tagPattern.test(key)&&!Object.hasOwn(parts,key))
        parts[key]=saved?.parts[key]??null
      }
-     value={large:true,paged:true,head:b.data,index:b.index,since:rev+1,parts}
+     ensure(b.pieces!==true||canSplit,426)
+     value={large:true,paged:true,...(pieces||b.pieces===true?{pieces:true}:{}),head:b.data,index:b.index,since:rev+1,parts}
    }else{
      ensure(!paged,426)
      ensure(sealed(b.index)&&b.index.length<=3000000)
@@ -384,7 +396,7 @@ export function service(path,{signup=false,quota=100,proxy=false,chapters=false,
      ensure(data&&typeof data==='object')
      const result=await dispatch(data,ip)
      if(result.upgradeRequired){
-       const code=result.upgradeRequired==='pages'?'NOVEL_PAGES_REQUIRED':result.upgradeRequired==='large'?'NOVEL_LARGE_REQUIRED':result.upgradeRequired==='novel'?'NOVEL_UPGRADE_REQUIRED':'ROLEPLAY_UPGRADE_REQUIRED'
+       const code=result.upgradeRequired==='delta'?'NOVEL_DELTA_REQUIRED':result.upgradeRequired==='pages'?'NOVEL_PAGES_REQUIRED':result.upgradeRequired==='large'?'NOVEL_LARGE_REQUIRED':result.upgradeRequired==='novel'?'NOVEL_UPGRADE_REQUIRED':'ROLEPLAY_UPGRADE_REQUIRED'
        res.writeHead(426).end(JSON.stringify({code}))
        return
      }
@@ -398,6 +410,6 @@ export function service(path,{signup=false,quota=100,proxy=false,chapters=false,
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
  process.umask(0o077)
  if(!process.env.MAGUA_ACCOUNT_DB)throw Error('Specify a dedicated MAGUA_ACCOUNT_DB')
- const server=service(process.env.MAGUA_ACCOUNT_DB,{signup:process.env.MAGUA_SIGNUP==='yes',proxy:process.env.MAGUA_PROXY==='yes',chapters:process.env.MAGUA_NOVEL_CHAPTERS==='yes',pages:process.env.MAGUA_NOVEL_PAGES==='yes',large:process.env.MAGUA_NOVEL_LARGE==='yes'||process.env.MAGUA_NOVEL_PAGES==='yes'})
+ const server=service(process.env.MAGUA_ACCOUNT_DB,{signup:process.env.MAGUA_SIGNUP==='yes',proxy:process.env.MAGUA_PROXY==='yes',delta:process.env.MAGUA_NOVEL_DELTA==='yes',chapters:process.env.MAGUA_NOVEL_CHAPTERS==='yes',pages:process.env.MAGUA_NOVEL_PAGES==='yes',large:process.env.MAGUA_NOVEL_LARGE==='yes'||process.env.MAGUA_NOVEL_PAGES==='yes'})
  server.listen(43129,'127.0.0.1')
 }

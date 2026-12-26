@@ -3,9 +3,9 @@
 let step='entry'
 try {
   if (!window.maguaIPhone || !window.maguaHandset || window.MaguaAccount) return 'wrong-target'
-  const old=typeof Book.pageStorage!=='function'
+  const old=window.maguaLocalPieces!==1
   const stage=typeof upgradeStage==='string'?upgradeStage:''
-  if(stage&&(!Book.localPages()||old))return 'unexpected-storage'
+  if(stage&&stage!=='seeded'&&(!Book.localPages()||old))return 'unexpected-storage'
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   const wait=async check=>{
     for(let i=0;i<160;i++){
@@ -46,7 +46,7 @@ try {
     let raw=await fetchLocal('load',mode)
     if(raw==null)return null
     let db=JSON.parse(raw)
-    if(mode!=='novel'||db.format!==2)return db
+    if(mode!=='novel'||![2,3].includes(db.format))return db
     // A save can retire one of the pages after the probe read the index.
     // Only retry a superseded index. An unreadable current page is a failure.
     for(let attempt=0;;attempt++){
@@ -56,7 +56,7 @@ try {
         if(attempt>=3)throw err
         const next=await fetchLocal('load',mode)
         const updated=JSON.parse(next)
-        if(updated?.format!==2||!(updated.generation>db.generation))throw err
+        if(![2,3].includes(updated?.format)||!(updated.generation>db.generation))throw err
         db=updated
         raw=next
       }
@@ -95,12 +95,72 @@ try {
   const prior=await load('roleplay')
   if(old&&(before||prior))return 'unexpected-seed'
   if(!old&&(!before||!prior))return 'missing-predecessor'
+const recovered='\n最后的回信还在码头。\n我明天回来。'
+  const tail='\n港口又亮了一盏灯。'
+  const blocked='\n这句只能另存。'
+  const longText=one+'\n'+Array.from({length:12000},(_,i)=>'第'+i+'天，邮差沿着长长的河堤走过，街上的孩子正等着回信。\n').join('')+'落款'
+  const io=(op,data)=>fetchLocal(op,data.mode,data.text,data.base)
+  const novel=()=>load('novel')
+  if(['review','restore'].includes(stage)){
+    step='draft-open'
+    await action('phone:continue')
+    await wait(()=>get('[data-do="rescueApply"]'))
+    if(!get('#sheet').textContent.includes('我明天回来'))return 'draft-not-present'
+    if(stage==='review'){
+      await action('rescueExport')
+      await tap(()=>get('#sheet [data-do="close"]'))
+      await wait(()=>get('#homePrompt'))
+      return stage
+    }
+    await action('rescueApply')
+    const field=await wait(()=>get('#page'))
+    if(field.value!==two+extra+recovered)return 'draft-lost'
+    await wait(async()=> (await novel()).records[0].units[1].text===two+extra+recovered)
+    return stage
+  }
+  if(['limited','restored','blocked','checked'].includes(stage)){
+    step='draft-'+stage
+    await action('phone:continue')
+    const field=await wait(()=>get('#page'))
+    if(stage==='limited'){
+      if(field.value!==two+extra)return 'draft-start'
+      await type(()=>field,field.value+recovered)
+      await wait(()=>get('#status').textContent.includes('恢复稿已存'))
+      if((await novel()).records[0].units[1].text!==two+extra)return 'draft-replaced-original'
+      return stage
+    }
+    if(stage==='restored'){
+      if(field.value!==two+extra+recovered)return 'draft-duplicate'
+      await action('units')
+      await tap(()=>get('#sheet [data-do="switch"][data-index="0"]'))
+      step='long-reader'
+      await wait(()=>get('#page')!==field&&get('#chapterParts')&&!get('#chapterParts').hidden&&get('#status').textContent.includes('已存本机'))
+      step='goto-end'
+      await action('choosePart')
+      await action('lastPart')
+      const end=await wait(()=>get('#page')?.value.endsWith('落款')&&get('#page'))
+      step='incremental-save'
+      await type(()=>end,end.value+tail)
+      await wait(async()=> (await novel()).records[0].units[0].text===longText+tail)
+      return stage
+    }
+    if(!field.value.endsWith('落款'+tail)||field.value.length>18432)return 'wrong-tail'
+    if(stage==='blocked'){
+      await type(()=>field,field.value+blocked)
+      await wait(()=>get('#status').textContent.includes('保存失败'))
+      await action('exportPending')
+      if(!get('#status').textContent.includes('保存失败')||!field.value.endsWith(blocked))return 'export-marked-saved'
+    }
+    const units=(await novel()).records[0].units
+    if(units[0].text!==longText+tail||units[1].text!==two+extra+recovered)return 'original-changed'
+    return stage
+  }
   if(['nospace','interrupted','committed'].includes(stage)){
     step='migration-read'
     const raw=await fetchLocal('load','novel')
-    const db=JSON.parse(raw)
+    const db=before
     if(db.format!==1||db.records.length!==1||db.records[0].units.length!==2||
-       db.records[0].units[0].text!==one||db.records[0].units[1].text!==two)return 'original-mismatch'
+       db.records[0].units[0].text!==longText||db.records[0].units[1].text!==two)return 'original-mismatch'
     let attempted=false
     const storage=Book.pageStorage((op,data)=>{
       if(op==='pageCommit')attempted=true
@@ -118,7 +178,7 @@ try {
   }
   const last=before?.records[0]?.units[1]?.text
   const reopened=last===two+extra
-  if(!old&&(!reopened&&last!==two||before.records[0].units[0].text!==one))return 'old-text-mismatch'
+  if(!old&&(!reopened&&last!==two||before.records[0].units[0].text!==longText))return 'old-text-mismatch'
   step='chapters'
   if(reopened){
     step='restore-selection'
@@ -247,6 +307,22 @@ try {
   const shown=await wait(()=>find('#overlay')?.textContent.includes(kept)&&find('#overlay').textContent)
   if(shown.includes(lost))return 'withdrawal-lost'
   await closeMemory()
+  if(old){
+    step='legacy-seed'
+    const shelf=await novel()
+    const book=shelf.records[0],u=book.units[0]
+    if(u.text!==one||book.units[1].text!==two)return 'legacy-text'
+    u.text=longText
+    u.revision++
+    u.notes='批注：核对落款。'
+    u.input='未发问题\n第二行仍留在本机。'
+    u.history=Array.from({length:10},(_,i)=>'旧正文第'+i+'版。')
+    u.proposal={...Book.baseline('novel',book,u),text:'候选：沿着河堤慢慢走。'}
+    if(typeof Book.pageStorage==='function')await Book.pageStorage(io).save(shelf,shelf.generation)
+    else await fetchLocal('save','novel',JSON.stringify({...shelf,generation:shelf.generation+1}),shelf.generation)
+    const seeded=(await novel()).records[0].units[0]
+    if(seeded.text!==longText||seeded.history.length!==10||seeded.input!==u.input)return 'legacy-readback'
+  }
   return old?'seeded':reopened?'reopened':'upgraded'
 }catch{
   return step+'-failed'

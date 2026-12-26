@@ -1,0 +1,129 @@
+name: Magua iPhone 15 (20014)
+on:
+  push:
+    branches: [test/iphone-sync-novel-15]
+    paths:
+      - apps/mobile/ios/**
+      - apps/mobile/apple-web/book.js
+      - .github/workflows/magua-iphone-15.yml
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.ref == 'refs/heads/test/iphone-sync-novel-15'
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [offline, sync, upgrade, upgrade12, upgrade13, unsigned]
+    name: iPhone 15 / ${{ matrix.check }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            apps/desktop/resources
+            apps/mobile/ios
+            apps/mobile/apple-web
+      - name: Verify and export paired 15 resources
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/output"
+          echo "$GITHUB_SHA" > "$RUNNER_TEMP/output/SOURCE.txt"
+          xcodebuild -version
+          xcrun simctl list runtimes available
+          python3 -I -B apps/mobile/ios/prepare_device.py "$RUNNER_TEMP/phone"
+          python3 -I -B apps/mobile/ios/check_export.py "$RUNNER_TEMP/phone"
+          cd "$RUNNER_TEMP/phone"
+          find web lab -type f -exec shasum -a 256 {} \; | LC_ALL=C sort > "$RUNNER_TEMP/output/RESOURCES.txt"
+          shasum -a 256 Info.plist *.swift verify-*.sh smoke.js upgrade-smoke.js >> "$RUNNER_TEMP/output/RESOURCES.txt"
+          shasum -a 256 -c "$GITHUB_WORKSPACE/apps/mobile/ios/baseline-20014.sha256"
+          if [[ '${{ matrix.check }}' == sync ]]; then echo 'LAB_FLAG=--sync' >> "$GITHUB_ENV"; fi
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: matrix.check == 'sync'
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        if: startsWith(matrix.check, 'upgrade')
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.check == 'upgrade13' && 'd9ac4236158aae342e1f8d900f0ea46acb29e5ad' || matrix.check == 'upgrade12' && 'd505a0c3176c2a81c660f3c2ff78a2d19086b379' || '665dc572f83c827ab32a855aed7693a7b32fe090' }}
+          path: historical
+          sparse-checkout: |
+            apps/desktop/resources
+            apps/mobile/ios
+            apps/mobile/apple-web
+      - name: Validate historical build against the original archive
+        if: startsWith(matrix.check, 'upgrade')
+        run: |
+          set -euo pipefail
+          expected=665dc572f83c827ab32a855aed7693a7b32fe090
+          build=20010
+          if [[ '${{ matrix.check }}' == upgrade12 ]]; then
+            expected=d505a0c3176c2a81c660f3c2ff78a2d19086b379
+            build=20012
+          elif [[ '${{ matrix.check }}' == upgrade13 ]]; then
+            expected=d9ac4236158aae342e1f8d900f0ea46acb29e5ad
+            build=20013
+          fi
+          test "$(git -C historical rev-parse HEAD)" = "$expected"
+          python3 -I -B historical/apps/mobile/ios/prepare_device.py "$RUNNER_TEMP/previous"
+          python3 -I -B historical/apps/mobile/ios/check_export.py "$RUNNER_TEMP/previous"
+          cd "$RUNNER_TEMP/previous"
+          shasum -a 256 -c "$GITHUB_WORKSPACE/apps/mobile/ios/baseline-${build}.sha256"
+      - name: Seed historical build, install 20014 over it, terminate and reopen with original ids
+        if: startsWith(matrix.check, 'upgrade')
+        timeout-minutes: 54
+        run: |
+          export MAGUA_SCREENS="$RUNNER_TEMP/output/screens"
+          bash "$RUNNER_TEMP/phone/verify-simulator.sh" --upgrade "$RUNNER_TEMP/previous"
+          if [[ '${{ matrix.check }}' == upgrade13 ]]; then
+            for stage in limited review restored blocked checked; do test -s "$MAGUA_SCREENS/$stage.png"; done
+          fi
+          for stage in seeded upgraded reopened; do test -s "$MAGUA_SCREENS/$stage.png"; done
+      - name: Compile unsigned iPhoneOS arm64 and check isolation
+        if: matrix.check == 'unsigned'
+        run: |
+          export MAGUA_UNSIGNED_OUTPUT="$RUNNER_TEMP/output/Magua-iPhone-unsigned-20014.zip"
+          bash "$RUNNER_TEMP/phone/verify-device.sh"
+      - name: Compile simulator application
+        if: matrix.check == 'offline' || matrix.check == 'sync'
+        timeout-minutes: 14
+        run: bash "$RUNNER_TEMP/phone/verify-simulator.sh" ${LAB_FLAG:-} compile
+      - name: Create and boot a fresh iPhone
+        if: matrix.check == 'offline' || matrix.check == 'sync'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/phone/verify-simulator.sh" start
+          device=$(sed -n 's/^MAGUA_FRESH_SIM=//p' "$GITHUB_ENV" | tail -1)
+          [[ "$device" =~ ^[A-Fa-f0-9-]{36}$ ]]
+          xcrun simctl bootstatus "$device" -b
+      - name: Verify save and cold launch
+        if: matrix.check == 'offline' || matrix.check == 'sync'
+        timeout-minutes: 23
+        run: |
+          export MAGUA_SCREENS="$RUNNER_TEMP/output/screens"
+          bash "$RUNNER_TEMP/phone/verify-simulator.sh" ${LAB_FLAG:-} verify
+      - name: Checksum this lane
+        if: always()
+        run: |
+          cd "$RUNNER_TEMP/output"
+          find . -type f \( -name '*.png' -o -name '*.zip' -o -name SOURCE.txt -o -name RESOURCES.txt \) -exec shasum -a 256 {} \; > SHA256SUMS.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: Magua-iPhone-20014-${{ matrix.check }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/output/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Remove only the disposable simulator created in this job
+        if: always() && env.MAGUA_FRESH_SIM != ''
+        timeout-minutes: 1
+        run: |
+          if [[ "$MAGUA_FRESH_SIM" =~ ^[A-Fa-f0-9-]{36}$ ]]; then
+            xcrun simctl shutdown "$MAGUA_FRESH_SIM" || true
+            xcrun simctl delete "$MAGUA_FRESH_SIM"
+          fi

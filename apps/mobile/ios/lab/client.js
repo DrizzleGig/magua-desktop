@@ -154,6 +154,8 @@
     }
     const progress = line.match(/^(?:我)?(?:今天|刚刚|刚|终于|已经)?(?:把)?《([^《》]{1,30})》[，, ]*(?:我)?(?:今天|刚刚|刚|终于|已经|又)?(?:写|更|更新)到(?:了)?(?:第[一二三四五六七八九十百千万零〇两0-9]{1,8}章|[一二三四五六七八九十百零两0-9]{1,5}万字|[0-9]{1,4}\.[0-9]{1,2}万字)(?:了)?[呀啦]?$/u);
     if (progress) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + progress[1]];
+    const revision = line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了)$/u);
+    if (revision) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + revision[1]];
     const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u);
     if (writing) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + writing[1]];
     const chapter = line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:刚|终于|已经)?(?:写完|修完|改完|更完|发出|发布)了$/u) || line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:写完|修完|改完|更完|发布)了《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章$/u);
@@ -864,7 +866,7 @@
     await confirm(reply, post, token);
     await clearSeries(store2, series.count);
   }
-  async function chapterWriter(context, hashes) {
+  async function chapterWriter(context, hashes, previousIdentity) {
     const { rev, seal, unseal, store: store2, origin, post, token } = context;
     const purpose = "novel-batches-1:" + origin;
     const stamp = await digest(hashes);
@@ -876,7 +878,7 @@
         proof = await unseal(purpose, rev, saved);
       } catch {
       }
-      if (proof?.stamp === stamp && Array.isArray(proof.refs)) {
+      if (Array.isArray(proof?.refs) && (proof.stamp === stamp || previousIdentity && proof.stamp === await digest(previousIdentity()))) {
         const state = await post({ action: "novelHave", mode: "novel", token, base: rev - 1 });
         check2(state?.rev === rev - 1 && Array.isArray(state.keys) && state.keys.length <= 16384);
         const have = new Set(state.keys);
@@ -1002,6 +1004,16 @@
         requireValue(typeof unit.key === "string" && hashPattern.test(unit.key) && !refs.has(unit.key));
         requireValue(Number.isSafeInteger(unit.rev) && unit.rev >= 1 && unit.rev <= info.since);
         requireValue(typeof unit.hash === "string" && hashPattern.test(unit.hash));
+        if (unit.spans !== void 0) {
+          requireValue(reply.paged === 1 && Array.isArray(unit.spans) && unit.spans.length > 0 && unit.spans.length <= 1024);
+          let length = 0;
+          for (const part of unit.spans) {
+            requireValue(typeof part?.hash === "string" && hashPattern.test(part.hash) && typeof part.key === "string" && hashPattern.test(part.key) && !refs.has(part.key) && part.key !== unit.key && Number.isSafeInteger(part.rev) && part.rev >= 1 && part.rev <= unit.rev && Number.isSafeInteger(part.length) && part.length >= 1 && part.length <= 131073 && Number.isSafeInteger(part.size) && part.size > 0 && part.size <= 2 * 1024 * 1024);
+            length += part.length;
+            refs.add(part.key);
+          }
+          requireValue(length <= 3 * limit);
+        }
         refs.add(unit.key);
         hashes[unit.id] = unit.hash;
         requireValue(refs.size <= 8192);
@@ -1009,6 +1021,84 @@
     }
     requireValue(await signature(index.books, hashes) === info.signature);
     return index;
+  }
+  async function splitText(text, prior, hashOf) {
+    const width = 131072;
+    const left = [], right = [];
+    let start = 0, end = text.length;
+    const match = async (ref, at) => {
+      const value = text.slice(at, at + ref.length);
+      if (await hashOf(value) !== ref.hash) return;
+      return { hash: ref.hash, length: ref.length, value };
+    };
+    if (prior && prior.length < 1024) {
+      let i = 0, j = prior.length;
+      while (i < j && prior[i].length <= end - start) {
+        const item = await match(prior[i], start);
+        if (!item) break;
+        left.push(item);
+        start += item.length;
+        i++;
+      }
+      while (j > i && prior[j - 1].length <= end - start) {
+        const item = await match(prior[j - 1], end - prior[j - 1].length);
+        if (!item) break;
+        right.push(item);
+        end -= item.length;
+        j--;
+      }
+    }
+    if (start < end && left.length && left.at(-1).length < width / 2) start -= left.pop().length;
+    if (start < end && right.length && right.at(-1).length < width / 2) end += right.pop().length;
+    while (start < end) {
+      let next = Math.min(start + width, end);
+      if (next < end && /[\ud800-\udbff]/.test(text[next - 1])) next++;
+      const value = text.slice(start, next);
+      left.push({ value, length: value.length, hash: await hashOf(value) });
+      start = next;
+    }
+    return left.concat(right.reverse());
+  }
+  var blockSlot = (book, id) => slot(book, id) + ":piece";
+  var payloads = (ref) => [ref, ...ref.spans ?? []];
+  async function sealSpans(book, unit, old, writer, { seal, rev }) {
+    const pieces = await splitText(unit.text, old, digest);
+    const available = /* @__PURE__ */ new Map();
+    for (const ref of old ?? []) {
+      if (!available.has(ref.hash)) available.set(ref.hash, []);
+      available.get(ref.hash).push(ref);
+    }
+    const result = [];
+    for (const [i, { hash, length, value }] of pieces.entries()) {
+      const match = available.get(hash)?.pop();
+      if (match) {
+        requireValue(match.length === length);
+        result.push(match);
+        continue;
+      }
+      const id = unit.id + ":" + i;
+      let ref = writer.prior(id);
+      if (ref) {
+        requireValue(ref.hash === hash && ref.length === length && ref.rev === rev);
+      } else {
+        const cipher = await seal(blockSlot(book.id, unit.id), rev, value);
+        ref = { id, rev, hash, length, size: cipher.length, key: await digest(cipher) };
+        await writer.add(ref, cipher);
+      }
+      result.push({ hash, length, key: ref.key, rev: ref.rev, size: ref.size });
+    }
+    return result;
+  }
+  async function reuseSpans(ref, local) {
+    const reused = /* @__PURE__ */ new Map();
+    if (!ref.spans || typeof local !== "string") return reused;
+    const candidate = await splitText(local, ref.spans, digest);
+    const byHash = new Map(candidate.map((p) => [p.hash, p.value]));
+    for (const span of ref.spans) {
+      const value = byHash.get(span.hash);
+      if (value?.length === span.length) reused.set(span.key, value);
+    }
+    return reused;
   }
   function byId(books) {
     const found = /* @__PURE__ */ new Map();
@@ -1036,7 +1126,12 @@
     }
     const previous = before ? byId((await readIndex(prior, before, context)).books) : /* @__PURE__ */ new Map();
     const paged = context.paged;
-    const writer = paged ? await chapterWriter(context, [hashes, local.books.map((b) => [b.id, b.units.map((u) => u.id)])]) : null;
+    const legacyIdentity = () => [...context.delta ? [1] : [], hashes, local.books.map((b) => [b.id, b.units.map((u) => u.id)])];
+    const writer = paged ? await chapterWriter(
+      context,
+      context.delta ? ["pieces-v2", stamp] : legacyIdentity(),
+      context.delta ? legacyIdentity : void 0
+    ) : null;
     let unitCount = 0;
     const ids = /* @__PURE__ */ new Set(), books = [], parts = [];
     for (const book of local.books) {
@@ -1053,18 +1148,19 @@
           parts.push([old.unit.key]);
         } else {
           requireValue(typeof unit.text === "string");
-          const cached2 = writer?.prior(unit.id);
-          if (cached2) units.push(cached2);
-          else {
-            const cipher = await seal(slot(book.id, unit.id), rev, unit);
+          const spans = writer && context.delta && unit.text.length >= 262144 ? await sealSpans(book, unit, old?.unit.spans, writer, context) : null;
+          let ref = writer?.prior(unit.id);
+          if (!ref) {
+            const cipher = await seal(slot(book.id, unit.id), rev, spans ? { ...unit, text: null } : unit);
             const key2 = await digest(cipher);
-            const ref = { id: unit.id, hash, rev, key: key2 };
+            ref = { id: unit.id, hash, rev, key: key2 };
             if (writer) {
               ref.size = cipher.length;
               await writer.add(ref, cipher);
             } else parts.push([key2, cipher]);
-            units.push(ref);
           }
+          requireValue(ref.hash === hash && ref.rev === rev);
+          units.push(spans ? { ...ref, spans } : ref);
         }
         if (old) requireValue(old.book === book.id);
         previous.delete(unit.id);
@@ -1075,7 +1171,13 @@
     if (writer) await writer.flush();
     const index = await seal(catalog, rev, { mode: "novel", books });
     const data = await seal(head, rev, { ...view, since: rev, catalog: await digest(index) });
-    if (writer) return { data, index, parts: books.flatMap((b) => b.units.map((u) => [u.key])), paged: true };
+    if (writer) {
+      const refs = books.flatMap((b) => b.units);
+      const parts2 = refs.flatMap((u) => payloads(u).map((p) => [p.key]));
+      if (index.length > 3e6 || parts2.length > 8192)
+        throw Object.assign(Error("\u5206\u5757\u76EE\u5F55\u8D85\u8FC7\u9650\u5236\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: "NOVEL_SHELF_LIMIT" });
+      return { data, index, parts: parts2, paged: true, ...refs.some((u) => u.spans) ? { pieces: true } : {} };
+    }
     return { data, index, parts };
   }
   async function* download(reply, missing, context) {
@@ -1095,9 +1197,28 @@
     if (batch.length) yield await fetchTransfer(reply, batch, context, series);
     await finishSeries(reply, context, series);
   }
-  async function decodeUnit(book, ref, cipher, unseal) {
+  async function decodeUnit(book, ref, take, unseal, reused) {
+    const cipher = await take(ref);
     requireValue(typeof cipher === "string" && await digest(cipher) === ref.key);
     const unit = await unseal(slot(book.id, ref.id), ref.rev, cipher);
+    if (ref.spans) {
+      requireValue(unit?.id === ref.id && unit.text === null);
+      const text = [];
+      let used = 0;
+      for (const part of ref.spans) {
+        let value = reused?.get(part.key);
+        if (value === void 0) {
+          const body = await take(part);
+          requireValue(typeof body === "string" && body.length === part.size && await digest(body) === part.key);
+          value = await unseal(blockSlot(book.id, ref.id), part.rev, body);
+          requireValue(typeof value === "string" && value.length === part.length && await digest(value) === part.hash);
+        }
+        used += bytes(value).length;
+        requireValue(used <= 3 * limit);
+        text.push(value);
+      }
+      unit.text = text.join("");
+    }
     requireValue(unit?.id === ref.id && await digest(unit) === ref.hash && [unit.text, unit.name, unit.notes].every((x) => typeof x === "string") && Number.isSafeInteger(unit.revision) && unit.revision > 0);
     return unit;
   }
@@ -1120,13 +1241,13 @@
       requireValue(found?.book === bookId && found);
       const ref = found.unit;
       let parts;
-      if (reply.large === 1) parts = await fetchTransfer(reply, [ref.key], context);
+      if (reply.large === 1) parts = await fetchTransfer(reply, payloads(ref).map((p) => p.key), context);
       else {
         const result = await post({ action: "novelParts", mode: "novel", base: reply.rev, token, keys: [ref.key] });
         requireValue(result.rev === reply.rev);
         parts = result.parts;
       }
-      return decodeUnit({ id: bookId }, ref, parts[ref.key], unseal);
+      return decodeUnit({ id: bookId }, ref, (p) => parts[p.key], unseal);
     } };
   }
   async function unpackChapters(reply, local, hashes, { post, token, unseal, store: store2, large, pages, reuse, maxBytes }) {
@@ -1145,9 +1266,13 @@
       if (need.length) throw Object.assign(Error("\u7AE0\u8282\u6709\u66F4\u65B0"), { code: "NOVEL_LOAD", need });
     }
     const candidates = byId(local.books);
-    const missing = [];
+    const missing = [], reused = /* @__PURE__ */ new Map();
     for (const b of index.books) for (const u of b.units) {
-      if (candidates.get(u.id)?.book !== b.id || hashes[u.id] !== u.hash) missing.push(u);
+      const local2 = candidates.get(u.id);
+      if (local2?.book === b.id && hashes[u.id] === u.hash) continue;
+      const available = await reuseSpans(u, local2?.book === b.id ? local2.unit.text : null);
+      if (u.spans) reused.set(u.id, available);
+      for (const part of payloads(u)) if (!available.has(part.key)) missing.push(part);
     }
     let parts = /* @__PURE__ */ Object.create(null);
     let batches;
@@ -1170,9 +1295,15 @@
         if (candidates.get(ref.id)?.book === book.id && hashes[ref.id] === ref.hash) {
           unit = candidates.get(ref.id).unit;
         } else {
-          if (batches && !Object.hasOwn(parts, ref.key)) parts = (await batches.next()).value;
-          unit = await decodeUnit(book, ref, parts?.[ref.key], unseal);
-          delete parts[ref.key];
+          const take = async (part) => {
+            if (batches && !Object.hasOwn(parts, part.key)) parts = (await batches.next()).value;
+            const cipher = parts?.[part.key];
+            requireValue(typeof cipher === "string");
+            delete parts[part.key];
+            return cipher;
+          };
+          unit = await decodeUnit(book, ref, take, unseal, reused.get(ref.id));
+          reused.delete(ref.id);
         }
         units.push(unit);
       }
@@ -1283,8 +1414,9 @@
     if (!reply) {
       if (dirty) {
         if (split) {
-          const paged = expand === "paged" || priorIndex?.paged === 1;
-          const context = { post, token, seal, unseal, legacy, origin, store: store2, rev: base.rev + 1, paged, pages, reuse, bytes: usage.bytes };
+          const delta = pages && priorIndex?.delta === 1;
+          const paged = expand === "paged" || priorIndex?.paged === 1 || delta && local.books.some((b) => b.units.some((u) => u.text?.length >= 262144));
+          const context = { post, token, seal, unseal, legacy, origin, store: store2, rev: base.rev + 1, paged, pages, delta, reuse, bytes: usage.bytes };
           const pack2 = () => packChapters(local, hashes, priorIndex, context);
           Object.assign(body, large && !paged ? await prepareTransfer(context, hashes, priorIndex, expand, pack2) : await pack2());
         } else body.data = await seal(mode, base.rev + 1, local);
@@ -1421,6 +1553,7 @@
       if (expired && fields2.token) throw reauth();
       if (fields2.mode === "novel" && response.status === 426 && fields2.action === "syncNovel") {
         const info = await response.json().catch(() => null);
+        if (info?.code === "NOVEL_DELTA_REQUIRED") throw Object.assign(Error("\u8BF7\u66F4\u65B0\u5BA2\u6237\u7AEF\u540E\u767B\u5F55\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: info.code });
         if (info?.code === "NOVEL_PAGES_REQUIRED") throw Object.assign(Error("\u8BF7\u91CD\u65B0\u767B\u5F55\u540E\u6309\u7AE0\u540C\u6B65\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: info.code });
         if (info?.code === "NOVEL_LARGE_REQUIRED") throw Object.assign(Error("\u957F\u7BC7\u4E66\u67B6\u5DF2\u6269\u5BB9"), { code: info.code });
       }
@@ -1478,7 +1611,7 @@
     const localBlocks = transferStore(await digest([url, uid]));
     large = chapters && capabilities.novelLarge === 1;
     pages = large && capabilities.novelPages === 1;
-    const transport = (fields2) => post(large && fields2.mode === "novel" ? { ...fields2, large: 1, ...pages ? { pages: 1 } : {} } : fields2);
+    const transport = (fields2) => post(large && fields2.mode === "novel" ? { ...fields2, large: 1, ...pages ? { pages: 1, delta: 1 } : {} } : fields2);
     if (!offline && cache2) {
       try {
         const cipher = remember ? await seal("ticket:" + accountKey, 1, { token, expires: Date.now() + 7 * 864e5, ...chapters ? { novelSync: 2 } : {}, ...large ? { novelLarge: 1 } : {}, ...pages ? { novelPages: 1 } : {} }) : null;
@@ -1533,7 +1666,7 @@
               error = retry;
             }
           }
-          if (!pages && error?.code === "NOVEL_PAGES_REQUIRED") {
+          if (!pages && ["NOVEL_PAGES_REQUIRED", "NOVEL_DELTA_REQUIRED"].includes(error?.code)) {
             large = true;
             pages = true;
             return exchange(db, makeId, journal);

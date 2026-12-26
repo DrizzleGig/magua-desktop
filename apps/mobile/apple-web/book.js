@@ -54,11 +54,82 @@ const Book = (() => {
   const sha256=async bytes=>new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))
   const hex=bytes=>Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('')
   const failPage=()=>{throw Object.assign(Error('章节校验失败，已停止覆盖。请保留本机资料'),{code:'PAGE_INVALID'})}
+  // Android 20028 QA used a compact undo list before block storage.
+  // Read it in the original order. Never discard a malformed checkpoint.
+  function expandAndroidHistory(u){
+    if(u?.history?.format!=='android-undo-1')return
+    const edits=u.history.edits
+    if(!Array.isArray(edits)||edits.length>10||typeof u.text!=='string')failPage()
+    let base=u.text,bytes=encoded(JSON.stringify(base)).length
+    u.history=edits.map(step=>{
+      base=applyEdit(base,step)
+      bytes+=encoded(JSON.stringify(base)).length
+      if(bytes>160*MiB)tooBig()
+      return base
+    })
+  }
+  function editSlice(old,next){
+    let start=0,tail=0
+    const n=Math.min(old.length,next.length)
+    while(start<n&&old.charCodeAt(start)===next.charCodeAt(start))start++
+    while(tail<n-start&&old.charCodeAt(old.length-1-tail)===next.charCodeAt(next.length-1-tail))tail++
+    const inserted=next.slice(start,next.length-tail)
+    return [start,tail,inserted]
+  }
+  function compactPage(u){
+    if(!u.history.length||u.history.length>10||!u.history.every(h=>typeof h==='string')||
+       u.history.reduce((n,h)=>n+h.length,0)<262144)return u
+    let base=u.text,shared=0
+    const edits=u.history.map(h=>{
+      const step=editSlice(base,h)
+      shared+=step[0]+step[1]
+      base=h
+      return step
+    })
+    return shared<4096?u:{...u,history:{format:'android-undo-1',edits}}
+  }
+  function applyEdit(text,step,limit=40*MiB){
+    if(!Array.isArray(step)||step.length!==3)failPage()
+    const [start,tail,value]=step
+    if(!Number.isSafeInteger(start)||!Number.isSafeInteger(tail)||start<0||tail<0||
+       start+tail>text.length||typeof value!=='string'||start+tail+value.length>limit)failPage()
+    return text.slice(0,start)+value+text.slice(text.length-tail)
+  }
+  const supportsPieces=()=>typeof window!=='undefined'&&(window.maguaLocalPieces===1||window.MaguaNative?.localPieces?.()===1)
+  const tooBig=()=>{throw Object.assign(Error('章节或历史超出本机限制'),{code:'TOO_LARGE'})}
+  function checkPieces(p){
+    if(!Array.isArray(p.parts)||p.parts.length>4096||!Array.isArray(p.layout)||!p.layout.length||
+       !Number.isSafeInteger(p.stored)||p.stored<1||!Number.isSafeInteger(p.expanded)||p.expanded>160*MiB)failPage()
+    let physical=p.stored,total=0
+    const keys=new Set(),used=new Set()
+    for(const part of p.parts){
+      if(!Array.isArray(part)||part.length!==3)failPage()
+      const [key,size,length]=part
+      if(!/^[a-f0-9]{64}$/.test(key)||keys.has(key)||!Number.isSafeInteger(size)||size<3||
+         !Number.isSafeInteger(length)||length<1||length>131073||size<length+2)failPage()
+      keys.add(key)
+      physical+=size
+    }
+    for(const [index,list] of p.layout.entries()){
+      if(!Array.isArray(list))failPage()
+      let length=0
+      for(const i of list){
+        if(!Number.isSafeInteger(i)||!p.parts[i])failPage()
+        used.add(i)
+        length+=p.parts[i][2]
+        total+=p.parts[i][1]-2
+      }
+      if(index===0&&length!==p.length)failPage()
+    }
+    if(total>p.expanded||physical!==p.size||keys.size!==used.size)failPage()
+  }
   function checkRow(u){
     const p=u.page
+    if(p?.parts!==undefined)checkPieces(p)
+    const limit=p?.parts?p.expanded:p?.size
     if(u.text!==null||!p||!/^[a-f0-9]{64}$/.test(p.key)||!/^[A-Za-z0-9+/]{43}=$/.test(p.hash)||
-       !Number.isSafeInteger(p.length)||p.length<0||p.length>p.size||
-       !Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>p.size||
+       !Number.isSafeInteger(p.length)||p.length<0||p.length>limit||
+       !Number.isSafeInteger(p.bytes)||p.bytes<1||p.bytes>limit||
        !Number.isSafeInteger(p.size)||p.size>40*MiB||typeof u.name!=='string'||typeof u.notes!=='string'||
        !Number.isSafeInteger(u.revision)||u.revision<1)failPage()
     return u
@@ -67,24 +138,32 @@ const Book = (() => {
   // rows with the exact key and fingerprint widths before replacing a view.
   function fitsPages(db){
     let size=0
+    const compact=!supportsPieces()&&typeof window!=='undefined'&&window.MaguaNative?.chapterStorage?.()===1
     const records=db.records.map(b=>({...b,units:b.units.map(u=>{
       if(u.text===null){
-        size+=checkRow(u).page.size
+        size+=checkRow(u).page.expanded??u.page.size
         return u
       }
-      const raw=encoded(JSON.stringify(u)).length
+      const raw=encoded(JSON.stringify(compact?compactPage(u):u)).length
       size+=raw
-      if(raw>40*MiB)size=Infinity
+      if(raw>40*MiB&&!supportsPieces())size=Infinity
       const {id,name,notes,revision,sync}=u
       return {id,name,text:null,notes,revision,sync,page:{key:'0'.repeat(64),size:raw,length:u.text.length,bytes:raw,hash:'0'.repeat(44)}}
     })}))
     const header=encoded(JSON.stringify({...db,format:2,records,reuse:undefined})).length
     return header<=40*MiB&&header+size<=160*MiB
   }
+  const unmigrated=new WeakMap()
   function pageIndex(raw){
     if(!raw)return open('novel',raw)
     const db=JSON.parse(raw)
-    if(db.format!==2)return open('novel',raw)
+    if(db.format!==2&&db.format!==3){
+      const original=open('novel',raw)
+      for(const b of original.records)for(const u of b.units){
+        unmigrated.set(u,{text:u.text,revision:u.revision,book:b.id,base:original.generation})
+      }
+      return original
+    }
     if(db.mode!=='novel'||!Number.isSafeInteger(db.generation)||db.generation<1||!Array.isArray(db.records))failPage()
     const ids=new Set()
     for(const b of db.records){
@@ -94,6 +173,7 @@ const Book = (() => {
         ids.add(item.id)
       }
       b.units.forEach(checkRow)
+      if(db.format===2&&b.units.some(u=>u.page.parts))failPage()
     }
     db.format=1
     return db
@@ -110,13 +190,96 @@ const Book = (() => {
     const hash=btoa(String.fromCharCode(...await sha256(body)))
     return {raw,row:{id,name,text:null,notes,revision,sync,page:{key,size:bytes.length,length:text.length,bytes:body.length,hash}}}
   }
+  // A small insertion must not shift every later boundary. Reuse matching
+  // spans from both ends and split only the middle. Every version stands alone.
+  async function splitText(text,prior,hashOf){
+   const width=131072
+   const left=[],right=[]
+   let start=0,end=text.length
+   const match=async(ref,at)=>{
+     const value=text.slice(at,at+ref.length)
+     if(await hashOf(value)!==ref.hash)return
+     return {hash:ref.hash,length:ref.length,value}
+   }
+   if(prior&&prior.length<1024){
+     let i=0,j=prior.length
+     while(i<j&&prior[i].length<=end-start){
+       const item=await match(prior[i],start)
+       if(!item)break
+       left.push(item)
+       start+=item.length
+       i++
+     }
+     while(j>i&&prior[j-1].length<=end-start){
+       const item=await match(prior[j-1],end-prior[j-1].length)
+       if(!item)break
+       right.push(item)
+       end-=item.length
+       j--
+     }
+   }
+   // Absorb a short tail so appending one character doesn't create a new file per key.
+   if(start<end&&left.length&&left.at(-1).length<width/2)start-=left.pop().length
+   if(start<end&&right.length&&right.at(-1).length<width/2)end+=right.pop().length
+   while(start<end){
+     let next=Math.min(start+width,end)
+     if(next<end&&/[\ud800-\udbff]/.test(text[next-1]))next++
+     const value=text.slice(start,next)
+     left.push({value,length:value.length,hash:await hashOf(value)})
+     start=next
+   }
+   return left.concat(right.reverse())
+  }
+  const pieceHash=async value=>hex(await sha256(encoded(JSON.stringify(value))))
+  async function preparePieces(unit,prior,reuse){
+    const {id,name,text,notes,revision,sync,history}=unit
+    const known=new Set((prior?.parts||[]).map(p=>p[0]))
+    const pieces=[],layout=[],writes=[],used=new Map()
+    let expanded=encoded(JSON.stringify({...unit,text:'',history:[]})).length
+    let reference=prior?.layout?.[0].map(i=>({hash:prior.parts[i][0],length:prior.parts[i][2]}))
+    for(const [i,value] of [text,...history].entries()){
+      if(typeof value!=='string')failPage()
+      // Historical strings equal to a known revision already have a complete
+      // ordered list. Skip their text entirely, including the worker transfer.
+      const spans=i&&reuse[i-1]>=0?prior.layout[reuse[i-1]].map(j=>({
+        hash:prior.parts[j][0],length:prior.parts[j][2],size:prior.parts[j][1]
+      })):await splitText(value,reference,pieceHash)
+      const list=[]
+      if(i)expanded+=i===1?2:3
+      for(const span of spans){
+        let n=used.get(span.hash)
+        if(n===undefined){
+          const raw=JSON.stringify(span.value)
+          n=pieces.length
+          used.set(span.hash,n)
+          pieces.push([span.hash,span.size??encoded(raw).length,span.length])
+          if(!known.has(span.hash))writes.push([span.hash,raw])
+        }
+        expanded+=pieces[n][1]-2
+        list.push(n)
+      }
+      layout.push(list)
+      if(expanded>160*MiB)tooBig()
+      reference=spans
+    }
+    const raw=JSON.stringify([{...unit,text:null,history:[]},pieces,layout])
+    const bytes=encoded(raw)
+    const size=pieces.reduce((sum,p)=>sum+p[1],bytes.length)
+    if(size>40*MiB)tooBig()
+    const body=encoded(JSON.stringify({id,name,text,notes,revision}))
+    const hash=btoa(String.fromCharCode(...await sha256(body)))
+    const page={key:hex(await sha256(bytes)),size,length:text.length,bytes:body.length,hash,
+      stored:bytes.length,expanded,parts:pieces,layout}
+    return {raw,row:{id,name,text:null,notes,revision,sync,page},writes}
+  }
+  const prepare=job=>job.pieces?preparePieces(job.unit,job.prior,job.reuse):preparePage(job.compact?compactPage(job.unit):job.unit)
   if(typeof DedicatedWorkerGlobalScope!=='undefined'&&self instanceof DedicatedWorkerGlobalScope){
     self.onmessage=async e=>{
-      try{self.postMessage(await preparePage(e.data))}
+      try{self.postMessage(await prepare(e.data))}
       catch(err){self.postMessage({error:err.code||'PAGE_INVALID'})}
     }
   }
-  function backgroundPage(unit){
+  function backgroundPage(job){
     return new Promise((resolve,reject)=>{
       // Let the IME finish dispatching the edit before cloning the large strings.
       setTimeout(()=>{
@@ -126,7 +289,7 @@ const Book = (() => {
           finished=true
           clearTimeout(timer)
           worker?.terminate()
-          if(!result)resolve(preparePage(unit))
+          if(!result)resolve(prepare(job))
           else if(result.error)reject(Object.assign(Error('章节保存失败'),{code:result.error}))
           else resolve(result)
         }
@@ -136,18 +299,24 @@ const Book = (() => {
           worker.onerror=e=>{e.preventDefault();finish()}
           worker.onmessageerror=()=>finish()
           timer=setTimeout(()=>finish(),15000)
-          worker.postMessage(unit)
+          worker.postMessage(job)
         }catch{finish()}
       },0)
     })
   }
   // Capture the vault before the first await, including an explicit guest.
-  function pageStorage(send,vault){
+  function pageStorage(send,vault,pieces=supportsPieces()){
     const io=(op,text,base)=>send(op,{mode:'novel',vault,text,base})
     const saved=new WeakMap()
     // Reading positions change the index only. Compare every other field,
     // including drafts and same-revision history, before skipping serialization.
-    const samples=new WeakMap()
+    const samples=new WeakMap(),legacy=new WeakMap()
+    const android=typeof window!=='undefined'&&window.MaguaNative?.chapterStorage?.()===1
+    function legacyDraft(u){
+      const value=legacy.get(u)
+      if(value?.damaged)return value
+      return value&&value.revision===u.revision&&value.original===u.text?{text:value.text,cursor:value.cursor,revision:u.revision}:null
+    }
     function sample(u){
       const {text,history,...rest}=u
       return {text,history:history.slice(),rest:JSON.stringify(rest)}
@@ -162,8 +331,27 @@ const Book = (() => {
       const raw=await io('pageRead',page.key)
       if(typeof raw!=='string')failPage()
       const bytes=encoded(raw)
-      if(bytes.length!==page.size||hex(await sha256(bytes))!==page.key)failPage()
-      const u=JSON.parse(raw)
+      if(bytes.length!==(page.parts?page.stored:page.size)||hex(await sha256(bytes))!==page.key)failPage()
+      let u=JSON.parse(raw)
+      if(page.parts){
+        if(!Array.isArray(u)||u.length!==3||JSON.stringify(u[1])!==JSON.stringify(page.parts)||
+           JSON.stringify(u[2])!==JSON.stringify(page.layout))failPage()
+        const values=[]
+        for(const [key,size,length] of page.parts){
+          const data=await io('pageRead',key)
+          if(typeof data!=='string')failPage()
+          const body=encoded(data)
+          if(body.length!==size||hex(await sha256(body))!==key)failPage()
+          const value=JSON.parse(data)
+          if(typeof value!=='string'||value.length!==length)failPage()
+          values.push(value)
+        }
+        const [text,...history]=page.layout.map(list=>list.map(i=>values[i]).join(''))
+        u={...u[0],text,history}
+        const projection=encoded(JSON.stringify({id:u.id,name:u.name,text,notes:u.notes,revision:u.revision}))
+        if(projection.length!==page.bytes||btoa(String.fromCharCode(...await sha256(projection)))!==page.hash)failPage()
+      }
+      expandAndroidHistory(u)
       if(u.id!==row.id||u.revision!==row.revision||u.notes!==row.notes||u.name!==row.name||
          typeof u.text!=='string'||u.text.length!==page.length||typeof u.input!=='string'||
          !Array.isArray(u.history)||!Array.isArray(u.messages))failPage()
@@ -175,13 +363,139 @@ const Book = (() => {
       if(row.text!==null)return row
       const i=book.units.indexOf(row)
       const u=await read(row)
+      if(android&&!row.page.parts){
+        try{
+          const payload=await io('pageRescueRead',row.page.key)
+          if(payload){
+            const item=JSON.parse(payload)
+            if(item.id!==row.id||item.key!==row.page.key||item.version!==1)failPage()
+            const text=applyEdit(u.text,item.edit,80*MiB)
+            if(!Number.isSafeInteger(item.cursor)||item.cursor<0||item.cursor>text.length)failPage()
+            if(text!==u.text)legacy.set(u,{text,cursor:item.cursor,revision:u.revision,original:u.text})
+          }
+        }catch{legacy.set(u,{damaged:true})}
+      }
       if(i<0||book.units[i]!==row)failPage()
       book.units[i]=u
       return u
     }
-    // Snapshot mutable fields before native I/O. A second edit while saving
-    // belongs to the next generation, even when it keeps the same revision.
-    async function save(db,base){
+    // The visible section is small. Keep its exact source boundaries so a
+    // burst of edits need not rescan a multi-million-character prefix.
+    const ranges=new WeakMap()
+    function edited(u,old,parts){
+      if(!pieces||!parts)return
+      const before=samples.get(u)??unmigrated.get(u)
+      if(!before)return
+      const prev=ranges.get(u),start=parts.start,tail=parts.remaining
+      if(before.text===old||prev&&prev.base===before.text&&prev.next===old&&prev.start===start&&prev.tail===tail){
+        const raw=parts.source
+        if(typeof raw==='string'&&start+tail+raw.length===u.text.length){
+          ranges.set(u,{base:before.text,next:u.text,start,tail,raw})
+          return
+        }
+      }
+      ranges.delete(u)
+    }
+    async function originalKey(before){
+      if(!before.key)before.key=pieceHash([before.book,before.revision,before.text])
+      return before.key
+    }
+    let writingDraft=Promise.resolve(),recent,committing
+    // Order side writes separately from the chapter writer. In particular a
+    // blocked pageCommit acknowledgement cannot hold the next edit hostage.
+    async function journal(u,base,cursor){
+      const next=u.text,range=ranges.get(u)
+      const before=samples.get(u)??unmigrated.get(u)
+      const row=saved.get(u)
+      if(!before||!row&&before.base!==base)return false
+      const flight=committing
+      const task=async()=>{
+        async function put(old,key,generation,original){
+          if(recent?.unit===u&&recent.key===key&&recent.base===generation&&recent.text===next)return true
+          if(old===next){
+            if(recent?.unit===u&&recent.key===key&&recent.base===generation){
+              await io('pageDraftPut','',generation)
+              recent=undefined
+            }
+            return false
+          }
+          let edit
+          if(range&&range.base===old&&range.next===next){
+            const [left,right,add]=editSlice(old.slice(range.start,old.length-range.tail),range.raw)
+            edit=[range.start+left,range.tail+right,add]
+          }else edit=editSlice(old,next)
+          const [start,tail,inserted]=edit
+          if(inserted.length>MiB)return false
+          const body=JSON.stringify({base:generation,unit:u.id,key,start,tail,inserted,cursor,...(original?{original:true}:{})})
+          if(encoded(body).length>MiB)return false
+          const draft=JSON.stringify([hex(await sha256(encoded(body))),body])
+          await io('pageDraftPut',draft,generation)
+          recent={unit:u,key,base:generation,text:next}
+          return true
+        }
+        const key=row?.page.key??await originalKey(before)
+        try{return await put(before.text,key,base,!row)}
+        catch(error){
+          // A native transaction may already have committed, with its reply
+          // still pending. Only an exact readback proves this is our new base.
+          if(!flight||flight.u!==u||flight.base!==base||await io('load')!==flight.header)throw error
+          return put(flight.text,flight.key,base+1,false)
+        }
+      }
+      const work=writingDraft.then(task)
+      writingDraft=work.catch(()=>false)
+      return work
+    }
+    function canProtect(u){
+      return pieces&&!!u&&(saved.has(u)||unmigrated.has(u))
+    }
+    async function backup(u,base,cursor){
+      if(pieces)return journal(u,base,cursor)
+      if(!android||legacy.get(u)?.damaged)return false
+      const before=samples.get(u),row=saved.get(u)
+      if(!before||!row||before.text===u.text)return false
+      const key=row.page.key,edit=editSlice(before.text,u.text)
+      const body=JSON.stringify({version:1,id:row.id,key,edit,cursor})
+      await io('pageRescuePut',key+'\n'+body,base)
+      return true
+    }
+    async function recovery(db,inspect=false){
+      if(!pieces)return null
+      const raw=await io('pageDraftGet','')
+      if(!raw)return null
+      const [key,body]=JSON.parse(raw)
+      if(typeof body!=='string'||key!==hex(await sha256(encoded(body))))failPage()
+      const info=JSON.parse(body)
+      if(info.base<db.generation)return null
+      if(info.base!==db.generation)failPage()
+      if(inspect)return true
+      const book=db.records.find(b=>b.units.some(u=>u.id===info.unit))
+      const row=book?.units.find(u=>u.id===info.unit)
+      if(!row)failPage()
+      if(info.original){
+        const original=unmigrated.get(row)
+        if(!original||original.base!==db.generation||await originalKey(original)!==info.key)failPage()
+      }else if(row.page?.key!==info.key)failPage()
+      const u=await read(row)
+      const {start,tail,inserted,cursor}=info
+      const text=applyEdit(u.text,[start,tail,inserted],41*MiB)
+      return {book,row,u,text,at:start,cursor:Number.isSafeInteger(cursor)&&cursor>=0&&cursor<=text.length?cursor:start+inserted.length,
+        dismiss:()=>io('pageDraftPut','',info.base)}
+    }
+    // A broken optional journal must not hide the saved shelf. Allow an
+    // independent snapshot and require explicit confirmation before dismissal.
+    async function review(db){
+      try{return await recovery(db)}
+      catch{
+        const raw=await io('pageDraftGet','')
+        if(!raw)failPage()
+        return {damaged:true,raw,dismiss:async()=>{
+          if(await io('pageDraftGet','')!==raw)failPage()
+          return io('pageDraftPut','',db.generation)
+        }}
+      }
+    }
+    async function save(db,base,editing,coalesce=false){
       if(db.mode!=='novel'||db.format!==1)failPage()
       const jobs=[]
       const index={...db,format:2,generation:base+1,records:db.records.map(b=>{
@@ -192,31 +506,71 @@ const Book = (() => {
           const offload=typeof window!=='undefined'&&typeof window.MaguaNative?.saveShelf==='function'&&
             typeof Worker==='function'&&snap.history.every(value=>typeof value==='string')&&
             snap.history.reduce((n,h)=>n+h.length,snap.text.length)>=262144
-          const copy=offload?Object.assign(JSON.parse(JSON.stringify({...u,text:null,history:null})),
+          const split=pieces&&snap.history.every(value=>typeof value==='string')&&
+            (saved.get(u)?.page.parts!==undefined||snap.history.reduce((n,h)=>n+h.length,snap.text.length)>=262144)
+          const copy=offload||split?Object.assign(JSON.parse(JSON.stringify({...u,text:null,history:null})),
             {text:snap.text,history:snap.history}):null
-          jobs.push({u,units:()=>units,i,snap,copy,raw:offload?null:JSON.stringify(u)})
+          const prior=saved.get(u)?.page
+          const sampleBefore=samples.get(u)
+          const known=prior?.parts&&sampleBefore?[sampleBefore.text,...sampleBefore.history]:[]
+          const reuse=split?snap.history.map(value=>known.indexOf(value)):[]
+          if(split)copy.history=snap.history.map((text,n)=>reuse[n]>=0?'':text)
+          jobs.push({u,units:()=>units,i,snap,offload,job:copy?{unit:copy,pieces:split,prior,reuse,compact:android&&!pieces}:null,
+            raw:copy?null:JSON.stringify(android&&!pieces?compactPage(u):u)})
           return null
         })
         return {...b,units}
       })}
       delete index.reuse
       const head=JSON.stringify({...index,records:undefined})
-      for(const job of jobs){
-        const {u,i,copy}=job
-        const {row,raw}=copy?await backgroundPage(copy):await preparePage(JSON.parse(job.raw),job.raw)
-        checkRow(row)
-        if(saved.get(u)?.page.key!==row.page.key)await io('pagePut',row.page.key+'\n'+raw,base)
-        job.units()[i]=row
-      }
-      const text=JSON.stringify({...JSON.parse(head),records:index.records})
-      pageIndex(text)
-      const size=index.records.reduce((n,b)=>n+b.units.reduce((v,u)=>v+u.page.size,0),encoded(text).length)
-      if(size>160*MiB)throw Object.assign(Error('本机书架超限'),{code:'TOO_LARGE'})
-      await io('pageCommit',text,base)
-      for(const {u,units,i,snap} of jobs){
-        saved.set(u,units()[i])
-        samples.set(u,snap)
-      }
+      const active=pieces&&editing&&jobs.find(job=>job.u===editing&&(job.job?.pieces||unmigrated.has(editing)||coalesce))
+      // A failed side copy must never prevent a normal, smaller commit.
+      const protectedDraft=active&&await journal(editing,base,db.resume?.cursor).catch(()=>false)
+      const changed=()=>coalesce&&active&&editing.text!==active.snap.text&&canProtect(editing)
+      try{
+        for(const job of jobs){
+          const {u,i}=job
+          const {row,raw,writes}=job.job?(job.offload?await backgroundPage(job.job):await prepare(job.job)):
+            await preparePage(JSON.parse(job.raw),job.raw)
+          checkRow(row)
+          if(changed()&&await backup(editing,base,db.resume?.cursor).catch(()=>false))return false
+          for(const [key,part] of writes||[])await io('pagePut',key+'\n'+part,base)
+          if(saved.get(u)?.page.key!==row.page.key)await io('pagePut',row.page.key+'\n'+raw,base)
+          job.units()[i]=row
+        }
+        const header=JSON.parse(head)
+        if(index.records.some(b=>b.units.some(u=>u.page.parts))){
+          if(!pieces)failPage()
+          header.format=3
+        }
+        const text=JSON.stringify({...header,records:index.records})
+        pageIndex(text)
+        const headerSize=encoded(text).length
+        let expanded=headerSize,size=headerSize
+        for(const b of index.records)for(const {page} of b.units){
+          expanded+=page.expanded??page.size
+          size+=page.size
+        }
+        if(Math.max(size,expanded)>160*MiB||headerSize>40*MiB)tooBig()
+        if(changed()&&await backup(editing,base,db.resume?.cursor).catch(()=>false))return false
+        if(active)committing={u:editing,base,text:active.snap.text,key:active.units()[active.i].page.key,header:text}
+        try{await io('pageCommit',text,base)}
+        catch(error){
+          // The OS can durably replace the directory before the WebView receives its reply.
+          // A different generation (even with the same chapter text) is never proof.
+          if(!pieces||await io('load').catch(()=>null)!==text)throw error
+        }
+        if(recent?.base===base)recent=undefined
+        for(const {u,units,i,snap} of jobs){
+          unmigrated.delete(u)
+          ranges.delete(u)
+          saved.set(u,units()[i])
+          samples.set(u,snap)
+        }
+      }catch(error){
+        if(protectedDraft)throw Object.assign(Error('整章保存失败，已保留本次正文改动。重开后可查看恢复稿。'),{code:'PAGE_DRAFT',cause:error})
+        throw error
+      }finally{committing=undefined}
     }
     // Called only after the last edit has been acknowledged.
     function release(db,current){
@@ -238,7 +592,7 @@ const Book = (() => {
       if(Object.keys(reuse).length)copy.reuse=reuse
       return copy
     }
-    return {read,load,save,release,snapshot}
+    return {read,load,save,release,snapshot,recovery,review,backup,legacyDraft,canProtect,edited}
   }
   function localPages(){
     return typeof window!=='undefined'&&!!globalThis.crypto?.subtle&&(window.maguaLocalPages===1||window.MaguaNative?.localPages?.()===1)
@@ -451,7 +805,7 @@ const Book = (() => {
     select(0)
     return {
       get index(){return part},get size(){return cuts.length-1},
-      get value(){return shown},get start(){return cuts[part]},
+      get value(){return shown},get source(){return raw},get start(){return cuts[part]},
       get remaining(){return text.length-cuts[part+1]},get count(){return points},
       select,
       locate(cursor,preferred,end=cursor){

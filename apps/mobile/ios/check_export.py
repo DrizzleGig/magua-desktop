@@ -20,7 +20,7 @@ class IPhoneExport(unittest.TestCase):
     def test_current_version_and_offline_target(self):
         info = plistlib.loads((project / "Info.plist").read_bytes())
         self.assertEqual(info["CFBundleShortVersionString"], "2.0.0")
-        self.assertEqual(info["CFBundleVersion"], "20013")
+        self.assertEqual(info["CFBundleVersion"], "20014")
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
         pbx = plistlib.loads((project / "Magua.xcodeproj/project.pbxproj").read_bytes())

@@ -1,4 +1,5 @@
 import UIKit
+import Darwin
 import UniformTypeIdentifiers
 import WebKit
 import Security
@@ -61,7 +62,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let saved=UserDefaults.standard.string(forKey:"writingStyle") ?? ""
         let style=Self.validStyle(saved) ? saved : "medium:normal"
         let calendar = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion:17,minorVersion:0,patchVersion:0))
-        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaNovelStorage=40;window.maguaLocalPages=1;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
+        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaNovelStorage=40;window.maguaLocalPages=1;window.maguaLocalPieces=1;window.maguaReadingFile=true;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
                                injectionTime:.atDocumentStart,forMainFrameOnly:true)
         config.userContentController.addUserScript(start)
         web = WKWebView(frame:.zero,configuration:config)
@@ -187,7 +188,10 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
                     let response = try Storage.execute(op,mode:mode,vault:vault,text:text,base:base)
                     DispatchQueue.main.async { self.result(id,true,response) }
                 } catch {
-                    DispatchQueue.main.async { self.result(id,false,"本机读写失败") }
+                    let problem = error as NSError
+                    let full = (problem.domain == NSCocoaErrorDomain && problem.code == NSFileWriteOutOfSpaceError)
+                        || (problem.domain == NSPOSIXErrorDomain && problem.code == Int(ENOSPC))
+                    DispatchQueue.main.async { self.result(id,false,full ? "LOW_SPACE" : "本机读写失败") }
                 }
             }
         }
@@ -386,16 +390,40 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         }
         let picker: UIDocumentPickerViewController
         if let name=name {
-            guard (name as NSString).lastPathComponent == name && (name.hasSuffix(".md") || name.hasSuffix(".json") || name.hasSuffix(".ics"))
+            guard (name as NSString).lastPathComponent == name && (name.hasSuffix(".md") || name.hasSuffix(".json") || name.hasSuffix(".ics") || name.hasSuffix(".txt"))
                 else { result(id,false,"文件名无效");return }
             do {
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
                 try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false)
                 let file=folder.appendingPathComponent(name)
                 try Data(text.utf8).write(to:file,options:[.atomic,.completeFileProtection])
+                #if MAGUA_SMOKE && targetEnvironment(simulator)
+                if let stage=ProcessInfo.processInfo.environment["MAGUA_UPGRADE_STAGE"],
+                   ["blocked","review"].contains(stage), name.hasSuffix(".txt") {
+                    let output=FileManager.default.temporaryDirectory.appendingPathComponent(stage+"-export.txt")
+                    try FileManager.default.moveItem(at:file,to:output)
+                    result(id,true,"ok")
+                    return
+                }
+                #endif
                 exporting=file
                 picker=UIDocumentPickerViewController(forExporting:[file],asCopy:true)
-            } catch { result(id,false,"导出失败，请检查可用空间");return }
+            } catch {
+                // Files needs a local staging file, even for an external destination.
+                guard name.hasSuffix(".txt"),!text.isEmpty else {
+                    result(id,false,"导出失败，请检查可用空间");return
+                }
+                let alert=UIAlertController(title:"无法创建临时文件",message:"可将全文复制到本机剪贴板，粘贴到其他位置后核对。复制不会保存书稿。",preferredStyle:.alert)
+                alert.addAction(UIAlertAction(title:"取消",style:.cancel){ [weak self] _ in
+                    self?.result(id,false,"未导出")
+                })
+                alert.addAction(UIAlertAction(title:"复制全文",style:.default){ [weak self] _ in
+                    UIPasteboard.general.setItems([[UTType.utf8PlainText.identifier:text]],options:[.localOnly:true])
+                    self?.result(id,false,"请粘贴并核对全文，书稿仍未保存")
+                })
+                present(alert,animated:true)
+                return
+            }
         } else {
             var types:[UTType] = [.text,.json,UTType(filenameExtension:"md") ?? .plainText]
             if persona, let word = UTType(filenameExtension:"docx") { types.append(word) }
@@ -581,7 +609,7 @@ private enum Storage {
         guard try Data(contentsOf:file)==data else {throw Problem.invalid}
     }
     private static func pages(_ index:[String:Any],_ root:URL,_ bytes:Int) throws -> Set<String> {
-        guard index["format"] as? Int == 2,let records=index["records"] as? [[String:Any]] else {throw Problem.invalid}
+        guard let format=index["format"] as? Int,(format==2 || format==3),let records=index["records"] as? [[String:Any]] else {throw Problem.invalid}
         var total=bytes
         var names=Set<String>()
         for book in records {
@@ -591,7 +619,23 @@ private enum Storage {
                       let size=ref["size"] as? Int,size>0,size<=40*1024*1024 else {throw Problem.invalid}
                 let path=try pageFile(root,key)
                 let stored=try path.resourceValues(forKeys:[.fileSizeKey]).fileSize
-                guard stored==size,names.insert(path.lastPathComponent).inserted else {throw Problem.invalid}
+                var physical=size
+                if ref["parts"] != nil {
+                    guard format==3,let parts=ref["parts"] as? [[Any]],let header=ref["stored"] as? Int,
+                          header>0,header<=size,stored==header else {throw Problem.invalid}
+                    physical=header
+                    for part in parts {
+                        guard part.count==3,let id=part[0] as? String,let n=part[1] as? Int,
+                              n>0,n<=size-physical else {throw Problem.invalid}
+                        let block=try pageFile(root,id)
+                        let bytes=try block.resourceValues(forKeys:[.fileSizeKey]).fileSize
+                        guard bytes==n else {throw Problem.invalid}
+                        names.insert(block.lastPathComponent)
+                        physical+=n
+                    }
+                } else if stored != size {throw Problem.invalid}
+                guard physical==size else {throw Problem.invalid}
+                names.insert(path.lastPathComponent)
                 total+=size
                 guard total<=160*1024*1024 else {throw Problem.invalid}
             }
@@ -613,6 +657,32 @@ private enum Storage {
         let file = try location(mode,vault:vault)
         let root=file.deletingLastPathComponent()
         if op.hasPrefix("page") && mode != "novel" {throw Problem.invalid}
+        // Local navigation on a legacy shelf must not force its first migration.
+        // This optional cursor is never a manuscript, journal or sync input.
+        if op=="pageReadingGet" || op=="pageReadingPut" {
+            let position=root.appendingPathComponent("reading-v1.json")
+            if op=="pageReadingGet" {
+                guard let n=try? position.resourceValues(forKeys:[.fileSizeKey]).fileSize,
+                      n<=2048,let value=try? Data(contentsOf:position) else {return nil}
+                return String(data:value,encoding:.utf8)
+            }
+            guard text.utf8.count<=2048 else {throw Problem.invalid}
+            try Data(text.utf8).write(to:position,options:[.atomic,.completeFileProtection])
+            return "ok"
+        }
+        #if MAGUA_SMOKE && targetEnvironment(simulator)
+        let phase=ProcessInfo.processInfo.environment["MAGUA_UPGRADE_STAGE"] ?? ""
+        if (phase=="blocked" && ["pageDraftPut","pagePut","pageCommit"].contains(op))
+            || (phase=="limited" && op=="pageCommit") {
+            throw NSError(domain:NSCocoaErrorDomain,code:NSFileWriteOutOfSpaceError)
+        }
+        #endif
+        let draft=root.appendingPathComponent("long-draft.json")
+        if op=="pageDraftGet" {
+            if !FileManager.default.fileExists(atPath:draft.path) { return nil }
+            guard let value=String(data:try Data(contentsOf:draft),encoding:.utf8) else {throw Problem.invalid}
+            return value
+        }
         if op=="pageRead" {
             let path=try pageFile(root,text)
             guard let raw=String(data:try Data(contentsOf:path),encoding:.utf8) else {throw Problem.invalid}
@@ -641,26 +711,66 @@ private enum Storage {
         }
         let data = Data(text.utf8)
         let limit = mode == "novel" ? 40 * 1024 * 1024 : 8 * 1024 * 1024
+        if op=="pageDraftPut" {
+            guard generation==base,data.count<=8*1024*1024 else {throw Problem.invalid}
+            if text.isEmpty {try FileManager.default.removeItem(at:draft);return "ok"}
+            try data.write(to:draft,options:[.atomic,.completeFileProtection])
+            guard try Data(contentsOf:draft)==data else {throw Problem.invalid}
+            return "ok"
+        }
         let paged=op=="pageCommit"
         if paged && data==old {return "ok"}
         guard (paged || (op=="save" && (mode != "novel" || format==1))), data.count <= limit, generation == base,
               let next = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               next["generation"] as? Int == base+1, next["mode"] as? String == mode else { throw Problem.invalid }
-        let live = paged ? try pages(next,root,data.count) : nil
+        var live = paged ? try pages(next,root,data.count) : nil
+        if paged,format>=2,let original=old {
+            guard let last=try JSONSerialization.jsonObject(with:original) as? [String:Any] else {throw Problem.invalid}
+            let previousFiles=try pages(last,root,original.count)
+            live?.formUnion(previousFiles)
+            if format==2 {
+                // The rolling previous index changes again on the very next edit.
+                // Keep the original v2 shelf independently of orphan collection.
+                let fm=FileManager.default
+                let folder=root.appendingPathComponent("original-v2",isDirectory:true)
+                let index=folder.appendingPathComponent("shelf.json")
+                if !fm.fileExists(atPath:index.path) {
+                    try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+                    for name in previousFiles {
+                        let from=root.appendingPathComponent(name),to=folder.appendingPathComponent(name)
+                        if !fm.fileExists(atPath:to.path) {
+                            do {try fm.linkItem(at:from,to:to)}
+                            catch {try fm.copyItem(at:from,to:to)}
+                        }
+                        guard fm.contentsEqual(atPath:from.path,andPath:to.path) else {throw Problem.invalid}
+                    }
+                    try keep(original,at:index)
+                }
+            }
+            let previous=root.appendingPathComponent("shelf-previous.json")
+            try original.write(to:previous,options:[.atomic,.completeFileProtection])
+            guard try Data(contentsOf:previous)==original else {throw Problem.invalid}
+        }
         if paged,format==1,let original=old {
             try keep(original,at:root.appendingPathComponent("shelf-v1-\(base).json"))
-            #if MAGUA_SMOKE && targetEnvironment(simulator)
-            if ProcessInfo.processInfo.environment["MAGUA_UPGRADE_STAGE"] == "nospace" {
+        }
+        #if MAGUA_SMOKE && targetEnvironment(simulator)
+        if paged && old != nil && format<=2 {
+            if phase == "nospace" {
                 throw NSError(domain:NSCocoaErrorDomain,code:NSFileWriteOutOfSpaceError)
             }
             try cut("interrupted")
-            #endif
         }
+        #endif
         try data.write(to:file,options:[.atomic,.completeFileProtection])
         guard try Data(contentsOf:file) == data else { throw Problem.invalid }
         #if MAGUA_SMOKE && targetEnvironment(simulator)
-        if paged && format==1 && old != nil {try cut("committed")}
+        if paged && format<=2 && old != nil {try cut("committed")}
         #endif
+        if paged {
+            try? FileManager.default.removeItem(at:draft)
+            if format==1 {try? FileManager.default.removeItem(at:root.appendingPathComponent("reading-v1.json"))}
+        }
         if let live=live,let files=try? FileManager.default.contentsOfDirectory(atPath:root.path) {
             for name in files where !live.contains(name) && name.hasPrefix("unit-") && name.hasSuffix(".json") {
                 let key=String(name.dropFirst(5).dropLast(5))

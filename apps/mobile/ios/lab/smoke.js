@@ -63,7 +63,8 @@ try {
     }
     phase='transfer-reload'
     const raw=await native('load')
-    if (JSON.parse(raw)?.format!==2) return 'page-index-missing'
+    const index=JSON.parse(raw)
+    if (index?.format!==3 || !index.records[0].units[0].page.parts?.length) return 'page-index-missing'
     const shelf=await pages.snapshot(Book.pageIndex(raw))
     const unit=shelf.records[0].units[0]
     if (unit.text!==text || unit.input!=='留在本机的草稿') return 'local-mismatch'

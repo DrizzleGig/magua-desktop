@@ -19,7 +19,7 @@ flags=MAGUA_SMOKE
 if [[ -n "$upgrade" ]]; then
   [[ "$upgrade" != "$here" && -f "$here/upgrade-smoke.js" ]]
   origin=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$upgrade/Info.plist")
-  [[ "$origin" == 20010 || "$origin" == 20012 ]]
+  [[ "$origin" == 20010 || "$origin" == 20012 || "$origin" == 20013 ]]
   # No build products or derived project data in the retained original.
   ditto "$upgrade" "$work/old-source"
   mkdir "$work/old-build"
@@ -131,10 +131,12 @@ if [[ -n "$upgrade" ]]; then
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist") == "$bundle" ]]
   [[ ! -e "$old/lab-client.js" && ! -e "$app/lab-client.js" ]]
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$old/Info.plist") == "$origin" ]]
-  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20013 ]]
-  echo "Upgrade on a single simulator: $bundle, build $origin to build 20013"
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20014 ]]
+  echo "Upgrade on a single simulator: $bundle, build $origin to build 20014"
   # Start with the retained old build. Never uninstall, erase or reseed this simulator.
-  for expected in seeded nospace interrupted committed upgraded reopened; do
+  stages=(seeded nospace interrupted committed upgraded reopened)
+  if [[ "$origin" == 20013 ]]; then stages+=(limited review restore restored blocked checked); fi
+  for expected in "${stages[@]}"; do
     case "$expected" in
       seeded) xcrun simctl install "$device" "$old" ;;
       nospace) xcrun simctl install "$device" "$app" ;;
@@ -148,7 +150,7 @@ if [[ -n "$upgrade" ]]; then
       sleep 1
     done
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
-    if [[ "$expected" =~ ^(seeded|upgraded|reopened)$ ]] || ! grep -qx "$expected" "$home/tmp/result.txt"; then
+    if [[ "$expected" =~ ^(seeded|upgraded|reopened|limited|review|restored|blocked|checked)$ ]] || ! grep -qx "$expected" "$home/tmp/result.txt"; then
       xcrun simctl io "$device" screenshot "$work/$expected.png"
       if [[ -n "${MAGUA_SCREENS:-}" ]]; then
         mkdir -p "$MAGUA_SCREENS"
@@ -161,50 +163,108 @@ if [[ -n "$upgrade" ]]; then
     if [[ "$expected" == seeded ]]; then
       ditto "$home/Library/Application Support/$bundle" "$work/original"
     fi
-    python3 - "$home/Library/Application Support/$bundle" "$work/original" "$expected" <<'PY'
+    python3 - "$home/Library/Application Support/$bundle" "$work/original" "$expected" "$origin" "$home/tmp" <<'PY'
 import hashlib, json, pathlib, re, sys
 root, backup = map(pathlib.Path, sys.argv[1:3])
-phase = sys.argv[3]
-def require(ok):
-    if not ok:
-        raise SystemExit('Data integrity check failed in '+phase)
-orig = (backup/'novel/shelf.json').read_bytes()
-prior = json.loads(orig)
-live = (root/'novel/shelf.json').read_bytes()
-now = json.loads(live)
-oldbook, = prior['records']
-book, = now['records']
-require(prior['format']==1 and len(oldbook['units'])==2)
-require(oldbook['id']==book['id'] and len(book['units'])==2)
+phase, origin = sys.argv[3:5]
+temp=pathlib.Path(sys.argv[5])
+def require(ok, label='integrity'):
+    if not ok: raise SystemExit(label+' failed in '+phase)
+def blob(folder,key):
+    require(bool(re.fullmatch('[0-9a-f]{64}',key)))
+    data=(folder/('unit-'+key+'.json')).read_bytes()
+    require(hashlib.sha256(data).hexdigest()==key,'piece hash')
+    return data
+def unpack(folder,book):
+    def decode(row):
+        if 'page' not in row:return row
+        page=row['page']
+        raw=blob(folder,page['key'])
+        require(len(raw)==page.get('stored',page['size']))
+        if 'parts' not in page:return json.loads(raw)
+        unit,parts,layout=json.loads(raw)
+        require(parts==page['parts'] and layout==page['layout'])
+        chunks=[]
+        total=len(raw)
+        for key,size,length in parts:
+            part=blob(folder,key)
+            total+=len(part)
+            value=json.loads(part)
+            require(len(part)==size and len(value.encode('utf-16-le'))==2*length)
+            chunks.append(value)
+        require(total==page['size'])
+        strings=[''.join(chunks[j] for j in indexes) for indexes in layout]
+        unit.update(text=strings[0],history=strings[1:])
+        return unit
+    return [decode(row) for row in book['units']]
+base=backup/'novel'
+folder=root/'novel'
+orig=(base/'shelf.json').read_bytes()
+prior=json.loads(orig)
+live=(folder/'shelf.json').read_bytes()
+now=json.loads(live)
+oldbook,=prior['records']
+book,=now['records']
+a,b=unpack(base,oldbook)
+x,y=unpack(folder,book)
+require(prior['format']==(2 if origin=='20013' else 1))
+require((book['id'],book['title'],x['id'],y['id'])==(oldbook['id'],oldbook['title'],a['id'],b['id']))
+require(a['notes']=='批注：核对落款。' and a['input']=='未发问题\n第二行仍留在本机。')
+require(a['proposal']['text']=='候选：沿着河堤慢慢走。' and len(a['history'])==10)
+for k in ['notes','input','proposal']:require(x[k]==a[k],k)
 if phase in ('seeded','nospace','interrupted'):
-    require(orig==live)
+    require(orig==live and x==a and y==b,'original bytes')
 else:
-    require(now['format']==2 and now['generation']>prior['generation'])
-    require((root/'novel'/('shelf-v1-'+str(prior['generation'])+'.json')).read_bytes()==orig)
+    require(now['format']==3 and now['generation']>prior['generation'],'piece index')
+if phase!='seeded':
+    if prior['format']==1:
+        require((folder/('shelf-v1-'+str(prior['generation'])+'.json')).read_bytes()==orig,'legacy file')
+    else:
+        source=folder/'original-v2'
+        require((source/'shelf.json').read_bytes()==orig,'preserved v2 index')
+        require(unpack(source,oldbook)==[a,b],'independent v2 restore')
 if phase in ('nospace','interrupted'):
-    require(len(list((root/'novel').glob('unit-*.json')))>=2)
-for i,(a,b) in enumerate(zip(oldbook['units'],book['units'])):
-    require(a['id']==b['id'])
-    if now['format']==2:
-        meta=b['page']
-        key=meta['key']
-        require(bool(re.fullmatch('[0-9a-f]{64}',key)))
-        body=(root/'novel'/('unit-'+key+'.json')).read_bytes()
-        require(len(body)==meta['size'] and hashlib.sha256(body).hexdigest()==key)
-        b=json.loads(body)
-    require(a['id']==b['id'] and a.get('input')==b.get('input'))
-    if phase=='committed':
-        require(a==b)
-    expected=a['text']+('\n补记：桥边那棵树长高了。' if i==1 and phase in ('upgraded','reopened') else '')
-    require(b['text']==expected)
-def contact(folder):
-    friends=json.loads((folder/'roleplay/shelf.json').read_bytes())['friends']
+    require(len(list(folder.glob('unit-*.json')))>2,'prepared pieces')
+if phase=='committed':require(x==a and y==b,'migration roundtrip')
+tail='\n港口又亮了一盏灯。'
+after=phase in ('restored','blocked','checked')
+require(x['text']==a['text']+(tail if after else ''),'last sentence')
+require(x['history']==([a['text']]+a['history'][:9] if after else a['history']),'ten revisions')
+extra='\n补记：桥边那棵树长高了。'
+recovered='\n最后的回信还在码头。\n我明天回来。'
+expected=b['text']
+if phase not in ('seeded','nospace','interrupted','committed'):expected+=extra
+if after or phase=='restore':expected+=recovered
+require(y['text']==expected,'chapter or duplicate')
+if phase in ('upgraded','reopened'):require(now['phonePosition']['cursor']==2,'reading position')
+journal=folder/'long-draft.json'
+if phase in ('limited','review'):
+    key,body=json.loads(journal.read_bytes())
+    require(hashlib.sha256(body.encode()).hexdigest()==key and json.loads(body)['base']==now['generation'],'journal')
+    if phase=='review':require((temp/'review-export.txt').read_text()==expected+recovered,'recovery export')
+if phase=='restore':
+    require(not journal.exists(),'dismiss after adoption')
+    baseline=book['units'][0]['page']
+    (backup/'piece-baseline.json').write_text(json.dumps(baseline))
+if after:
+    ref=json.loads((backup/'piece-baseline.json').read_text())
+    previous={p[0] for p in ref['parts']}
+    body={ref['parts'][i][0] for i in ref['layout'][0]}
+    current={p[0] for p in book['units'][0]['page']['parts']}
+    require(body<=current and 0<len(current-previous)<len(body),'incremental save')
+    print('Immutable blocks retained:',len(previous&current),'added:',len(current-previous))
+if phase=='blocked':
+    require(not journal.exists(),'no false recovery')
+    require((temp/'blocked-export.txt').read_text()==x['text']+'\n这句只能另存。','complete unsaved export')
+    print('Full TXT staged without replacing the original')
+def contact(path):
+    friends=json.loads((path/'roleplay/shelf.json').read_bytes())['friends']
     (key,room),=friends['rooms'].items()
     require(len(room['messages'])==2 and room['messages'][0][2] in room['forgotten'])
-    require(any('第二行' in value or '还有一句没写完' in value for value in friends['drafts'].values()))
+    require(any('还有一句没写完' in value for value in friends['drafts'].values()))
     return key,room['messages'],room['memo'],room['remark'],room['forgotten'],friends['drafts']
-require(contact(root)==contact(backup))
-print('Same simulator, original IDs, two complete chapters, messages, withdrawal and draft verified ('+phase+')')
+require(contact(root)==contact(backup),'chat')
+print('Same simulator, original IDs, chapters, 10 revisions, notes, proposal, messages, withdrawal and draft verified ('+phase+')')
 PY
     if [[ "$expected" == reopened ]]; then echo "Reading checkpoint and immediate replacement verified"; fi
   done
@@ -257,14 +317,20 @@ root=pathlib.Path(sys.argv[1])
 shelf=json.loads((root/'shelf.json').read_bytes())
 book,=shelf['records']
 rows=book['units']
-if len(rows)!=2 or shelf['format']!=2:
+if len(rows)!=2 or shelf['format'] not in (2,3):
     raise SystemExit('Unexpected offline directory')
 def chapter(row):
     key=row['page']['key']
     path=root/('unit-'+key+'.json')
     raw=path.read_bytes()
     if hashlib.sha256(raw).hexdigest()!=key:raise SystemExit('Chapter digest mismatch')
-    return json.loads(raw)['text']
+    if 'parts' not in row['page']:return json.loads(raw)['text']
+    _,parts,layout=json.loads(raw)
+    def read_piece(key):
+        data=(root/('unit-'+key+'.json')).read_bytes()
+        if hashlib.sha256(data).hexdigest()!=key:raise SystemExit('Piece digest mismatch')
+        return json.loads(data)
+    return ''.join(read_piece(parts[i][0]) for i in layout[0])
 if chapter(rows[0])!='渡船靠岸时，雨停了。\n\n阿宁把船票翻了个面，背后的日期竟是明天。':
     raise SystemExit('First chapter changed')
 expected='甲'*8191+'长夜归舟😀'+'乙'*144000+'行\n'*19000+'尾声'
@@ -304,7 +370,7 @@ import pathlib, sys
 slots = [int(v) for v in pathlib.Path(sys.argv[1]).read_text().splitlines()]
 if len(slots) <= 4 or slots != list(range(len(slots))):
     raise SystemExit('Duplicate or missing blocks after restart')
-print('Reauthenticated after revocation. Peer verified 3100002 characters and private draft isolation. Device used page index v2.')
+print('Reauthenticated after revocation. Peer verified 3100002 characters and private draft isolation. Device used piece index v3.')
 PY
     fi
   done
