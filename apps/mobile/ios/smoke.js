@@ -150,7 +150,10 @@ if(!existing){
  entry.value='明天去渡口吗？我有两张船票。'
  entry.dispatchEvent(new Event('input',{bubbles:true}))
  await click(d('agent:send'))
- await until(()=>q('.talkLog')?.textContent.includes('老地方等你'))
+ // The streaming text is visible before the Agent's file commit. Only the
+ // completed message owns an avatar, so measure that row after it is mounted.
+ await until(()=>!q('#liveReply')&&q('#agentDraft:not([disabled])')&&
+   q('.talkLog .talkLine:not(.sent)')?.textContent.includes('老地方等你'))
  const avatar=q('.talkLog .talkLine:not(.sent) img[src="magua.png"]')
  if(!q('#sheet>.row .talkActions')||q('#sheet>.row h2 img')||!facesRight(avatar)||
     avatar.getBoundingClientRect().width!==32||avatar.nextElementSibling.getBoundingClientRect().left<=avatar.getBoundingClientRect().right||
