@@ -1,4 +1,3 @@
-"use strict";
 (() => {
   // apps/mobile/ios/lab/transport.mjs
   async function fetch(url, request) {
@@ -154,7 +153,7 @@
     }
     const progress = line.match(/^(?:我)?(?:今天|刚刚|刚|终于|已经)?(?:把)?《([^《》]{1,30})》[，, ]*(?:我)?(?:今天|刚刚|刚|终于|已经|又)?(?:写|更|更新)到(?:了)?(?:第[一二三四五六七八九十百千万零〇两0-9]{1,8}章|[一二三四五六七八九十百零两0-9]{1,5}万字|[0-9]{1,4}\.[0-9]{1,2}万字)(?:了)?[呀啦]?$/u);
     if (progress) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + progress[1]];
-    const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u);
+    const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u);
     if (writing) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + writing[1]];
     const chapter = line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:刚|终于|已经)?(?:写完|修完|改完|更完|发出|发布)了$/u) || line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:写完|修完|改完|更完|发布)了《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章$/u);
     if (chapter) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + chapter[1]];
@@ -482,18 +481,17 @@
   function restore(db, value, makeId, repair = true, reuse) {
     if (value.mode !== db.mode || !["roleplay", "novel"].includes(value.mode)) throw Error("\u8D44\u6599\u7A7A\u95F4\u4E0D\u7B26");
     if (db.mode === "novel") {
-      let check4 = function(id) {
+      let check3 = function(id) {
         if (!/^[a-f0-9]{32}$/.test(id) || ids.has(id)) throw Error("\u7AE0\u8282\u6807\u8BC6\u5F02\u5E38");
         ids.add(id);
       };
-      var check3 = check4;
       const ids = /* @__PURE__ */ new Set();
       const records = value.books.map(({ id, title, current, units }) => {
-        check4(id);
+        check3(id);
         if (typeof title !== "string" || !units.some((u) => u.id === current)) throw Error("\u4F5C\u54C1\u7F3A\u5C11\u7AE0\u8282");
         const old2 = db.records.find((b) => b.id === id);
         return { id, title, source: "", current, units: units.map((u) => {
-          check4(u.id);
+          check3(u.id);
           const { name, text, revision, notes } = u;
           if (text === null && reuse?.[u.id]) {
             const previous = old2?.units.find((t) => t.id === u.id);
@@ -904,10 +902,11 @@
           body.count = packet.count;
         } else body.parts = parts;
       } else body.parts = parts;
+      const refs = [...completed, ...batch.map(({ ref }) => [ref.id, ref])];
+      await cached(store2, "pages", await seal(purpose, rev, { stamp, refs }));
       const result = await post(body);
       check2(result?.rev === rev - 1);
       for (const { ref } of batch) completed.set(ref.id, ref);
-      await cached(store2, "pages", await seal(purpose, rev, { stamp, refs: [...completed] }));
       batch = [];
       width = 0;
     }

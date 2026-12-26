@@ -1,4 +1,3 @@
-"use strict";
 (() => {
   var __defProp = Object.defineProperty;
   var __export = (target, all) => {
@@ -97,6 +96,7 @@
   }
 
   // apps/companion/friends/growth.mjs
+  var temporary = /(?:就今天|仅这次|就这次|只限今天|这回先|这一次先|这次先|今天先|只这一次|平时不用这样)/u;
   var excluded = /(?:密码|口令|密钥|验证码|电话|住址|身份证|银行卡|手机号|不要记|别记|不用记|不许记|忘记|忘掉|保密|秘密|https?:|[a-z0-9_-]{16}|\d{6}|@|病历|诊断|卡号|住在|定位|邮箱|护照|支付|登录码|令牌|API\s*key|[０-９]{6})/iu;
   function appointment(line) {
     const match = line.match(/^(我们约好|我们说好|说好|约好|我们改到|改到|改成|取消|不用)(?:了)?[，, ]?((?:下周|这周|周|星期)[一二三四五六日天]|今天|明天|后天)(?:早上|中午|下午|晚上|傍晚)?[，, ]?((?:一起)?(?:去|到|在|见|喝|看|吃|写|改|聊|打|爬|逛)[\p{L}\d《》·]{1,24}?)(?:了)?$/u);
@@ -122,7 +122,7 @@
     }
     const progress = line.match(/^(?:我)?(?:今天|刚刚|刚|终于|已经)?(?:把)?《([^《》]{1,30})》[，, ]*(?:我)?(?:今天|刚刚|刚|终于|已经|又)?(?:写|更|更新)到(?:了)?(?:第[一二三四五六七八九十百千万零〇两0-9]{1,8}章|[一二三四五六七八九十百零两0-9]{1,5}万字|[0-9]{1,4}\.[0-9]{1,2}万字)(?:了)?[呀啦]?$/u);
     if (progress) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + progress[1]];
-    const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|开始连载了))$/u);
+    const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u);
     if (writing) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + writing[1]];
     const chapter = line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:刚|终于|已经)?(?:写完|修完|改完|更完|发出|发布)了$/u) || line.match(/^(?:我)?(?:今天|刚才|刚刚|刚|已经|终于)?(?:写完|修完|改完|更完|发布)了《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章$/u);
     if (chapter) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + chapter[1]];
@@ -289,9 +289,9 @@
     let mode = "";
     for (const clause of text.split(/[。，,！!；;\n]|不过|但是|还是/u)) {
       if (/^(?:算了|当我没说|换个话题|说点别的|先不聊这个)/u.test(clause.trim())) mode = "";
-      else if (/让我吐槽|只想有人听|陪我待会|听我讲讲|先陪陪我|先听我说就好|听我说就行|不求解决|先听我说|只想(?:聊聊|说说|吐槽|发发牢骚)|听我(?:说说|吐槽)|(?:别|不要|不用|不想|不需要|不必).{0,8}(?:建议|办法|劝我|安慰我|怎么办|分析|想想|出主意|解决|支招)/u.test(clause)) mode = "listen";
+      else if (/让我吐槽|陪我缓一缓|先让我倒倒苦水|只想有人听|陪我待会|听我讲讲|先陪陪我|先听我说就好|听我说就行|不求解决|先听我说|只想(?:聊聊|说说|吐槽|发发牢骚)|听我(?:说说|吐槽)|(?:别|不要|不用|不想|不需要|不必).{0,8}(?:建议|办法|劝我|安慰我|怎么办|分析|想想|出主意|解决|支招)/u.test(clause)) mode = "listen";
       else if (/听我(?:把话)?说完就(?:好|行)|不是要你出主意|不是让你想办法|先听我讲就行|只想让你听我说/u.test(clause)) mode = "listen";
-      else if (/给我支个招|陪我捋捋|帮我捋一捋|替我想个办法|你会怎么(?:选|办|写)|有啥办法|想听你说说办法/u.test(clause)) mode = "help";
+      else if (/给我支个招|咱俩一起想想|帮我理理思路|陪我捋捋|帮我捋一捋|替我想个办法|你会怎么(?:选|办|写)|有啥办法|想听你说说办法/u.test(clause)) mode = "help";
       else if (/(?:怎么(?:办|做)|给(?:我)?(?:一点|点|个)?(?:建议|办法)|帮我(?:想想|分析|出个主意)|该如何|想听听你的建议)/u.test(clause)) mode = "help";
     }
     return mode;
@@ -320,7 +320,7 @@
         continue;
       }
       if (author !== "self") return;
-      if (context.hidden.has(id) || excluded.test(text) || switchTopic.test(text.trim()) || topicBreak.test(text)) break;
+      if (context.hidden.has(id) || excluded.test(text) || temporary.test(text) || switchTopic.test(text.trim()) || topicBreak.test(text)) break;
       if (answered) {
         turn.unshift(text);
         continue;
@@ -349,7 +349,7 @@
       if (id === room.learning || context.hidden.has(id)) break;
       if (author === "self") {
         if (!finished || closed) continue;
-        if (excluded.test(text)) {
+        if (excluded.test(text) || temporary.test(text)) {
           turn = "";
           closed = true;
           continue;
@@ -1323,12 +1323,12 @@
   var handOver = /^(?:我|这下我?)?(?:讲完了|说完了|发完了|都说完啦|说完啦|讲完啦|发完啦)[，,。\s]+(?:你(?:会|觉得我该|说我该|觉得该)怎么办|你有什么建议|给我点建议|帮我(?:捋一捋|想想)|你接着说|换你|该你啦)[吧呀。！？?!～~\s]*$/u;
   var stillSending = /(?:^|[，,。！!\s])(?:我(?:要|得)?分开(?:发|讲|说)|等我把(?:这段|剩下的|后面几句)(?:发|打|讲|说)完|我(?:这段|这句)?(?:还)?没(?:打|发|说)完[，, ]*等我一下|你先别说话[，, ]*我还有几句)[呢呀哈啊。！!～~\s]*$/u;
   var finishedTurn = (text) => release.test(text.trim()) || /^(?:(?:好了|好啦|行了|我?发好了)[，,。 ]*)?(?:就这些[，,。 ]*)?(?:这下说完了|我?(?:讲|发|说)完啦|我打完了|可以回了|轮到你啦|你说|你来吧|你接着说|换你[啦了]|现在你说吧)[。！!～~\s]*$/u.test(text.trim());
-  var yourTurn = /(?:^|[，,。！!\s])(?:这回发完了|可以接了|到你说了|听听你的想法|想听听你的想法|你来吧|你来接吧|你说说看)[呀啦啊。！!～~\s]*$/u;
-  var typingMore = /(?:^|[，,。！!\s])(?:我(?:得|想|要)?分(?:两|三|几)段发(?:[，, ]*你?先别(?:接话?|回))?|你?先别接话?[，, ]*我还没打完|还有一条[，, ]*先别急着回|等我捋一捋|我?还有半句|我?还没发完|我先把这段打完|我还在组织语言|我还在写[，, ]*等等)[呢啊哈。！!～~\s]*$/u;
+  var yourTurn = /(?:^|[，,。！!\s])(?:这回发完了|可以接了|到你说了|听听你的想法|想听听你的想法|你来吧|你来接吧|你说说看|剩下的说完了|就这些了[，, ]*你说吧|(?:都|我都)(?:说|发|讲)完了[，, ]*(?:你觉得呢|你说吧|轮到你了))[呀啦啊。！!～~\s]*$/u;
+  var typingMore = /(?:^|[，,。！!\s])(?:我(?:得|想|要)?分(?:两|三|几)段发(?:[，, ]*你?先别(?:接话?|回))?|你?先别接话?[，, ]*我还没打完|还有一条[，, ]*先别急着回|等我捋一捋|我?还有半句|我?还没发完|我先把这段打完|我还在组织语言|我还在写[，, ]*等等|我分几条说完|先听我把话说完|(?:等我|我先)把(?:后半段|这几句|剩下的)(?:打|发|说|讲)完|我还差(?:一|两)句|先别回[，, ]*还有(?:一|两)条)[呢啊哈。！!～~\s]*$/u;
   function handoverOnly(text) {
     const line = text.trim();
     if (!finishedTurn(line) && !yourTurn.test(line)) return false;
-    return line.split(/[，,。！!\s]+/u).every((part) => !part || /^(?:好|好了|好啦|行了|我?发好了|这回发完了|就说到这)$/u.test(part) || finishedTurn(part) || yourTurn.test(part));
+    return line.split(/[，,。！!\s]+/u).every((part) => !part || /^(?:好|好了|好啦|行了|我?发好了|这回发完了|就说到这|就这些了|我?都(?:说|发|讲)完了|你觉得呢|你说吧)$/u.test(part) || finishedTurn(part) || yourTurn.test(part));
   }
   function replyDelay(room) {
     const text = room.messages.at(-1)?.[1]?.trim() || "";
@@ -2809,7 +2809,7 @@
   icons.tile = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><path d="M4 5h5v5H4z M15 4l5 1-1 5-5-1Z M4 15h5v5H4zM15 15h5v5h-5z"/></svg>';
   icons.smile = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v1m6-1v1M8.5 14q3.5 4 7 0"/></svg>';
 
-  // packages/util/crypto/src/index.ts
+  // ../../../../src/packages/util/crypto/src/index.ts
   function randomUUID() {
     const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
     const hex = Array.from(bytes, (byte, index) => {
@@ -2819,7 +2819,7 @@
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   }
 
-  // packages/util/brand/src/index.ts
+  // ../../../../src/packages/util/brand/src/index.ts
   function brandString(value) {
     return value;
   }
@@ -2827,7 +2827,7 @@
     return value;
   }
 
-  // packages/util/values/src/partial-json.ts
+  // ../../../../src/packages/util/values/src/partial-json.ts
   var SIMPLE_ESCAPES = {
     '"': '"',
     "\\": "\\",
@@ -3450,7 +3450,7 @@
     }
   };
 
-  // packages/util/values/src/index.ts
+  // ../../../../src/packages/util/values/src/index.ts
   function assertNever(value, context) {
     const rendered = JSON.stringify(value) ?? String(value);
     throw new Error(`unreachable variant${context ? ` in ${context}` : ""}: ${rendered}`);
@@ -3481,7 +3481,7 @@
     return value;
   }
 
-  // packages/llm/llm/src/error.ts
+  // ../../../../src/packages/llm/llm/src/error.ts
   var LLM_FAILURE_CODES = {
     ABORTED: {},
     ACCOUNT_QUOTA: {},
@@ -3556,7 +3556,7 @@
     "i"
   );
 
-  // packages/llm/llm/src/message.ts
+  // ../../../../src/packages/llm/llm/src/message.ts
   function createMessage(input) {
     return deepFreeze(structuredClone({
       ...input,
@@ -3585,7 +3585,7 @@
     return texts.join(options?.separator ?? "");
   }
 
-  // packages/llm/llm/src/assembler.ts
+  // ../../../../src/packages/llm/llm/src/assembler.ts
   var BlockAssembler = class {
     partials = /* @__PURE__ */ new Map();
     order = [];
@@ -3743,7 +3743,7 @@
     }
   };
 
-  // packages/core/session/src/types.ts
+  // ../../../../src/packages/core/session/src/types.ts
   function SessionSeq(value) {
     if (!Number.isSafeInteger(value) || value < 0 || Object.is(value, -0)) {
       throw new TypeError(`SessionSeq must be a non-negative safe integer, got ${String(value)}`);
@@ -3752,7 +3752,7 @@
   }
   var SESSION_FORMAT_VERSION = 4;
 
-  // packages/core/session/src/seq-ranges.ts
+  // ../../../../src/packages/core/session/src/seq-ranges.ts
   function isStrictlyIncreasing(values) {
     return values.every((value, index) => index === 0 || value > values[index - 1]);
   }
@@ -4060,7 +4060,7 @@
       if (jump.hidden) return;
       jump.style.bottom = $(".composer").offsetHeight + ($("#holdTurn")?.offsetHeight || 0) + 10 + "px";
     }
-    function fitDraft(el, previous) {
+    function fitDraft(el, previous, mount = false) {
       if (!compactChat) {
         el.style.height = "auto";
         el.style.height = Math.min(112, el.scrollHeight + 2) + "px";
@@ -4071,7 +4071,7 @@
         if (composing && e.target.closest('[data-act="send"]')) e.preventDefault();
       };
       const value = el.value, empty2 = !value.trim();
-      const top = el.scrollTop, tail = el.selectionStart === value.length;
+      const top = mount ? 0 : el.scrollTop, tail = el.selectionStart === value.length;
       const lines = value.includes("\n");
       bar.classList.toggle("emptyDraft", empty2);
       bar.querySelector('[data-act="send"]').disabled = composing || empty2;
@@ -4089,7 +4089,7 @@
         if (h > 48) bar.classList.add("longLine");
       });
       if (!composing) el.scrollTop = tail ? height : top;
-      if (keepBottom && (!followSize || height > 46)) {
+      if (!mount && keepBottom && (!followSize || height > 46)) {
         const thread = $("#messages");
         if (thread) thread.scrollTop = thread.scrollHeight;
       }
@@ -4143,7 +4143,8 @@
     function body(anchor) {
       if (!selected) return '<section id="room" class="thread mist"><div class="start"><div class="logo"></div><h1>\u60F3\u548C\u8C01\u8BF4\u8BF4\u8BDD\uFF1F</h1><p>\u5BFC\u5165\u4E00\u672C\u5C0F\u8BF4\uFF0C\u9009\u4E00\u4E2A\u89D2\u8272\u3002\u6BCF\u4F4D\u597D\u53CB\u90FD\u6709\u72EC\u7ACB\u7684\u8BB0\u5FC6\u3002</p>' + btn("add", icon("plus") + "\u6DFB\u52A0\u670B\u53CB", "primary") + "</div></section>";
       const r = rooms[selected], multi = group(selected), p = people[selected];
-      const start = compactChat ? Math.max(0, Math.min(anchor ?? r.messages.length, r.messages.length) - threadPage) : 0;
+      const amount = deferRoom && resumeChat && anchor === void 0 ? 20 : threadPage;
+      const start = compactChat ? Math.max(0, Math.min(anchor ?? r.messages.length, r.messages.length) - amount) : 0;
       const media = new Map(r.media);
       const caption2 = multi ? r.members.length + 1 + " \u4EBA \xB7 \u53EA\u5171\u4EAB\u7FA4\u5185\u6D88\u606F" : r.card?.relationship || (p.book === "\u539F\u521B\u89D2\u8272" ? "\u539F\u521B\u89D2\u8272" : "\u300A" + p.book + "\u300B \xB7 \u5DF2\u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0");
       const pace = btn("pace", "<span data-pace>" + paceLabel() + "</span>", "tint", "\u63A5\u8BDD\u8BBE\u7F6E");
@@ -4246,7 +4247,7 @@
           const caret = local.caret(selected, draft.value);
           draft.setSelectionRange(caret, caret);
         }
-        fitDraft(draft);
+        fitDraft(draft, void 0, true);
         if (restoreCaret && resumeChat && compactChat && typeof window.MaguaNative?.chatFrame === "function") {
           resumeChat = false;
           void presentDraft(draft);

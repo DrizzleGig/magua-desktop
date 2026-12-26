@@ -9,12 +9,12 @@ xcodebuild -quiet -project Magua.xcodeproj -target Magua -configuration Release 
   CODE_SIGNING_ALLOWED=NO build
 app="$work/device/Magua.app"
 test "$(lipo -archs "$app/Magua")" = arm64
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 20012
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 20013
 test ! -e "$app/smoke.js" && test ! -e "$app/lab-client.js" && test ! -e "$app/embedded.mobileprovision" || exit 1
-if LC_ALL=C grep -aEq 'fixture-only|MAGUA_LAB_PORT' "$app/Magua"; then exit 1; fi
+if LC_ALL=C grep -aEq 'fixture-only|MAGUA_LAB_PORT|MAGUA_UPGRADE_STAGE|MAGUA_LAB_TRANSFER' "$app/Magua"; then exit 1; fi
 diff -qr web "$app/web"
 if [[ -n "${MAGUA_UNSIGNED_OUTPUT:-}" ]]; then
   test ! -e "$MAGUA_UNSIGNED_OUTPUT"
   ditto -c -k --keepParent "$app" "$MAGUA_UNSIGNED_OUTPUT"
 fi
-echo "Magua 20012 arm64 compiled without signing. Not installable."
+echo "Magua 20013 arm64 compiled without signing. Not installable."

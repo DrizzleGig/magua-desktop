@@ -3,7 +3,9 @@
 let step='entry'
 try {
   if (!window.maguaIPhone || !window.maguaHandset || window.MaguaAccount) return 'wrong-target'
-  const old=typeof window.maguaIPhone.trackReading!=='function'
+  const old=typeof Book.pageStorage!=='function'
+  const stage=typeof upgradeStage==='string'?upgradeStage:''
+  if(stage&&(!Book.localPages()||old))return 'unexpected-storage'
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
   const wait=async check=>{
     for(let i=0;i<160;i++){
@@ -25,7 +27,7 @@ try {
     field.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
   }
   let next=950000
-  const load=async mode=>{
+  const fetchLocal=async(op,mode,text,base)=>{
     const value=await new Promise((resolve,reject)=>{
       const id=++next,parent=window.maguaResult
       const timeout=setTimeout(()=>{window.maguaResult=parent;reject(Error('storage timeout'))},15000)
@@ -36,9 +38,19 @@ try {
         if(ok)resolve(value)
         else reject(Error('read failed'))
       }
-      window.webkit.messageHandlers.magua.postMessage(JSON.stringify({op:'load',mode,id}))
+      window.webkit.messageHandlers.magua.postMessage(JSON.stringify({op,mode,id,text,base}))
     })
-    return value==null?null:JSON.parse(value)
+    return value
+  }
+  const load=async mode=>{
+    const raw=await fetchLocal('load',mode)
+    if(raw==null)return null
+    const db=JSON.parse(raw)
+    if(mode==='novel'&&db.format===2){
+      const reader=Book.pageStorage((op,data)=>fetchLocal(op,data.mode,data.text))
+      return reader.snapshot(Book.pageIndex(raw))
+    }
+    return db
   }
   // The 20010 chat ignores taps during its asynchronous native save. A
   // visible message (or a hidden dialog left in the DOM) isn't a receipt.
@@ -73,6 +85,27 @@ try {
   const prior=await load('roleplay')
   if(old&&(before||prior))return 'unexpected-seed'
   if(!old&&(!before||!prior))return 'missing-predecessor'
+  if(['nospace','interrupted','committed'].includes(stage)){
+    step='migration-read'
+    const raw=await fetchLocal('load','novel')
+    const db=JSON.parse(raw)
+    if(db.format!==1||db.records.length!==1||db.records[0].units.length!==2||
+       db.records[0].units[0].text!==one||db.records[0].units[1].text!==two)return 'original-mismatch'
+    let attempted=false
+    const storage=Book.pageStorage((op,data)=>{
+      if(op==='pageCommit')attempted=true
+      return fetchLocal(op,data.mode,data.text,data.base)
+    })
+    step='migration-save'
+    try{
+      await storage.save(db,db.generation)
+      return 'cut-missed'
+    }catch(err){
+      if(stage!=='nospace'||!attempted)return 'migration-failed'
+      if(await fetchLocal('load','novel')!==raw)return 'shelf-changed'
+      return 'nospace'
+    }
+  }
   const last=before?.records[0]?.units[1]?.text
   const reopened=last===two+extra
   if(!old&&(!reopened&&last!==two||before.records[0].units[0].text!==one))return 'old-text-mismatch'

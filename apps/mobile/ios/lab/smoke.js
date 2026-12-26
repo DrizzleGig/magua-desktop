@@ -32,7 +32,7 @@ try {
       if (await other.sync(Book.open('novel',null),Book.id)) return 'partial-visible'
     }
     const writer = await connect(seed)
-    if (!writer.novelLarge || !writer.novelPages || Book.shelfLimit('novel')!==40*1024*1024 ||
+    if (!writer.novelLarge || !writer.novelPages || !Book.localPages() || Book.shelfLimit('novel')!==160*1024*1024 ||
         Book.shelfLimit('roleplay')!==8*1024*1024) return 'wrong-capacity'
     const text='1'+'波'.repeat(3100001)
     let token=960000
@@ -48,6 +48,7 @@ try {
       }
       window.webkit.messageHandlers.magua.postMessage(JSON.stringify({id,op,mode:'novel',vault:writer.uid,...fields}))
     })
+    const pages=Book.pageStorage((op,data)=>native(op,data),writer.uid)
     if (seed) {
       phase='transfer-save'
       if (await native('load')) return 'unexpected-library'
@@ -58,11 +59,12 @@ try {
       unit.revision=1
       unit.input='留在本机的草稿'
       shelf.records.push(story)
-      shelf.generation=1
-      await native('save',{base:0,text:JSON.stringify(shelf)})
+      await pages.save(shelf,0)
     }
     phase='transfer-reload'
-    const shelf=JSON.parse(await native('load'))
+    const raw=await native('load')
+    if (JSON.parse(raw)?.format!==2) return 'page-index-missing'
+    const shelf=await pages.snapshot(Book.pageIndex(raw))
     const unit=shelf.records[0].units[0]
     if (unit.text!==text || unit.input!=='留在本机的草稿') return 'local-mismatch'
     phase='transfer-upload'

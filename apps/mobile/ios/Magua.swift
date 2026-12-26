@@ -61,7 +61,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let saved=UserDefaults.standard.string(forKey:"writingStyle") ?? ""
         let style=Self.validStyle(saved) ? saved : "medium:normal"
         let calendar = ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion:17,minorVersion:0,patchVersion:0))
-        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaNovelStorage=40;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
+        let start=WKUserScript(source:"window.maguaHandset=true;window.maguaVault=true;window.maguaNovelStorage=40;window.maguaLocalPages=1;window.maguaWritingStyle='\(style)';window.maguaCalendarEditor=\(calendar)",
                                injectionTime:.atDocumentStart,forMainFrameOnly:true)
         config.userContentController.addUserScript(start)
         web = WKWebView(frame:.zero,configuration:config)
@@ -490,7 +490,8 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         #if MAGUA_SMOKE
         guard let script=Bundle.main.url(forResource:"smoke",withExtension:"js"),
               let code=try? String(contentsOf:script,encoding:.utf8) else { return }
-        webView.callAsyncJavaScript(code,arguments:["extraScreens":true],in:nil,in:.page){ result in
+        let stage = ProcessInfo.processInfo.environment["MAGUA_UPGRADE_STAGE"] ?? ""
+        webView.callAsyncJavaScript(code,arguments:["extraScreens":true,"upgradeStage":stage],in:nil,in:.page){ result in
             let token=(try? result.get()) as? String ?? "failed"
             try? token.write(to:FileManager.default.temporaryDirectory.appendingPathComponent("result.txt"),
                              atomically:true,encoding:.utf8)
@@ -569,8 +570,60 @@ private enum Storage {
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("shelf.json")
     }
+    private static func pageFile(_ root:URL,_ key:String) throws -> URL {
+        guard key.utf8.count==64,key.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else {throw Problem.invalid}
+        return root.appendingPathComponent("unit-"+key+".json")
+    }
+    private static func keep(_ data:Data, at file:URL) throws {
+        if !FileManager.default.fileExists(atPath:file.path) {
+            try data.write(to:file,options:[.atomic,.completeFileProtection])
+        }
+        guard try Data(contentsOf:file)==data else {throw Problem.invalid}
+    }
+    private static func pages(_ index:[String:Any],_ root:URL,_ bytes:Int) throws -> Set<String> {
+        guard index["format"] as? Int == 2,let records=index["records"] as? [[String:Any]] else {throw Problem.invalid}
+        var total=bytes
+        var names=Set<String>()
+        for book in records {
+            guard let units=book["units"] as? [[String:Any]] else {throw Problem.invalid}
+            for unit in units {
+                guard let ref=unit["page"] as? [String:Any],let key=ref["key"] as? String,
+                      let size=ref["size"] as? Int,size>0,size<=40*1024*1024 else {throw Problem.invalid}
+                let path=try pageFile(root,key)
+                let stored=try path.resourceValues(forKeys:[.fileSizeKey]).fileSize
+                guard stored==size,names.insert(path.lastPathComponent).inserted else {throw Problem.invalid}
+                total+=size
+                guard total<=160*1024*1024 else {throw Problem.invalid}
+            }
+        }
+        return names
+    }
+    #if MAGUA_SMOKE && targetEnvironment(simulator)
+    // The harness terminates the disposable simulator app while this serial
+    // storage queue is paused on either side of the atomic index replacement.
+    private static func cut(_ stage: String) throws {
+        guard ProcessInfo.processInfo.environment["MAGUA_UPGRADE_STAGE"] == stage else {return}
+        let result=FileManager.default.temporaryDirectory.appendingPathComponent("result.txt")
+        try stage.write(to:result,atomically:true,encoding:.utf8)
+        Thread.sleep(forTimeInterval:120)
+        throw Problem.invalid
+    }
+    #endif
     static func execute(_ op: String, mode: String, vault: String?, text: String, base: Int) throws -> String? {
         let file = try location(mode,vault:vault)
+        let root=file.deletingLastPathComponent()
+        if op.hasPrefix("page") && mode != "novel" {throw Problem.invalid}
+        if op=="pageRead" {
+            let path=try pageFile(root,text)
+            guard let raw=String(data:try Data(contentsOf:path),encoding:.utf8) else {throw Problem.invalid}
+            return raw
+        }
+        if op=="pagePut" {
+            let pair=text.split(separator:"\n",maxSplits:1,omittingEmptySubsequences:false)
+            guard pair.count==2,!pair[1].isEmpty,pair[1].utf8.count<=40*1024*1024 else {throw Problem.invalid}
+            try keep(Data(pair[1].utf8),at:pageFile(root,String(pair[0])))
+            return "ok"
+        }
         let old = FileManager.default.fileExists(atPath:file.path) ? try Data(contentsOf:file) : nil
         if op == "load" {
             guard let old = old else { return nil }
@@ -578,19 +631,42 @@ private enum Storage {
             return raw
         }
         var generation = 0
+        var format = 1
         if let old = old {
             guard let shelf = try JSONSerialization.jsonObject(with:old) as? [String:Any],
                   shelf["mode"] as? String == mode, let n = shelf["generation"] as? Int,
                   n >= 1, n < 9_007_199_254_740_991 else { throw Problem.invalid }
             generation = n
+            format = shelf["format"] as? Int ?? 1
         }
         let data = Data(text.utf8)
         let limit = mode == "novel" ? 40 * 1024 * 1024 : 8 * 1024 * 1024
-        guard op == "save", data.count <= limit, generation == base,
+        let paged=op=="pageCommit"
+        if paged && data==old {return "ok"}
+        guard (paged || (op=="save" && (mode != "novel" || format==1))), data.count <= limit, generation == base,
               let next = try JSONSerialization.jsonObject(with:data) as? [String:Any],
               next["generation"] as? Int == base+1, next["mode"] as? String == mode else { throw Problem.invalid }
+        let live = paged ? try pages(next,root,data.count) : nil
+        if paged,format==1,let original=old {
+            try keep(original,at:root.appendingPathComponent("shelf-v1-\(base).json"))
+            #if MAGUA_SMOKE && targetEnvironment(simulator)
+            if ProcessInfo.processInfo.environment["MAGUA_UPGRADE_STAGE"] == "nospace" {
+                throw NSError(domain:NSCocoaErrorDomain,code:NSFileWriteOutOfSpaceError)
+            }
+            try cut("interrupted")
+            #endif
+        }
         try data.write(to:file,options:[.atomic,.completeFileProtection])
         guard try Data(contentsOf:file) == data else { throw Problem.invalid }
+        #if MAGUA_SMOKE && targetEnvironment(simulator)
+        if paged && format==1 && old != nil {try cut("committed")}
+        #endif
+        if let live=live,let files=try? FileManager.default.contentsOfDirectory(atPath:root.path) {
+            for name in files where !live.contains(name) && name.hasPrefix("unit-") && name.hasSuffix(".json") {
+                let key=String(name.dropFirst(5).dropLast(5))
+                if let orphan=try? pageFile(root,key){try? FileManager.default.removeItem(at:orphan)}
+            }
+        }
         return "ok"
     }
 }

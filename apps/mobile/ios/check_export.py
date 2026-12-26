@@ -20,7 +20,7 @@ class IPhoneExport(unittest.TestCase):
     def test_current_version_and_offline_target(self):
         info = plistlib.loads((project / "Info.plist").read_bytes())
         self.assertEqual(info["CFBundleShortVersionString"], "2.0.0")
-        self.assertEqual(info["CFBundleVersion"], "20012")
+        self.assertEqual(info["CFBundleVersion"], "20013")
         self.assertNotIn("NSAppTransportSecurity", info)
         self.assertEqual(info["CFBundleIdentifier"], "$(PRODUCT_BUNDLE_IDENTIFIER)")
         pbx = plistlib.loads((project / "Magua.xcodeproj/project.pbxproj").read_bytes())
@@ -122,7 +122,12 @@ class IPhoneExport(unittest.TestCase):
         self.assertIn("replyIDs.removeValue(forKey:nativeID)", swift)
         self.assertNotIn("upgrade-smoke.js", {p.name for p in (project/"web").iterdir()})
         script = (project/"verify-simulator.sh").read_text(encoding="utf-8")
-        self.assertIn("seeded upgraded reopened", script)
+        self.assertIn("seeded nospace interrupted committed upgraded reopened", script)
+        self.assertIn("window.maguaLocalPages=1",swift)
+        self.assertIn("shelf-v1-",swift)
+        self.assertIn("pageCommit",swift)
+        self.assertIn("function textPages(",(project/"web/book.js").read_text(encoding="utf-8"))
+        self.assertIn("function pageStorage(",(project/"web/book.js").read_text(encoding="utf-8"))
         self.assertNotIn("simctl uninstall", script)
         self.assertNotIn("simctl erase", script)
 

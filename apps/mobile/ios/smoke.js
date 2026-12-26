@@ -185,6 +185,43 @@ await click(d('phone:continue'))
 if(existing){
  if((await until(()=>q('#page'))).value!==text)return 'mismatch'
  await capture('relaunch')
+ // Only the disposable offline fixture gets a second chapter.
+ checkpoint='dense-create'
+ await click(d('add'))
+ const title=await until(()=>q('#title'))
+ title.value='尾声'
+ await click(d('addUnit'))
+ const editor=await until(()=>q('#page')?.value===''&&q('#page'))
+ const body='甲'.repeat(8191)+'过河😀'+'乙'.repeat(144000)+'行\n'.repeat(19000)+'尾声'
+ editor.value=body
+ editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertFromPaste'}))
+ checkpoint='dense-segment'
+ await until(()=>q('#chapterParts')&&!q('#chapterParts').hidden)
+ if(editor.value.length>9216)return 'unsplit-editor'
+ await until(()=>q('#status')?.textContent==='已存本机')
+ await click(d('choosePart'))
+ await click(d('findChapter'))
+ const input=await until(()=>q('#chapterQuery'))
+ input.value='过河'
+ await click('#sheet '+d('findForward'))
+ checkpoint='dense-replace'
+ if(editor.value.slice(editor.selectionStart,editor.selectionEnd)!=='过河')return 'crossing-mismatch'
+ editor.setRangeText('长夜归舟',editor.selectionStart,editor.selectionEnd,'end')
+ editor.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertReplacementText'}))
+ await until(()=>q('#status')?.textContent==='已存本机')
+ await click(d('endFind'))
+ await click(d('choosePart'))
+ await click(d('lastPart'))
+ if(!editor.value.endsWith('尾声')||editor.selectionStart!==editor.value.length)return 'end-caret-mismatch'
+ checkpoint='dense-back'
+ await click(d('back'))
+ await until(()=>q('#screen.shelf'))
+ await click(d('back'))
+ await until(()=>q('#homePrompt'))
+ await click(d('phone:continue'))
+ const tail=await until(()=>q('#page'))
+ await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+ if(!tail.value.endsWith('尾声')||tail.selectionStart!==tail.value.length)return 'end-resume-mismatch'
  return 'reopened'
 }
 await until(()=>q('#title'))

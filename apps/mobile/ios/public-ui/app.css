@@ -568,6 +568,10 @@ img[src="magua.png"]{transform:scaleX(-1)}
 .handset.compactPhone #screen.landing .resumeRow button{touch-action:manipulation;min-height:44px}
 .handset.compactPhone #screen .showEntries svg{width:16px;height:16px;transform:rotate(-90deg);vertical-align:middle;margin-right:4px}
 .handset.compactPhone #screen.writing .page{scroll-padding-block:1.5em;overscroll-behavior-y:contain}
+.handset.compactPhone .cloudParts{justify-content:space-between;text-align:center}
+.handset.compactPhone #chapterParts{justify-content:space-between;border-bottom:1px solid var(--line)}
+.handset.compactPhone #chapterParts button{min-height:40px;padding:4px 6px;font-size:14px;white-space:nowrap}
+.handset.compactPhone #chapterParts button:disabled{opacity:.35}
 .handset.compactPhone #screen.writing .metrics small{font-variant-numeric:tabular-nums}
 @media(max-height:540px) and (max-width:540px){
  .handset.compactPhone #screen.landing .homeTalk{padding:4px 0 max(6px,env(safe-area-inset-bottom))}
@@ -577,3 +581,8 @@ img[src="magua.png"]{transform:scaleX(-1)}
  .handset.compactPhone #screen.typingHome .greeting h1{font-weight:550;font-size:19px}
  .handset.compactPhone #screen.writing .metrics{gap:3px}
 }
+
+.handset #screen.writing :is(#findBar,#chapterParts)[hidden]{display:none}
+.handset #screen.writing :is(#findBar,#chapterParts){flex-wrap:nowrap;gap:4px;align-items:center}
+.handset #screen.writing :is(#findBar,#chapterParts) button{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:5px 6px;font-size:14px}
+.handset #findBar button:first-child{text-align:left;color:var(--accent)}
