@@ -43,14 +43,24 @@ try {
     return value
   }
   const load=async mode=>{
-    const raw=await fetchLocal('load',mode)
+    let raw=await fetchLocal('load',mode)
     if(raw==null)return null
-    const db=JSON.parse(raw)
-    if(mode==='novel'&&db.format===2){
+    let db=JSON.parse(raw)
+    if(mode!=='novel'||db.format!==2)return db
+    // A save can retire one of the pages after the probe read the index.
+    // Only retry a superseded index. An unreadable current page is a failure.
+    for(let attempt=0;;attempt++){
       const reader=Book.pageStorage((op,data)=>fetchLocal(op,data.mode,data.text))
-      return reader.snapshot(Book.pageIndex(raw))
+      try{return await reader.snapshot(Book.pageIndex(raw))}
+      catch(err){
+        if(attempt>=3)throw err
+        const next=await fetchLocal('load',mode)
+        const updated=JSON.parse(next)
+        if(updated?.format!==2||!(updated.generation>db.generation))throw err
+        db=updated
+        raw=next
+      }
     }
-    return db
   }
   // The 20010 chat ignores taps during its asynchronous native save. A
   // visible message (or a hidden dialog left in the DOM) isn't a receipt.
@@ -148,6 +158,7 @@ try {
     if((await wait(()=>get('#page'))).value!==last)return 'resume-mismatch'
     if(!reopened)await type(()=>get('#page'),two+extra)
   }
+  step='chapter-readback'
   await wait(async()=> (await load('novel'))?.records[0]?.units[1]?.text===(old?two:two+extra))
   if(!old&&!reopened){
     step='checkpoint'
