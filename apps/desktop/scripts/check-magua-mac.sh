@@ -6,8 +6,8 @@ test "$GITHUB_REPOSITORY" = DrizzleGig/magua-desktop
 test "$(uname -s)" = Darwin
 arch="${1:-arm64}"
 case "$arch" in
-  arm64) cpu=arm64 ;;
-  x64) cpu=x86_64 ;;
+  arm64) cpu=arm64; xcode=26.6 ;;
+  x64) cpu=x86_64; xcode=26.3 ;;
   *) exit 2 ;;
 esac
 test "$(uname -m)" = "$cpu"
@@ -29,7 +29,38 @@ export CSC_IDENTITY_AUTO_DISCOVERY=false
 # mktemp on macOS can report /var while validation uses /private/var.
 export TMPDIR="$(node -p 'require("node:fs").realpathSync.native(require("node:os").tmpdir())')"
 test -d "$TMPDIR"
-test "$DEVELOPER_DIR" = /Applications/Xcode_26.6.app/Contents/Developer
+test "$DEVELOPER_DIR" = "/Applications/Xcode_$xcode.app/Contents/Developer"
+tools="$HOME/Library/Developer/Toolchains/swift-6.3.3-RELEASE.xctoolchain"
+# One disposable, signed Swift.org toolchain on the Intel runner only.
+install_intel_swift() {
+  test "$TEST_RUNNER_KIND" = github-hosted
+  test "$GITHUB_JOB" = intel
+  test ! -e "$tools"
+  local pkg="$RUNNER_TEMP/swift-6.3.3.pkg"
+  curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' \
+    --retry 2 --connect-timeout 20 --max-time 300 -o "$pkg" \
+    'https://download.swift.org/swift-6.3.3-release/xcode/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE-osx.pkg'
+  printf '%s  %s\n' 'ee82e57774d6650f94aa06302435d6f44a055b9411698db8ecb85d9a3bcc91d0' "$pkg" | shasum -a 256 -c -
+  pkgutil --check-signature "$pkg" > "$RUNNER_TEMP/swift-signer.txt"
+  grep -F 'Developer ID Installer: Swift Open Source (V9AUD2URP3)' "$RUNNER_TEMP/swift-signer.txt"
+  installer -pkg "$pkg" -target CurrentUserHomeDirectory
+  test -d "$tools"
+  TOOLCHAINS="$(plutil -extract CFBundleIdentifier raw "$tools/Info.plist")"
+  [[ "$TOOLCHAINS" =~ ^[a-zA-Z0-9.-]+$ ]]
+  export TOOLCHAINS
+  echo "TOOLCHAINS=$TOOLCHAINS" >> "$GITHUB_ENV"
+  # Only this job needs the expanded compiler. Discard its verified download.
+  unlink "$pkg"
+}
+check_intel_swift() {
+  test -n "$TOOLCHAINS"
+  local resolved
+  resolved="$(xcrun --find swift)"
+  [[ "$resolved" == "$tools/"* ]]
+  echo "$resolved"
+  xcrun swift --version | grep -F 'Swift version 6.3.3'
+}
+
 swift_root=$(node --input-type=module -e 'import {macSwiftJobPath} from "./apps/desktop/scripts/mac-computer-use.ts"; console.log(macSwiftJobPath(process.env.ARCH))')
 swift_bin="$swift_root/release/dsh-cua-native"
 gate="$swift_root.magua"
@@ -46,6 +77,7 @@ case "$phase" in
 esac
 if [[ -n "$previous" ]]; then
   test "$(cat "$gate")" = "$previous"
+  if [[ "$arch" = x64 ]]; then check_intel_swift; fi
   shasum -a 256 -c "$gate.sha256"
 fi
 case "$phase" in
@@ -58,9 +90,22 @@ swift)
   xcodebuild -version
   xcrun swift --version
   xcrun --sdk macosx --show-sdk-version
-  test "$(xcodebuild -version | head -1)" = 'Xcode 26.6'
+  test "$(xcodebuild -version | head -1)" = "Xcode $xcode"
   python3 -I -B apps/desktop/tests/mac-ci-swift.py
   mkdir -m 700 "$swift_root"
+  # Confirm the runner can complete a real Dock transition before compiling Swift.
+  xcrun clang -fobjc-arc -fblocks -framework Cocoa -framework Metal -framework CoreGraphics \
+    apps/desktop/tests/mac-ci-window.m -o "$swift_root/window-check"
+  if ! "$swift_root/window-check"; then
+    echo '::error::Native AppKit window notifications unavailable on this runner'
+    exit 3
+  fi
+  echo 'MAC_APPKIT_WINDOW_OK'
+  if [[ "$arch" = x64 ]]; then
+    install_intel_swift
+    check_intel_swift
+    echo 'MAC_INTEL_SWIFT_VERIFIED'
+  fi
   xcrun python3 packages/computer-use/cua-macos/native/build_app.py \
     --arch "$cpu" --scratch-path "$swift_root" --swift-only
   test -x "$swift_bin"
