@@ -1,5 +1,5 @@
 name: Magua Mac window diagnostic
-run-name: Mac window diagnostic · native display and wake
+run-name: Mac window diagnostic · Intel compiler compatibility
 on:
   push:
     branches: ['test/magua-mac-window-20261226']
@@ -14,39 +14,82 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 12
     env:
-      CPU: arm64
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps: &probe
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           sparse-checkout: apps/desktop/tests/diagnose-display.m
           sparse-checkout-cone-mode: false
-      - name: Compare display availability and native window notifications
+      - name: Check M series reference
         run: |
           set -euo pipefail
-          test "$(uname -m)" = "$CPU"
-          test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-          xcodebuild -version
-          sw_vers
+          test "$(uname -m)" = arm64
           xcrun clang -fobjc-arc -fblocks -framework Cocoa -framework Metal -framework CoreGraphics apps/desktop/tests/diagnose-display.m -o "$RUNNER_TEMP/compare"
-          echo BEFORE_WAKE
-          if "$RUNNER_TEMP/compare"; then echo BASELINE_PASSED; else test "$?" = 3; fi
-          echo WITH_DISPLAY_AWAKE
-          /usr/bin/caffeinate -diu "$RUNNER_TEMP/compare"
+          "$RUNNER_TEMP/compare"
   intel:
     needs: apple-silicon
-    runs-on: macos-26-intel
-    timeout-minutes: 12
-    env:
-      CPU: x86_64
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps: *probe
-  intel-compatibility:
-    needs: apple-silicon
     runs-on: macos-15-intel
-    timeout-minutes: 12
+    timeout-minutes: 38
     env:
-      CPU: x86_64
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
-    steps: *probe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - name: Compare the signed Swift compiler for Intel
+        id: compiler
+        env:
+          TEST_RUNNER_KIND: ${{ runner.environment }}
+        run: |
+          set -euo pipefail
+          test "$TEST_RUNNER_KIND" = github-hosted
+          test "$(uname -m)" = x86_64
+          test "$(xcodebuild -version | head -1)" = 'Xcode 26.3'
+          sw_vers
+          df -h .
+          xcrun swift --version
+          pkg="$RUNNER_TEMP/swift-6.3.3.pkg"
+          curl --fail --show-error --silent --location --proto '=https' --proto-redir '=https' --retry 2 --connect-timeout 20 --max-time 300 -o "$pkg" 'https://download.swift.org/swift-6.3.3-release/xcode/swift-6.3.3-RELEASE/swift-6.3.3-RELEASE-osx.pkg'
+          shasum -a 256 "$pkg"
+          pkgutil --check-signature "$pkg" > "$RUNNER_TEMP/swift-signer.txt"
+          cat "$RUNNER_TEMP/swift-signer.txt"
+          grep -F 'Developer ID Installer: Swift Open Source' "$RUNNER_TEMP/swift-signer.txt"
+          installer -pkg "$pkg" -target CurrentUserHomeDirectory
+          tools="$HOME/Library/Developer/Toolchains/swift-6.3.3-RELEASE.xctoolchain"
+          test -d "$tools"
+          export TOOLCHAINS="$(plutil -extract CFBundleIdentifier raw "$tools/Info.plist")"
+          test -n "$TOOLCHAINS"
+          xcrun --find swift
+          xcrun swift --version | tee "$RUNNER_TEMP/swift-version.txt"
+          grep -F 'Swift version 6.3.3' "$RUNNER_TEMP/swift-version.txt"
+          echo "TOOLCHAINS=$TOOLCHAINS" >> "$GITHUB_ENV"
+          echo "INTEL_TOOLCHAIN_READY"
+      - name: Install frozen dependencies
+        if: "!cancelled() && steps.compiler.outcome != 'skipped'"
+        id: modules
+        run: |
+          set -euo pipefail
+          npm install --global pnpm@11.28.5 --no-audit --no-fund
+          pnpm install --frozen-lockfile
+      - name: Require real Electron and AppKit notifications
+        if: "!cancelled() && steps.modules.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          test "$(node -p process.arch)" = x64
+          xcrun clang -fobjc-arc -fblocks -framework Cocoa -framework Metal -framework CoreGraphics apps/desktop/tests/diagnose-display.m -o "$RUNNER_TEMP/compare"
+          "$RUNNER_TEMP/compare"
+          node apps/desktop/tests/mac-keychain-runner.mjs
+      - name: Compile the actual Release helper and screen capture component
+        if: "!cancelled() && steps.modules.outcome == 'success'"
+        run: |
+          set -euo pipefail
+          xcrun swift --version
+          xcrun python3 packages/computer-use/cua-macos/native/build_app.py --arch x86_64 --scratch-path "$RUNNER_TEMP/test-swift" --output-directory "$RUNNER_TEMP/helper"
+          lipo "$RUNNER_TEMP/test-swift/release/dsh-cua-native" -verify_arch x86_64
+          lipo "$RUNNER_TEMP/test-swift/app-cast/dsh-app-cast-helper" -verify_arch x86_64
+          echo INTEL_BOTH_HELPERS_OK
