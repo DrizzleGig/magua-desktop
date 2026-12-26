@@ -1,12 +1,10 @@
 name: Magua Mac window diagnostic
-run-name: Mac window diagnostic · ARM then Intel
+run-name: Mac window diagnostic · native display and wake
 on:
   push:
-    branches: ['test/magua-mac-*']
+    branches: ['test/magua-mac-window-20261226']
 permissions:
   contents: read
-env:
-  DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
 jobs:
   apple-silicon:
     if: >-
@@ -14,68 +12,41 @@ jobs:
       github.event.repository.private == false &&
       startsWith(github.event.head_commit.message, '[mac:pair] ')
     runs-on: macos-26
-    timeout-minutes: 25
+    timeout-minutes: 12
     env:
-      ARCH: arm64
-    steps: &verify
+      CPU: arm64
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps: &probe
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          fetch-depth: 2
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: '24.22.3'
-          package-manager-cache: false
-      - name: Compare AppKit notifications in the hosted desktop
-        env:
-          TEST_RUNNER_KIND: ${{ runner.environment }}
+          sparse-checkout: apps/desktop/tests/diagnose-display.m
+          sparse-checkout-cone-mode: false
+      - name: Compare display availability and native window notifications
         run: |
           set -euo pipefail
-          test "$TEST_RUNNER_KIND" = github-hosted
+          test "$(uname -m)" = "$CPU"
           test "$GITHUB_SHA" = "$(git rev-parse HEAD)"
-          test "$(node -p process.arch)" = "$ARCH"
-          sw_vers
           xcodebuild -version
-          scope="gui/$(id -u)/com.apple.Dock.agent"
-          if launchctl print "$scope" >/dev/null 2>&1; then echo DOCK_AGENT_LOADED; else echo DOCK_AGENT_ABSENT; fi
-          xcrun swiftc -swift-version 5 apps/desktop/tests/diagnose-window.swift -o "$RUNNER_TEMP/WindowTest"
-          if "$RUNNER_TEMP/WindowTest"; then
-            echo APPKIT_BASELINE_OK
-          else
-            test "$?" = 3
-            if ! pgrep -x Dock >/dev/null; then
-              echo DOCK_NOT_RUNNING
-              open -g /System/Library/CoreServices/Dock.app || echo DOCK_OPEN_FAILED
-              sleep 4
-            fi
-            if "$RUNNER_TEMP/WindowTest"; then
-              echo APPKIT_DOCK_READY_OK
-            else
-              test "$?" = 3
-              echo APPKIT_CHECK_DISPOSABLE_DOCK_SCALE
-              defaults write com.apple.dock mineffect -string scale
-              defaults write com.apple.dock minimize-to-application -bool true
-              launchctl kickstart -k "$scope" || echo DOCK_RESTART_UNAVAILABLE
-              sleep 5
-              if "$RUNNER_TEMP/WindowTest"; then echo APPKIT_SCALE_OK; else test "$?" = 3; echo APPKIT_SCALE_FAILED; fi
-            fi
-          fi
-      - name: Install locked dependencies
-        run: |
-          set -euo pipefail
-          npm install --global pnpm@11.28.5 --no-audit --no-fund
-          pnpm install --frozen-lockfile
-      - name: Require actual Electron chat minimize and restore events
-        run: node apps/desktop/tests/mac-keychain-runner.mjs
+          sw_vers
+          xcrun clang -fobjc-arc -fblocks -framework Cocoa -framework Metal -framework CoreGraphics apps/desktop/tests/diagnose-display.m -o "$RUNNER_TEMP/compare"
+          echo BEFORE_WAKE
+          if "$RUNNER_TEMP/compare"; then echo BASELINE_PASSED; else test "$?" = 3; fi
+          echo WITH_DISPLAY_AWAKE
+          /usr/bin/caffeinate -diu "$RUNNER_TEMP/compare"
   intel:
     needs: apple-silicon
-    if: >-
-      success() && needs.apple-silicon.result == 'success' &&
-      github.repository == 'DrizzleGig/magua-desktop' &&
-      github.event.repository.private == false &&
-      startsWith(github.event.head_commit.message, '[mac:pair] ')
     runs-on: macos-26-intel
-    timeout-minutes: 25
+    timeout-minutes: 12
     env:
-      ARCH: x64
-    steps: *verify
+      CPU: x86_64
+      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
+    steps: *probe
+  intel-compatibility:
+    needs: apple-silicon
+    runs-on: macos-15-intel
+    timeout-minutes: 12
+    env:
+      CPU: x86_64
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps: *probe
