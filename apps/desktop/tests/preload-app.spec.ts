@@ -354,15 +354,32 @@ it('keeps macOS marked text out of author shortcuts and forwards only known comm
   vi.stubGlobal('location', new URL('dsh-app://app/'))
   await import('../src/preload-app.ts')
   const input = document.createElement('textarea')
-  document.body.append(input)
+  const room = document.createElement('div')
+  room.dataset.space = 'novel'
+  const sheet = document.createElement('div')
+  sheet.className = 'm-sheet'
+  room.append(sheet)
+  sheet.append(input)
+  document.body.append(room)
+  const send = (key: string, options: KeyboardEventInit = {}) =>
+    input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options }))
   const keydown = vi.fn()
   input.addEventListener('keydown', keydown)
   input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  expect(send('Escape')).toBe(true)
+  expect(send('Enter')).toBe(true)
+  expect(send('s', { metaKey: true })).toBe(false)
+  expect(send('f', { metaKey: true })).toBe(false)
+  expect(send('f', { metaKey: true, shiftKey: true })).toBe(true)
+  room.dataset.space = 'fanfic'
+  expect(send('s', { metaKey: true })).toBe(true)
+  room.dataset.space = 'novel'
   input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))
   expect(keydown).not.toHaveBeenCalled()
-  input.dispatchEvent(new KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true }))
+  expect(send('f', { metaKey: true, keyCode: 229 })).toBe(false)
+  expect(send('s', { metaKey: true, isComposing: true })).toBe(false)
+  expect(send('s', { metaKey: true })).toBe(true)
   expect(keydown).toHaveBeenCalledTimes(1)
   const receive = electron.ipcRenderer.on.mock.calls.find(([id]) => id === DESKTOP_IPC.windowsMenu)?.[1]
   const listener = vi.fn()

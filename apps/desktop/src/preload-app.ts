@@ -129,7 +129,15 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     window.addEventListener('compositionend', () => { marked = null }, true)
     window.addEventListener('blur', () => { marked = null }, true)
     window.addEventListener('keydown', e => {
-      if (e.isComposing || e.keyCode === 229 || (marked !== null && marked === e.target)) e.stopImmediatePropagation()
+      if (e.isComposing || e.keyCode === 229 || (marked !== null && marked === e.target)) {
+        // The editor cannot cancel the browser action once propagation stops here.
+        if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
+            (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'f') &&
+            e.target instanceof HTMLTextAreaElement && e.target.matches('[data-space="novel"] .m-sheet textarea')) {
+          e.preventDefault()
+        }
+        e.stopImmediatePropagation()
+      }
     }, true)
   }
   syncWindowsAppearance()
