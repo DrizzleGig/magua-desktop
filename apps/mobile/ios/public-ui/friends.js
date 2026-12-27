@@ -4215,9 +4215,8 @@
       if (pending.staged || innerHeight < innerWidth || innerHeight < 420) return;
       pending.staged = true;
       const height = innerHeight, width = innerWidth;
-      pending.multiline = pending.input.value.includes("\n");
       const resized = () => {
-        if (!pending.multiline || innerHeight !== height || innerWidth !== width) restore2();
+        if (innerHeight !== height || innerWidth !== width) restore2();
       };
       const protect = (e) => {
         if (releaseSpace !== restore2 || innerHeight !== height || e.composedPath()[0] !== root.host) return;
@@ -4280,7 +4279,7 @@
           if (pending.focus && input.isConnected && input === $("#draft") && root.activeElement !== input) focusDraft();
         }
         if (pending.restore && releaseSpace === pending.restore) {
-          if (root.activeElement === input) pending.timer = setTimeout(pending.restore, pending.multiline ? 3e3 : 1200);
+          if (root.activeElement === input) pending.timer = setTimeout(pending.restore, 3e3);
           else pending.restore();
         }
       }

@@ -236,8 +236,25 @@
     const bounds = field.getBoundingClientRect()
     if (bounds.bottom > innerHeight || bounds.top < 0) field.scrollIntoView({block:'nearest'})
   }
-  window.addEventListener('resize',()=>requestAnimationFrame(fit))
-  document.addEventListener('focusin',()=>requestAnimationFrame(fit))
+  // The host already fits WKWebView to UIKeyboardLayoutGuide. Candidate
+  // changes can report the old size first. Measuring a scrolled textarea
+  // again would snap it to its caret before the new viewport arrives.
+  let viewportWidth=innerWidth,viewportHeight=innerHeight
+  let viewportFrame=0,focusPending=false
+  function requestFit(event) {
+    if (event.type==='focusin') focusPending=true
+    if (viewportFrame) return
+    viewportFrame=requestAnimationFrame(()=>{
+      viewportFrame=0
+      if (!focusPending && innerWidth===viewportWidth && innerHeight===viewportHeight) return
+      focusPending=false
+      viewportWidth=innerWidth
+      viewportHeight=innerHeight
+      fit()
+    })
+  }
+  window.addEventListener('resize',requestFit)
+  document.addEventListener('focusin',requestFit)
   function saveReading(){
     document.getElementById('page')?.dispatchEvent(new Event('maguaReadingCheckpoint'))
   }

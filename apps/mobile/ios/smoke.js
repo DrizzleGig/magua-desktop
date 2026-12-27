@@ -58,8 +58,31 @@ async function checkComposer(field) {
  update(fiveLines+'\n船靠岸了')
  await frame()
  if(field.offsetHeight!==height||field.scrollHeight<=field.clientHeight)return false
+ // The resize callback may fire while the user is reading the first line.
+ // Check WKWebView itself, without depending on a physical IME being present.
+ field.scrollTop=0
+ await frame()
+ const start=field.selectionStart,end=field.selectionEnd,value=field.value
+ const originalTop=field.scrollTop
+ const w=innerWidth,h=innerHeight
+ let changed=false
+ const observer=new MutationObserver(()=>{changed=true})
+ observer.observe(field,{attributes:true,attributeFilter:['style']})
+ try{
+   for(let i=0;i<3;i++)window.dispatchEvent(new Event('resize'))
+   await frame()
+ }finally{observer.disconnect()}
+ if(w===innerWidth&&h===innerHeight&&(changed||Math.abs(field.scrollTop-originalTop)>1))return false
+ if(field.value!==value||field.selectionStart!==start||field.selectionEnd!==end)return false
  const button=field.closest('.agentBar,.composer').querySelector('[data-act="send"],[data-do="agent:send"]')
  field.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,composed:true}))
+ let entered=false
+ const enter=()=>{entered=true}
+ field.addEventListener('keydown',enter)
+ try{
+   field.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true,composed:true,cancelable:true}))
+ }finally{field.removeEventListener('keydown',enter)}
+ if(entered)return false
  if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return false
  field.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,composed:true}))
  update(prior)
