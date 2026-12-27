@@ -425,3 +425,24 @@ test('a probe started on reconnect cannot acknowledge an edit committed during t
   assert.deepEqual((await pull()).records[0].units.map(row=>row.text),['林溪点灯。','归航时写下的字。'])
   assert.equal(count,1)
 })
+
+test('a paused session cannot acknowledge a late upload or a no-change reply before restart',async t=>{
+  const {storage,book,last,sync,reopen,pull}=await setup(t,true)
+  const key='magua.author.handoff.v1'
+  storage.set('magua.author.position.'+last.id,'2')
+  storage.set(key,JSON.stringify([book,last.id,'2']))
+  const saved=new Map(storage)
+  for(const empty of [true,false]){
+    let active=true
+    const status=await sync({sessionActive:()=>active,exchange:async data=>{
+      active=false
+      return empty?null:{updated:false,conflict:false,next:{...data,online:{...data.online,rev:987}}}
+    }})
+    assert.equal(status,'waiting')
+    assert.deepEqual(storage,saved)
+  }
+  const resumed=await reopen()
+  assert.equal(await resumed.sync(),'synced')
+  assert.equal(storage.get(key),'')
+  assert.equal((await pull()).resume.cursor,2)
+})

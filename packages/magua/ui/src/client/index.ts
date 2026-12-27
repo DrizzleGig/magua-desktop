@@ -16,6 +16,7 @@ import type { GlobalPreferenceSnapshot } from '@magua/workspace-core/preferences
 import type { StudioActions } from './studio/ModelChoice.tsx'
 import { AuthorDesk, type DeskFace } from './desk/AuthorDesk.tsx'
 import { HomePage, type HomeFace } from './HomePage.tsx'
+import { checkedChapter, chapterDelta, confirmProposal } from './writing/chapterReceipt.ts'
 import { RevisionOperations } from './writing/useWritingPersistence.ts'
 import { MaguaSessionDock, MaguaHeroMark, type ChatContext, type MaguaChatFace } from './MaguaChat.tsx'
 import { MaguaSessionBadge, type MaguaSessionBadgeFace } from './MaguaSessionBadge.tsx'
@@ -349,6 +350,10 @@ export function apply(ctx: Context): void {
   const draftReviews = new HostDraftReviews(ctx.remote, (bookId, chapterId) => call(ctx.remote.novel.readDraftReviews(bookId, chapterId)))
   const stopReviews = () => draftReviews.dispose()
   if (typeof window !== 'undefined') window.addEventListener('magua:closing', stopReviews)
+  // Only an advertising host can accept the additional strict RPC field.
+  let compactReply = false
+  let pages = false
+  let pageWriter = false
   const openLibrary = async (root: string): Promise<NovelStatus> => {
     const status = await call(ctx.remote.novel.openLibrary(root))
     draftReviews.reset()
@@ -359,6 +364,9 @@ export function apply(ctx: Context): void {
   /** Reopen the remembered library after a restart, unless the host already has one. */
   const loadStatus = async (): Promise<NovelStatus> => {
     const status = await call(ctx.remote.novel.status())
+    pageWriter = 'pageWriter' in status && status.pageWriter === 'v1'
+    pages = 'chapterPages' in status && status.chapterPages === 'v1'
+    compactReply = 'chapterReceipt' in status && status.chapterReceipt === 'utf16le-v1'
     const restore = libraryToRestore(status.ready, readLibraryRoot(browserStorage()))
     if (restore === null) return status
     try {
@@ -690,6 +698,14 @@ export function apply(ctx: Context): void {
         throw failure
       }
     }
+    const writeFull: HomeFace['writeChapter'] = async (bookId, chapterId, content, baseRevision) => {
+      const input = {
+        content, baseRevision, source: 'author' as const,
+        ...(compactReply && content.length >= 1_000_000 && globalThis.crypto?.subtle ? { receipt: 'utf16le-v1' as const } : {}),
+      }
+      const reply = mutate(bookId, chapterId, ctx.remote.novel.writeChapter(bookId, chapterId, input))
+      return checkedChapter(reply, bookId, chapterId, baseRevision, content, !!input.receipt)
+    }
     const bookServices = (): HomeFace => ({
         studio,
         studioWindow: {
@@ -735,11 +751,24 @@ export function apply(ctx: Context): void {
           }
           return call(observe(bookId, chapterId, ctx.remote.novel.settleChapter(bookId, chapterId), true))
         },
-        writeChapter: (bookId, chapterId, content, baseRevision) => mutate(bookId, chapterId, ctx.remote.novel.writeChapter(
-          bookId,
-          chapterId,
-          { content, baseRevision, source: 'author' },
-        )),
+        writeChapter: writeFull,
+        chapterPages: () => pages,
+        pageWriter: () => pageWriter,
+        hasChapterDrafts: async (bookId, id) => pageWriter ? call(ctx.remote.novel.hasChapterDrafts(bookId, id))
+          : (await call(ctx.remote.novel.listDrafts(bookId, id))).length > 0,
+        readChapterPage: (bookId, id, revision, page, history = 0) => {
+          if (pageWriter) return call(ctx.remote.novel.inspectPage(bookId, id, revision, page, history))
+          if (history) throw Error('History pages unavailable')
+          return call(ctx.remote.novel.readChapterPage(bookId, id, revision, page))
+        },
+        writeChapterPage: (bookId, id, input) => mutate(bookId, id, ctx.remote.novel.writeChapterPage(bookId, id, input)),
+        writeFromChapter: async (base, text) => {
+          const { bookId, id, revision } = base
+          const edit = pages && compactReply ? await chapterDelta(base, text) : undefined
+          if (!edit) return writeFull(bookId, id, text, revision)
+          const reply = mutate(bookId, id, ctx.remote.novel.writeChapterEdit(bookId, id, edit))
+          return checkedChapter(reply, bookId, id, revision, text, true)
+        },
         listDrafts: (bookId, chapterId) => call(ctx.remote.novel.listDrafts(bookId, chapterId)),
         listRevisions: (bookId, chapterId) => call(ctx.remote.novel.listRevisions(bookId, chapterId)),
         undoInfo: (bookId, chapterId) => call(ctx.remote.novel.undoInfo(bookId, chapterId)),
@@ -759,10 +788,23 @@ export function apply(ctx: Context): void {
         restoreRevision: (bookId, chapterId, revision, baseRevision) => mutate(bookId, chapterId,
           ctx.remote.novel.restoreRevision(bookId, chapterId, revision, baseRevision),
         ),
-        applyDraft: (bookId, draftId, chapterId, baseRevision, reviewedContent) =>
-          mutate(bookId, chapterId, ctx.remote.novel.applyDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)),
-        discardDraft: (bookId, draftId, chapterId, baseRevision, reviewedContent) =>
-          mutate(bookId, chapterId, ctx.remote.novel.discardDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)),
+        applyDraft: async (bookId, draftId, id, revision, content) => {
+          if (!pageWriter || content.length < 1_000_000 || !globalThis.crypto?.subtle) {
+            return mutate(bookId, id, ctx.remote.novel.applyDraft(bookId, draftId, id, revision, content))
+          }
+          const reply = await confirmProposal(bookId, draftId, id, revision, content, 'apply', proof =>
+            mutate(bookId, id, ctx.remote.novel.decideDraftProof(bookId, draftId, id, revision, 'apply', proof)))
+          if (!reply.chapter) throw Error('Missing chapter')
+          return { chapter: reply.chapter, draft: reply.draft }
+        },
+        discardDraft: async (bookId, draftId, id, revision, content) => {
+          if (!pageWriter || content.length < 1_000_000 || !globalThis.crypto?.subtle) {
+            return mutate(bookId, id, ctx.remote.novel.discardDraft(bookId, draftId, id, revision, content))
+          }
+          const reply = await confirmProposal(bookId, draftId, id, revision, content, 'discard', proof =>
+            mutate(bookId, id, ctx.remote.novel.decideDraftProof(bookId, draftId, id, revision, 'discard', proof)))
+          return reply.draft
+        },
         generateDraft: (bookId, chapterId, stage, instruction, modelSelection) => {
           const mode = (desktopMode ?? workspace.currentMode()) === 'fanfic' ? 'fanfic' : 'long-form'
           const answer = ctx.remote.novel.generateDraft(bookId, chapterId, stage, instruction, modelSelection, mode)

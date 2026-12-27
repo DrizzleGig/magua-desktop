@@ -28,6 +28,18 @@ export interface ChapterSessionServices {
   readChapter(bookId: string, chapterId: string, mode?: 'settle'): Promise<Chapter>
   /** @param bookId - book id. @param chapterId - chapter id. @param content - prose. @param baseRevision - expected revision. */
   writeChapter(bookId: string, chapterId: string, content: string, baseRevision: number): Promise<Chapter>
+  /** Optional desktop transport. Preview data cannot be installed as a Chapter. */
+  chapterPages?(): boolean
+  pageWriter?(): boolean
+  hasChapterDrafts?(bookId: string, chapterId: string): Promise<boolean>
+  writeChapterPage?(bookId: string, chapterId: string, input: {
+    baseRevision: number; index: number; start: number; end: number; tag: string; text: string
+  }): Promise<{ chapter: ChapterMeta; start: number; text: string }>
+  readChapterPage?(bookId: string, chapterId: string, revision: number, page: number, history?: number): Promise<{
+    bookId: string; chapterId: string; revision: number; index: number; last: number
+    start: number; end: number; total: number; text: string; tag?: string
+  }>
+  writeFromChapter?(base: Chapter, text: string): Promise<Chapter>
   /** @param bookId - book id. @param chapterId - chapter id. */
   listDrafts(bookId: string, chapterId: string): Promise<Draft[]>
   /** @param bookId - book id. @param chapterId - chapter id. */
@@ -154,7 +166,9 @@ export function useChapterSession(
   setBooks: Dispatch<SetStateAction<Book[]>>,
   setChapters: Dispatch<SetStateAction<ChapterMeta[]>>,
   invalidateCanon: () => void,
+  panels?: { threshold: number; history: boolean; tools: boolean },
 ): ChapterSession {
+  const threshold = panels?.threshold ?? Infinity
   const { t, readChapter, writeChapter, listBooks, listChapters, listDrafts, listWritingTasks, listRevisions, undoInfo, redoInfo } = props
   const [selectedBookId, setSelectedBookId] = useState<string | null>(null)
   const [chapter, setChapter] = useState<Chapter | null>(null)
@@ -178,6 +192,12 @@ export function useChapterSession(
   const [error, setError] = useState<string | null>(null)
   const contentRef = useRef('')
   const chapterRef = useRef<Chapter | null>(null)
+  const writeFrom = props.writeFromChapter
+  const saveText = useCallback((book: string, id: string, text: string, revision: number) => {
+    const base = chapterRef.current
+    return writeFrom && base?.bookId === book && base.id === id && base.revision === revision
+      ? writeFrom(base, text) : writeChapter(book, id, text, revision)
+  }, [writeChapter, writeFrom])
   const bookRef = useRef<string | null>(null)
   const selectionToken = useRef(0)
   const operation = useRef(0)
@@ -223,9 +243,40 @@ export function useChapterSession(
     }
   }, [])
 
+  // The desktop segmented editor displays revisions only in its history dialog.
+  // Re-read on each opening. A different head or closing the dialog invalidates late replies.
+  const segmented = !!chapter && chapter.content.length >= threshold
+  const needHistory = segmented && panels?.history
+  const needUndo = !segmented || panels?.tools
+  useEffect(() => {
+    if (!needHistory || !chapter) return
+    let live = true
+    const { bookId, id } = chapter
+    const current = () => live && chapterRef.current === chapter && bookRef.current === bookId
+    setRevisions([])
+    setChapterParts(previous => ({ ...previous, revisions: 'loading' }))
+    void listRevisions(bookId, id).then(rows => {
+      if (!current()) return
+      setRevisions(rows.filter(row => row.bookId === bookId && row.chapterId === id))
+      setChapterParts(previous => {
+        const next = { ...previous }
+        delete next.revisions
+        return next
+      })
+    }, () => {
+      if (current()) setChapterParts(previous => ({ ...previous, revisions: 'failed' }))
+    })
+    return () => { live = false }
+  }, [chapter, needHistory, listRevisions])
+
   // A single reader per head. Arrival of a history list does not change the head.
   useEffect(() => {
     if (!chapter) return
+    if (!needUndo) {
+      setUndo(null)
+      setRedo(null)
+      return
+    }
     let live = true
     const { bookId, id } = chapter
     void undoInfo(bookId, id).then(
@@ -237,7 +288,7 @@ export function useChapterSession(
       () => { if (live) setRedo(null) },
     )
     return () => { live = false }
-  }, [chapter, undoInfo, redoInfo])
+  }, [chapter, undoInfo, redoInfo, needUndo])
 
   /** Persist the editor's current document through one ordered queue. */
   const readCurrent = useCallback(() => ({
@@ -262,14 +313,16 @@ export function useChapterSession(
     const token = selectionToken.current
     const version = chapterRef.current?.revision
     const [nextChapters, nextBooks, history, status] = await Promise.all([
-      listChapters(bookId), listBooks(), listRevisions(bookId, chapterId), refreshStatus ? props.loadStatus() : undefined,
+      listChapters(bookId), listBooks(),
+      (chapterRef.current?.content.length ?? 0) >= threshold ? null : listRevisions(bookId, chapterId),
+      refreshStatus ? props.loadStatus() : undefined,
     ])
     if (token !== selectionToken.current || chapterRef.current?.id !== chapterId || chapterRef.current.revision !== version || bookRef.current !== bookId) return
     if (status) setStatus(status)
     setChapters(nextChapters)
     setBooks(nextBooks)
-    setRevisions(history.filter(item => item.bookId === bookId && item.chapterId === chapterId))
-  }, [listChapters, listBooks, listRevisions, props.loadStatus, setStatus, setBooks, setChapters])
+    if (history) setRevisions(history.filter(item => item.bookId === bookId && item.chapterId === chapterId))
+  }, [threshold, listChapters, listBooks, listRevisions, props.loadStatus, setStatus, setBooks, setChapters])
 
   const clearError = useCallback((): void => { setError(null) }, [])
 
@@ -281,7 +334,7 @@ export function useChapterSession(
     receiptError: t('chapterTargetChanged'),
     readCurrent,
     settleChapter: settleForSave,
-    writeChapter,
+    writeChapter: saveText,
     commitSaved: updateChapter,
     refreshAfterSave,
     busy,
@@ -333,6 +386,7 @@ export function useChapterSession(
     })
   }
 
+  const hasDrafts = props.hasChapterDrafts
   const readCandidates = useCallback(async (bookId: string, chapterId: string, target?: DraftTarget) => {
     const request = ++reviewRequest.current
     const token = selectionToken.current
@@ -341,8 +395,14 @@ export function useChapterSession(
     if (!current()) return
     setChapterParts(previous => ({ ...previous, drafts: 'loading' }))
     try {
-      const snapshot = draftReviews ? await draftReviews.read(bookId, chapterId) : null
-      const rows = (snapshot?.drafts ?? await listDrafts(bookId, chapterId))
+      // A review snapshot includes the whole chapter. Never use the light list
+      // to authorize draft actions. A target or any candidate still needs a verified snapshot.
+      const probe = draftReviews && !target && (chapterRef.current?.content.length ?? 0) >= threshold
+      const empty = probe && (hasDrafts ? !await hasDrafts(bookId, chapterId)
+        : (await listDrafts(bookId, chapterId)).length === 0)
+      if (!current()) return
+      const snapshot = draftReviews && !empty ? await draftReviews.read(bookId, chapterId) : null
+      const rows = (empty ? [] : snapshot?.drafts ?? await listDrafts(bookId, chapterId))
         .filter(row => row.bookId === bookId && row.chapterId === chapterId)
       if (!current()) return
       if (target && !rows.some(row => row.id === target.id)) throw new Error(t('draftReadFailed'))
@@ -358,7 +418,7 @@ export function useChapterSession(
       if (current()) setChapterParts(previous => ({ ...previous, drafts: 'failed' }))
       return undefined
     }
-  }, [draftReviews, listDrafts, t])
+  }, [draftReviews, hasDrafts, listDrafts, t, threshold])
 
   useEffect(() => {
     if (!draftReviews || !selectedBookId || !selectedChapterId) return
@@ -385,10 +445,11 @@ export function useChapterSession(
         if (current()) setChapterParts(previous => ({ ...previous, [part]: 'failed' }))
       }
     }
-    setChapterParts({ revisions: 'loading', draftTasks: 'loading' })
+    const lazy = doc.content.length >= threshold
+    setChapterParts(lazy ? { draftTasks: 'loading' } : { revisions: 'loading', draftTasks: 'loading' })
     await Promise.all([
       readCandidates(bookId, id, target),
-      load('revisions', async () => {
+      !lazy && load('revisions', async () => {
         const version = chapterRef.current?.revision
         const rows = await listRevisions(bookId, id)
         if (current() && chapterRef.current?.revision === version) setRevisions(rows.filter(matches))
@@ -492,7 +553,7 @@ export function useChapterSession(
           throw new Error(t('chapterTargetChanged'))
         }
         try {
-          const { result, complete } = await writeRevision(base, () => writeChapter(bookId, id, text, revision))
+          const { result, complete } = await writeRevision(base, () => saveText(bookId, id, text, revision))
           if (!current()) return
           if (result.bookId !== bookId || result.id !== id || result.revision !== revision + 1 || result.content !== text) {
             throw new Error(t('saveUnconfirmed'))

@@ -64,3 +64,46 @@ async function draft(name:string,key:string[],c:Chapter,edit?:Edit){
     }
   })
 }
+
+/** Kept under a separate key, never interpreted as a complete manuscript. */
+export interface HeldPage {
+  token:string
+  revision:number
+  index:number
+  tag:string
+  text:string
+}
+
+type Target = Pick<Chapter, 'bookId'|'id'|'createdAt'>
+
+/** A strict transaction serializes page changes and refuses competing tabs.
+ * A full-editor recovery always takes precedence over a new page edit. */
+export async function pageJournal(root:string,c:Target,change?:{prior?:string|undefined;next?:HeldPage}){
+  const db=await journal('magua-manuscript-recovery')
+  const key=[c.bookId,c.id,'page',root,c.createdAt]
+  return new Promise<{page:HeldPage|undefined;full:boolean}>((resolve,reject)=>{
+    const tx=db.transaction('drafts',change?'readwrite':'readonly',{durability:'strict'})
+    const store=tx.objectStore('drafts')
+    const full=store.getKey([c.bookId,c.id])
+    const get=store.get(key)
+    let page:HeldPage|undefined
+    tx.onabort=()=>reject(tx.error??Error('Page recovery changed'))
+    tx.oncomplete=()=>resolve({page,full:full.result!==undefined})
+    get.onsuccess=()=>{
+      page=get.result as HeldPage|undefined
+      if(page!==undefined&&(!page||typeof page.token!=='string'||typeof page.tag!=='string'||
+          typeof page.text!=='string'||!Number.isSafeInteger(page.index)||!Number.isSafeInteger(page.revision))){
+        tx.abort()
+        return
+      }
+      if(!change)return
+      if(change.prior!==page?.token || (change.next && full.result!==undefined)){
+        tx.abort()
+        return
+      }
+      page=change.next
+      if(page)store.put(page,key)
+      else store.delete(key)
+    }
+  })
+}

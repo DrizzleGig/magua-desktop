@@ -135,12 +135,14 @@ node --import tsx --test --test-concurrency=1 apps/desktop/tests/mac-ci.test.mjs
 node --test --test-concurrency=1 apps/companion/account/chapters.test.mjs apps/companion/account/transfer.test.mjs apps/companion/account/pages.test.mjs
 node --import tsx apps/desktop/tests/mac-continuity.mts
 node --import tsx apps/desktop/tests/mac-snapshots.mts
+node --import tsx apps/desktop/tests/mac-page-recovery.mjs
 # Exercise the POSIX lock, link and native helper cases that Windows skips.
 pnpm exec vitest run --maxWorkers=1 --testTimeout=90000 --hookTimeout=90000 \
   apps/desktop/tests/macos-notarization-proxy.spec.ts apps/desktop/tests/macos-runtime.spec.ts \
   apps/desktop/tests/installer-packaging.spec.ts apps/desktop/tests/keyboard.spec.ts \
   apps/desktop/tests/preload-menu.client.spec.ts apps/desktop/tests/desktop-upload-plan.spec.ts \
   packages/magua/ui/tests/macSyncIndex.client.spec.ts packages/magua/ui/tests/desktopAccount.client.spec.tsx \
+  packages/magua/ui/tests/windowsSegmentedPanels.client.spec.tsx packages/magua/api-novel/tests/draft-review-stream.spec.ts \
   packages/magua/novel-core/tests/storage-retry.spec.ts packages/magua/novel-core/tests/search-corpus.spec.ts \
   packages/magua/ui/tests/windowsChapterHistory.client.spec.ts packages/magua/ui/tests/windowsChapterPosition.client.spec.ts packages/magua/ui/tests/windowsChapterView.client.spec.ts \
   apps/desktop/tests/workspace-read-fence.spec.ts packages/magua/ui/tests/desktopBookTextSearch.client.spec.tsx \

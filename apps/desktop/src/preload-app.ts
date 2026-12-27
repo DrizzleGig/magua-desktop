@@ -133,7 +133,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
         // The editor cannot cancel the browser action once propagation stops here.
         if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
             (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'f') &&
-            e.target instanceof HTMLTextAreaElement && e.target.matches('[data-space="novel"] .m-sheet textarea')) {
+            e.target instanceof HTMLTextAreaElement && e.target.matches('[data-space="novel"] :is(.m-sheet textarea, textarea[data-magua-page-editor])')) {
           e.preventDefault()
         }
         e.stopImmediatePropagation()

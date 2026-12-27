@@ -23,6 +23,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   const [expired,setExpired]=useState(false)
   const blocked=useRef(false)
   const failures=useRef(0)
+  // Wall-clock corrections after sleep must not extend a brief network backoff.
   const retryAt=useRef(0)
   const timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined)
   const pause=useCallback(()=>{
@@ -60,7 +61,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   },[request])
   const run=useCallback(async(background=false,explicit=false)=>{
     if(!alive.current||!name||api.mode!=='novel'||blocked.current)return
-    if(background&&Date.now()<retryAt.current)return
+    if(background&&performance.now()<retryAt.current)return
     if(explicit)manual.current=true
     // Keep one trailing save, reconnect or return home. A slow poll alone must not keep us in a loop.
     if(active.current){
@@ -81,6 +82,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       if(!background||!watch)label(w.syncing)
       const status=await syncBooks({ pages:pages.current,large:large.current,books:api.books,rename:api.files.renameBook,store:localStorage,exchange,
         ...(watch&&!sendPosition?{windows:{watch,probe,allowProbe}}:{}),
+        sessionActive:()=>alive.current&&!blocked.current,
         canApply:()=>alive.current&&canApply.current })
       if(!alive.current||blocked.current)return
       failures.current=retryAt.current=0
@@ -97,7 +99,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
         else{
           label(w.syncLater)
           delay=Math.min(60000,1500*2**Math.min(failures.current++,6))
-          retryAt.current=Date.now()+delay
+          retryAt.current=performance.now()+delay
         }
       }
     }finally{
@@ -138,7 +140,7 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
   useEffect(()=>{
     if(!linked||expired)return
     const sync=()=>void run()
-    const focus=()=>{if(Date.now()>=retryAt.current)sync()}
+    const focus=()=>{if(performance.now()>=retryAt.current)sync()}
     const pending=()=>{
       if(blocked.current)return
       saved.current=true
@@ -146,12 +148,12 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       label(w.syncPending)
       clearTimeout(timer.current)
       if(active.current)queued.current=true
-      else timer.current=setTimeout(sync,Math.max(1300,retryAt.current-Date.now()))
+      else timer.current=setTimeout(sync,Math.max(1300,retryAt.current-performance.now()))
     }
     // A position checkpoint is queued like a save. Flush its debounce on
     // leaving the window, keeping the token if the request cannot finish.
     const leave=()=>{
-      if(!localStorage.getItem('magua.author.handoff.v1')||blocked.current||Date.now()<retryAt.current)return
+      if(!localStorage.getItem('magua.author.handoff.v1')||blocked.current||performance.now()<retryAt.current)return
       clearTimeout(timer.current)
       sync()
     }

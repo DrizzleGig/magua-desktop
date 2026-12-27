@@ -76,6 +76,28 @@ if(kind==='public'&&process.argv[4]==='--android-qa'){
  // Only a bundled asset is warmed. No conversation or account is opened.
  const boot=join(out,'app.js')
  writeFileSync(boot,readFileSync(boot,'utf8')+"\n;window.requestIdleCallback?.(()=>{if(!document.hidden&&document.querySelector('#homePrompt')){const img=new Image();img.src='ferry.png';img.decode().catch(()=>{})}})\n")
+ // The visible chat avatars use square crops from much larger scenes.
+ // Render the same CSS crop at build time. Keep full scenes for backgrounds.
+ const sheet=join(out,'friends.css')
+ let styles=readFileSync(sheet,'utf8')
+ for(const [id,file] of [['pei','roleplay-scene.png'],['lan','launcher-atlas.png'],['shen','ferry.png']]){
+   const rule=styles.match(new RegExp('[.]'+id+'[{]background-image:url[(]([^)]*)[)];background-size:([0-9.]+)%;background-position:([0-9.]+)% ([0-9.]+)%[}]'))
+   if(!rule||rule[1]!==file)throw Error('Review Android avatar layout for '+id)
+   const src=sharp(join(out,file))
+   const {width,height}=await src.metadata()
+   const side=Math.round(width*100/Number(rule[2]))
+   const left=Math.round((width-side)*Number(rule[3])/100)
+   const top=Math.round((height-side)*Number(rule[4])/100)
+   const thumb='face-'+id+'.png'
+   // A panoramic scene can leave a strip of the avatar's own background
+   // visible. Reproduce background-repeat:no-repeat with transparent edges.
+   const crop=src.extract({left,top:Math.max(0,top),width:side,height:Math.min(side,height)})
+   if(side>height)crop.extend({top:-top,bottom:side-height+top,left:0,right:0,background:'#0000'})
+   await sharp(await crop.png().toBuffer()).resize(224,224,{withoutEnlargement:true})
+     .png({palette:true,quality:95,effort:3}).toFile(join(out,thumb))
+   styles=styles.replace(rule[0],'.'+id+'{background-image:url('+thumb+');background-size:cover;background-position:center}')
+ }
+ writeFileSync(sheet,styles)
  for(const [name,width] of [['magua.png',256],['ferry.png',864],['roleplay-scene.png',1152],['launcher-atlas.png',960]]){
    const file=join(out,name)
    const compact=await sharp(readFileSync(file)).resize({width,withoutEnlargement:true}).png({palette:true,quality:95,effort:3}).toBuffer()

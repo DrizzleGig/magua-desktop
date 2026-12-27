@@ -73,7 +73,7 @@ async function desktopCheckpoint(store:Local){
   return await windowsSyncIndex(store,indexKey)??await macSyncIndex(store,indexKey)
 }
 
-type Input={ pages?:boolean; large?:boolean; windows?:WindowsPolling; books:Library;rename:DeskProps['files']['renameBook'];store:Local; exchange:Exchange; canApply:()=>boolean }
+type Input={ pages?:boolean; large?:boolean; windows?:WindowsPolling; books:Library;rename:DeskProps['files']['renameBook'];store:Local; exchange:Exchange; canApply:()=>boolean; sessionActive?:()=>boolean }
 /**
  * Send saved revisions only. Changed or interrupted receives leave the previous online revision in place.
  * @param input - Active novel library, partition storage, account exchange and editor guard.
@@ -90,14 +90,20 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   const [durable,catalogue]=await Promise.all([
     desktopCheckpoint(store),windows?books.listBooks():undefined,
   ])
+  // A paused or closed account must not consume a position or checkpoint
+  // from a late response. The editor may still upload while away from home.
+  const activeSession=()=>input.sessionActive?.()??true
+  if(!activeSession())return 'waiting'
   const localIndex=indexFor(store.getItem(indexKey))
   const checkpoint=durable?.initial ? indexFor(durable.initial) : undefined
   // Keep upgrades from a newer legacy receipt. On equal revisions the strict
   // transaction may also contain a pending local chapter creation ticket.
   const index=checkpoint&&(checkpoint.online?.rev??0)>=(localIndex.online?.rev??0) ? checkpoint : localIndex
   const save=async()=>{
+    if(!activeSession())throw Error('changed')
     const value=JSON.stringify(index)
     if(durable)await durable.write(value)
+    if(!activeSession())throw Error('changed')
     if(!durable||store.getItem(indexKey)!==value)store.setItem(indexKey,value)
   }
   if(durable)await save()
@@ -133,6 +139,7 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   if(!handoff&&windows?.allowProbe&&index.online&&!index.creating&&
     !Object.values(index.units).some(link=>link.receiving)&&windows.watch.matches(signature,index.online.rev)){
     const rev=await windows.probe(index.online.rev)
+    if(!activeSession())return 'waiting'
     // A save or reconnect can invalidate the catalogue while this probe
     // is waiting. The server only confirmed the old revision.
     if(newerPosition()||!windows.watch.matches(signature,index.online.rev))return 'retry'
@@ -232,7 +239,9 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   if(windows&&!(handoff&&resume))payload.windowsAutomatic=true
   if(!pages)checkSize(records,resume,!!windows,large)
   if(Object.keys(reuse).length)payload.reuse=reuse
+  if(!activeSession())return 'waiting'
   const result=await exchange(payload)
+  if(!activeSession())return 'waiting'
   if(result&&'need' in result){
     if(!canApply())return 'waiting'
     if(!result.need.length||result.need.some(id=>!reuse[id]))throw Error('invalid-response')
@@ -246,6 +255,7 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
       await save()
     }
     if(newerPosition())return 'retry'
+    if(!activeSession())return 'waiting'
     if(index.online&&resume)acknowledged()
     if(index.online)windows?.watch.confirm(signature,index.online.rev)
     return 'synced'
@@ -254,7 +264,7 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   if(!next.online||next.mode!=='novel')throw Error('invalid-response')
   if(result.updated){
     if(!canApply())return 'waiting'
-    const guard=()=>{if(!canApply())throw Error('changed')}
+    const guard=()=>{if(!activeSession()||!canApply())throw Error('changed')}
     // A later catalog row must not override a validated writing position.
     // Stage navigation until every chapter has actually reached disk.
     const selected=new Map<string,string>()
@@ -374,6 +384,7 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   }else delete index.hints
   index.online=next.online
   await save()
+  if(!activeSession())return 'waiting'
   if(result.conflict)return 'conflict'
   if(retry||newerPosition())return 'retry'
   if(resume)acknowledged()

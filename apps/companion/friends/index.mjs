@@ -250,6 +250,11 @@ function fitDraft(el,previous,mount=false){
  const value=el.value,empty=!value.trim()
  const top=mount?0:el.scrollTop,tail=el.selectionStart===value.length
  const lines=value.includes('\n')
+ // Three hard lines can wrap to five at phone width. Keep the same cap
+ // through the IME resize and the incremental tail path.
+ const android=typeof window.MaguaNative?.chatFrame==='function'
+ const limit=android?130:112
+ bar.classList.toggle('androidDraft',android)
  bar.classList.toggle('emptyDraft',empty)
  bar.querySelector('[data-act="send"]').disabled=composing||empty
  // Pinyin candidates replace an existing span, often in the middle of a
@@ -260,14 +265,14 @@ function fitDraft(el,previous,mount=false){
  if(tail&&previous&&value.startsWith(previous)&&bar.classList.contains('longLine')){
    const height=el.scrollHeight
    if(height>el.clientHeight){
-     const next=Math.min(112,height+2)+'px'
+     const next=Math.min(limit,height+2)+'px'
      if(el.style.height!==next)el.style.height=next
      if(!composing)el.scrollTop=height
    }
    return
  }
  bar.classList.toggle('longLine',lines)
- const height=measureDraft(el,112,h=>{if(h>48)bar.classList.add('longLine')})
+ const height=measureDraft(el,limit,h=>{if(h>48)bar.classList.add('longLine')})
  if(!composing)el.scrollTop=tail?height:top
  // Measuring soft wraps can clamp the thread scroll offset. When the draft
  // returns to its old height ResizeObserver won't see the intermediate size.
@@ -389,8 +394,53 @@ function restoreMacReading(position){
 }
 // A tap queued on the home page must not open the keyboard over the old
 // surface. Keep a single focus request tied to this input and this visit.
+// During a turn Android can deliver a full landscape frame before the
+// resized IME frame. Arm the CSS constraint in portrait, before that frame.
+function allowForLandscape(shortSide){
+ app.style.setProperty('--rotated-draft',Math.max(116,Math.round(shortSide*.36))+'px')
+ app.setAttribute('data-docked','')
+}
+function clearLandscape(){
+ app.style.removeProperty('--rotated-draft')
+ app.removeAttribute('data-docked')
+}
+let stopWatchingDraft
+function watchDraftSize(input){
+ if(stopWatchingDraft||innerWidth>=480||innerHeight<=innerWidth)return
+ const width=innerWidth,full=innerHeight
+ let timer
+ const stop=()=>{
+   clearTimeout(timer)
+   clearLandscape()
+   window.removeEventListener('resize',size)
+   input.removeEventListener('blur',stop)
+   stopWatchingDraft=undefined
+ }
+ const size=()=>{
+   if(innerWidth===width){
+     if(innerHeight>=full-84){
+       clearLandscape()
+       return
+     }
+     allowForLandscape(width)
+   }else if(!app.hasAttribute('data-docked')||innerWidth<480||innerHeight<width*.7||innerHeight>width+16){
+     stop()
+   }else if(!timer){
+     // The IME may close during rotation. A missing second resize must
+     // not constrain the room indefinitely. No delay before editing.
+     timer=setTimeout(stop,1500)
+   }
+ }
+ stopWatchingDraft=stop
+ window.addEventListener('resize',size)
+ input.addEventListener('blur',stop)
+}
+if(compactChat)root.addEventListener('focusin',event=>{
+ if(event.target.id==='draft'&&typeof window.MaguaNative?.chatFrame==='function')watchDraftSize(event.target)
+})
 let openingDraft,releaseSpace
 function clearSpace(){
+ stopWatchingDraft?.()
  releaseSpace?.()
 }
 function withinDraft(input,request){
@@ -404,23 +454,43 @@ function withinDraft(input,request){
 function stageDraft(pending,request){
  if(!withinDraft(pending.input,request))return
  pending.focus=true
- if(pending.staged||innerHeight<innerWidth||innerHeight<420)return
+ const height=innerHeight,width=innerWidth
+ const wide=width>=480&&height>=260&&height<=496&&width>height
+ if(pending.staged||(!wide&&(height<width||height<420)))return
  pending.staged=true
- const height=innerHeight
+ // The first IME show can take longer than 1.2s even for an empty draft.
+ // Ignore early resize notifications until the viewport actually changes.
+ const resized=()=>{
+   if(innerHeight!==height||innerWidth!==width)restore()
+ }
+ // During IME handover the first tap can still belong to the WebView.
+ // A press on the empty strip below this room must not blur its editor.
+ // Never capture an actual control or try to guess a missing character.
+ const protect=e=>{
+   if(releaseSpace!==restore||innerHeight!==height||e.composedPath()[0]!==root.host)return
+   const point=e.touches?e.touches.length===1&&e.touches[0]:e
+   if(point&&point.clientY>=app.getBoundingClientRect().bottom&&e.cancelable)e.preventDefault()
+ }
  const restore=()=>{
    if(releaseSpace!==restore)return
    releaseSpace=undefined
-   app.style.removeProperty('max-height')
-   window.removeEventListener('resize',restore)
+   if(wide)clearLandscape()
+   else app.style.removeProperty('max-height')
+   window.removeEventListener('resize',resized)
+   root.host.removeEventListener('touchstart',protect,true)
+   root.host.removeEventListener('mousedown',protect,true)
    pending.input.removeEventListener('blur',restore)
    clearTimeout(pending.timer)
  }
  releaseSpace=restore
- window.addEventListener('resize',restore)
+ window.addEventListener('resize',resized)
+ root.host.addEventListener('touchstart',protect,{capture:true,passive:false})
+ root.host.addEventListener('mousedown',protect,true)
  pending.input.addEventListener('blur',restore)
  // Leave room for the docked keyboard and its candidates. The actual
  // keyboard height wins on resize. Floating keyboards may never resize.
- app.style.maxHeight=Math.round(height*.54)+'px'
+ if(wide)allowForLandscape(height)
+ else app.style.maxHeight=Math.round(height*.54)+'px'
  pending.restore=restore
  // If a direct tap arrives after the native frame request, let the resized
  // layout paint concurrently. Do not serialize a second native round trip.
@@ -467,7 +537,9 @@ async function presentDraft(input){
      if(pending.focus&&input.isConnected&&input===$('#draft')&&root.activeElement!==input)focusDraft()
    }
    if(pending.restore&&releaseSpace===pending.restore){
-     if(root.activeElement===input)pending.timer=setTimeout(pending.restore,1200)
+     // Floating keyboards can leave the viewport unchanged. Limit the
+     // reservation only, without delaying focus or composition.
+     if(root.activeElement===input)pending.timer=setTimeout(pending.restore,3000)
      else pending.restore()
    }
  }

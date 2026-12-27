@@ -1,4 +1,14 @@
+import { countWords } from '@magua/novel-core'
 import { editChapterView, type ChapterView } from './windows-chapter-view.ts'
+
+// Include one neighbour on either side. An edit can join or split a surrogate pair.
+// The immutable source and the edit are the same ones used for undo.
+function afterEdit(text: string, at: number, removed: string, inserted: string, words?: number) {
+  if (words === undefined) return
+  const left = text.charAt(at - 1)
+  const right = text.charAt(at + removed.length)
+  return words - countWords(left + removed + right) + countWords(left + inserted + right)
+}
 
 interface Edit {
   at: number
@@ -18,12 +28,19 @@ const cost = (edit: Edit) => edit.removed.length + edit.inserted.length
 /** Owned by one mounted Windows chapter. A different source invalidates both
  * stacks, even if the replacement happens to contain the same nearby words. */
 export class WindowsChapterHistory {
+  private words: number | undefined
+
+  wordCount(text: string) {
+    return text === this.current ? this.words : undefined
+  }
+
   private current: string | undefined
   private readonly past: Edit[] = []
   private readonly future: Edit[] = []
   private units = 0
 
   clear() {
+    this.words = undefined
     this.current = undefined
     this.past.length = 0
     this.future.length = 0
@@ -36,7 +53,7 @@ export class WindowsChapterHistory {
 
   /** Treat each completed composition or replacement as a single edit.
    * typedAt is supplied only for ordinary contiguous keyboard inserts. */
-  edit(text: string, view: ChapterView, shown: string, value: string, caret: number, typedAt?: number) {
+  edit(text: string, view: ChapterView, shown: string, value: string, caret: number, typedAt?: number, words?: number) {
     this.observe(text)
     if (shown === value) return text
     const next = editChapterView(text, view, shown, value)
@@ -54,6 +71,7 @@ export class WindowsChapterHistory {
       removed: own(shown.slice(left, shown.length - right)),
       inserted: own(value.slice(left, value.length - right)),
     }
+    this.words = afterEdit(text, change.at, change.removed, change.inserted, words)
     if (typedAt !== undefined && !change.removed && change.inserted.length <= 2) change.typedAt = typedAt
 
     for (const edit of this.future) this.units -= cost(edit)
@@ -90,6 +108,7 @@ export class WindowsChapterHistory {
       return
     }
     const next = text.slice(0, edit.at) + after + text.slice(edit.at + before.length)
+    this.words = afterEdit(text, edit.at, before, after, this.words)
     source.pop()
     dest.push(edit)
     this.current = next

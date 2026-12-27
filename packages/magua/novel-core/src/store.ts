@@ -14,7 +14,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { access, appendFile, lstat, mkdir, open as openFile, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { isDeepStrictEqual, promisify } from 'node:util'
-import { deflateRaw, inflateRawSync } from 'node:zlib'
+import { constants as zlib, deflateRaw, inflateRawSync } from 'node:zlib'
 import { NovelConflictError, NovelError, NovelNotFoundError } from './errors.ts'
 import { checkCanonEntries, checkChapterDateOrder, isFanficBranchId } from './canon-check.ts'
 import {
@@ -515,6 +515,78 @@ function isCommitJournal(value: unknown): value is CommitJournal {
     && (value.snapshot === undefined || isRevisionSnapshot(value.snapshot))
 }
 
+interface PageEdit {
+  baseRevision: number
+  index: number
+  start: number
+  end: number
+  tag: string
+  text: string
+}
+
+const pageWidth = 32768
+const pageEdge = 4096
+function pageCut(window: string, from: number, total: number, at: number) {
+  if (at <= 0 || at >= total) return Math.min(total, at)
+  const begin = at - from - pageEdge
+  const around = window.slice(begin, begin + 2 * pageEdge)
+  const segment = new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(around).containing(pageEdge)
+  return at - pageEdge + (segment?.index ?? pageEdge)
+}
+
+function replacePage(content: string, edit: PageEdit) {
+  const { index, start, end, text, tag } = edit
+  if (!Number.isSafeInteger(index) || index < 0 || index * pageWidth >= content.length ||
+      typeof text !== 'string' || text.length > 65536 ||
+      start !== pageCut(content, 0, content.length, index * pageWidth) ||
+      end !== pageCut(content, 0, content.length, (index + 1) * pageWidth) ||
+      tag !== pieceHash(content)) throw damaged()
+  return content.slice(0, start) + text + content.slice(end)
+}
+
+interface DraftProof { size: number; blocks: string[] }
+
+function matchesReview(content: string, reviewed: string | DraftProof): boolean {
+  if (typeof reviewed === 'string') return content === reviewed
+  if (!reviewed || reviewed.size !== content.length || !Array.isArray(reviewed.blocks) ||
+      reviewed.blocks.length !== Math.ceil(content.length / PIECE_SIZE)) return false
+  for (let i = 0; i < content.length; i += PIECE_SIZE) {
+    if (pieceHash(content.slice(i, i + PIECE_SIZE)) !== reviewed.blocks[i / PIECE_SIZE]) return false
+  }
+  return true
+}
+
+interface AuthorEdit {
+  baseRevision: number
+  size: number
+  blocks: string[]
+  changes: { start: number; end: number; text: string }[]
+}
+
+// Bind every offset to exact original UTF-16 units, including unpaired surrogates.
+// Validate before creating any snapshot. Never retry a rejected edit as a full write.
+function applyAuthorEdit(base: string, edit: AuthorEdit): string {
+  if (edit.size !== base.length || base.length < 1_000_000 ||
+      edit.blocks.length !== Math.ceil(base.length / PIECE_SIZE) ||
+      !edit.changes.length || edit.changes.length > 64) throw damaged()
+  for (let i = 0; i < base.length; i += PIECE_SIZE) {
+    if (pieceHash(base.slice(i, i + PIECE_SIZE)) !== edit.blocks[i / PIECE_SIZE]) throw damaged()
+  }
+  let at = 0
+  let inserted = 0
+  const parts: string[] = []
+  for (const { start, end, text } of edit.changes) {
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||
+        start < at || end < start || end > base.length || typeof text !== 'string') throw damaged()
+    inserted += text.length
+    if (inserted > 65536) throw damaged()
+    parts.push(base.slice(at, start), text)
+    at = end
+  }
+  parts.push(base.slice(at))
+  return parts.join('')
+}
+
 // Large chapters and their history share immutable, chapter-local pieces.
 // The on-disk content is an object, never an empty or truncated string that
 // an older library could mistake for editable prose. Backups expand to text.
@@ -551,10 +623,26 @@ function isPacked(value: unknown): value is PackedText {
   return total === value.length && total <= 0x1fffffe8
 }
 
+// The browser imports pure helpers from this module. Keep zlib host-only.
+const makeCompressor = () => promisify(deflateRaw)
+let compressor: ReturnType<typeof makeCompressor> | undefined
 async function encodePiece(text: string): Promise<string> {
-  // Keep Node compression out of the browser bundle that imports countWords.
-  const compressPiece = promisify(deflateRaw)
-  const bytes = await compressPiece(Buffer.from(text, 'utf16le'), { level: 1 })
+  const raw = Buffer.from(text, 'utf16le')
+  const compress = compressor ??= makeCompressor()
+  // A long block with little repetition spends most of its time searching
+  // for matches. Sample several regions, keeping ordinary prose, whitespace
+  // and short edits on the regular deflater. Both paths are raw DEFLATE.
+  let strategy = zlib.Z_DEFAULT_STRATEGY
+  if (raw.length >= 128 * 1024) {
+    const sample = Buffer.allocUnsafe(8192)
+    for (let i = 0; i < 4; i++) {
+      const start = Math.floor((raw.length - 2048) * i / 6) * 2
+      raw.copy(sample, i * 2048, start, start + 2048)
+    }
+    const trial = await compress(sample, { level: 1 })
+    if (trial.length > sample.length * 0.84) strategy = zlib.Z_HUFFMAN_ONLY
+  }
+  const bytes = await compress(raw, { level: 1, strategy })
   return bytes.toString('base64')
 }
 
@@ -584,18 +672,29 @@ async function pieceCopy(file: string, piece: Piece, cache?: DecodedPieces): Pro
   return undefined
 }
 
-async function expandProse(value: unknown, directory: string, cache?: DecodedPieces): Promise<unknown> {
+const openedPieces = new WeakMap<PackedText, EditHead['stamps']>()
+
+async function expandProse(value: unknown, directory: string, cache?: DecodedPieces, capture = false): Promise<unknown> {
   if (!isRecord(value) || typeof value.content === 'string') return value
   const packed = value.content
   if (!isPacked(packed)) throw damaged()
   const fallback = new Map<string, string>()
+  // Only the current editor may reuse an inspection. Read the stamp before
+  // verifying bytes. Any later replacement forces revalidation on save.
+  const stamps: EditHead['stamps'] | undefined = capture && packed.length <= 8 * 1024 * 1024 &&
+    packed.pieces.length <= 128 ? new Map() : undefined
   const parts: string[] = []
   // Limit simultaneous reads even for very large chapters.
   for (let i = 0; i < packed.pieces.length; i += 4) {
     parts.push(...await Promise.all(packed.pieces.slice(i, i + 4).map(async piece => {
       const path = join(directory, 'blocks', piece.hash)
+      const checked = performance.now()
+      const stamp = stamps && await pieceStamp(path + '.a').catch(() => undefined)
       const first = await pieceCopy(path + '.a', piece, cache)
-      if (first !== undefined) return first
+      if (first !== undefined) {
+        if (stamp) stamps?.set(piece.hash, { stamp, checked })
+        return first
+      }
       const second = await pieceCopy(path + '.b', piece, cache)
       if (second === undefined) throw damaged()
       fallback.set(piece.hash, second)
@@ -606,6 +705,7 @@ async function expandProse(value: unknown, directory: string, cache?: DecodedPie
   if (content.length !== packed.length || pieceHash(content) !== packed.hash) throw damaged()
   if (typeof value.contentHash === 'string' && hashContent(content) !== value.contentHash) throw damaged()
   if (fallback.size) repairOnSave.set(packed, fallback)
+  else if (stamps) openedPieces.set(packed, stamps)
   const result = { ...value, content }
   layouts.set(result, packed)
   return result
@@ -618,11 +718,14 @@ interface EditHead {
   revision: number
   packed: PackedText
   text: string
-  digest: string
-  stamps: Map<string, string>
-  started: number
+  digest?: string
+  stamps: Map<string, { stamp: string; checked: number }>
 }
 
+// Only a digest, never another copy of the text. For a newly written block
+// the first follow-up save still reads disk, but needn't inflate matching
+// bytes. Reads after restart and ordinary reads always decode independently.
+const writtenPieces = new WeakMap<Piece, string>()
 const pieceCounts = new WeakMap<Piece, number>()
 function packedWordCount(text: string, layout: PackedText): number {
   let offset = 0, count = 0
@@ -660,17 +763,33 @@ async function checkedEditHead(raw: unknown, directory: string, head: EditHead):
     if (!unique.has(piece.hash)) unique.set(piece.hash, { piece, offset })
     offset += piece.size
   }
-  const verified = new Map<string, string>()
+  const verified: EditHead['stamps'] = new Map()
+  // Refresh older copies in small groups during continuous writing, so
+  // they don't all expire together. Thirty seconds is still a hard limit.
+  const now = performance.now()
+  const due = [...head.stamps].filter(([hash, item]) => unique.has(hash) && now - item.checked >= 15000)
+  due.sort((a, b) => a[1].checked - b[1].checked)
+  const refresh = new Set(due.slice(0, Math.ceil(unique.size / 12)).map(([hash]) => hash))
   const entries = [...unique.values()]
   for (let i = 0; i < entries.length; i += 8) {
     const results = await Promise.all(entries.slice(i, i + 8).map(async ({ piece, offset }) => {
       const path = join(directory, 'blocks', piece.hash + '.a')
       const stamp = await pieceStamp(path).catch(() => undefined)
-      if (!stamp || stamp !== head.stamps.get(piece.hash)) {
-        const text = await pieceCopy(path, piece)
-        if (text === undefined || !head.text.startsWith(text, offset)) return false
+      const known = head.stamps.get(piece.hash)
+      if (stamp && known?.stamp === stamp && performance.now() - known.checked < 30000 && !refresh.has(piece.hash)) {
+        verified.set(piece.hash, known)
+      } else {
+        const written = writtenPieces.get(piece)
+        if (written) {
+          writtenPieces.delete(piece)
+          const value = await readJson(path).catch(() => undefined)
+          if (typeof value !== 'string' || value.length > 4 * PIECE_SIZE || hashContent(value) !== written) return false
+        } else {
+          const text = await pieceCopy(path, piece)
+          if (text === undefined || !head.text.startsWith(text, offset)) return false
+        }
+        if (stamp) verified.set(piece.hash, { stamp, checked: now })
       }
-      if (stamp) verified.set(piece.hash, stamp)
       return true
     }))
     if (results.includes(false)) return
@@ -683,6 +802,7 @@ async function checkedEditHead(raw: unknown, directory: string, head: EditHead):
 }
 
 interface ConversionPreparation {
+  start?: () => void
   file: string
   revision: number
   encoded: Map<string, string>
@@ -769,6 +889,29 @@ async function persistProse(
       start += size
     }
   }
+  // Two or more edits can leave most of the middle intact, but shifted.
+  // Search only a small window at each old offset, never the remaining
+  // chapter. Reuse requires an exact match against the verified prior text.
+  // Larger shifts and very fragmented layouts take the normal span path.
+  if (prior !== undefined && right - left >= 3 && source.length <= 128 &&
+      content.length <= 8 * 1024 * 1024 && Math.abs(shift) <= min) {
+    let offset = start + source[left]!.size
+    for (let i = left + 1; i < right - 1; i++) {
+      const piece = source[i]!
+      const from = Math.max(start, offset - min)
+      const to = Math.min(end, offset + piece.size + min)
+      const old = prior.slice(offset, offset + piece.size)
+      offset += piece.size
+      if (piece.size < min || to - from < piece.size) continue
+      const index = content.slice(from, to).indexOf(old)
+      if (index < 0) continue
+      const at = from + index
+      if ((at !== start && at - start < min) || end - at - piece.size < min) continue
+      span(at)
+      pieces.push(piece)
+      start += piece.size
+    }
+  }
   // Keep a small working span around a localized change. Edits in the
   // same paragraph then retain both cold sides. Never split tiny pieces
   // indefinitely or exceed the old reader's directory limit.
@@ -793,16 +936,16 @@ async function persistProse(
     const path = join(root, piece.hash)
     // Only an exclusively created directory can have no older copies.
     // A retry after a short write must check both existing copies.
-    const targets: string[] = []
-    for (const suffix of ['.a', '.b']) {
-      if (fresh || await pieceCopy(path + suffix, piece) !== text) targets.push(path + suffix)
-    }
+    const files = [path + '.a', path + '.b']
+    const copiesOnDisk = fresh ? [] : await Promise.all(files.map(file => pieceCopy(file, piece)))
+    const targets = files.filter((_, i) => copiesOnDisk[i] !== text)
     if (!targets.length) return
     // The key was recomputed from the current on-disk base. Never use
     // offsets or revision alone to select speculative compressed bytes.
     const encoded = prepared?.get(piece.hash) ?? await encodePiece(text)
     const copies = await Promise.allSettled(targets.map(file => writeJson(file, encoded, true)))
     for (const result of copies) if (result.status === 'rejected') throw result.reason
+    if (targets.includes(files[0]!)) writtenPieces.set(piece, hashContent(encoded))
   }
   // Three workers, at most six durable writes. Drain every in-flight
   // operation before releasing the lock, even on a partial ENOSPC.
@@ -1275,13 +1418,14 @@ export class NovelLibrary {
     file: string
     stamp: string
     result: Promise<Chapter>
+    history: boolean
     timer?: ReturnType<typeof setTimeout>
   }
 
-  private async inspectChapter(bookId: string, chapterId: string): Promise<Chapter> {
+  private async inspectChapter(bookId: string, chapterId: string, history = false): Promise<Chapter> {
     const book = await this.requireBook(bookId)
     const file = this.chapterFile(bookId, chapterId)
-    const fresh = () => this.readBookChapter(book, chapterId)
+    const fresh = () => this.readBookChapter(book, chapterId, undefined, !history)
     if (!book.chapterIds.includes(chapterId)) return fresh()
     const stamp = async () => {
       const s = await stat(file, { bigint: true }).catch(() => undefined)
@@ -1292,15 +1436,20 @@ export class NovelLibrary {
     const previous = this.inspection
     if (key && previous?.file === file && previous.stamp === key) {
       const chapter = await previous.result
+      // History, undo and redo may overlap on the same immutable head. A packed
+      // entry is removed as soon as it resolves. Only readers that already
+      // joined this in-flight inspection can use it. Never reuse a finished
+      // result for packed prose or trust the manifest stamp on a later call.
+      const joinedHistory = history && previous.history && layouts.has(chapter)
       // A replacement during the first read invalidates its followers too.
-      if (key !== await stamp() || previous !== this.inspection ||
+      if (key !== await stamp() || (!joinedHistory && previous !== this.inspection) ||
           Object.values(chapter).some(value => value !== null && typeof value === 'object')) return fresh()
       return { ...chapter }
     }
     clearTimeout(previous?.timer)
     this.inspection = undefined
     if (!key) return fresh()
-    const entry: NonNullable<NovelLibrary['inspection']> = { file, stamp: key, result: fresh() }
+    const entry: NonNullable<NovelLibrary['inspection']> = { file, stamp: key, result: fresh(), history }
     this.inspection = entry
     try {
       const chapter = await entry.result
@@ -1333,9 +1482,12 @@ export class NovelLibrary {
     }
     if (this.conversion?.file === file && this.conversion.revision === revision) return
     this.stopConversion()
-    const plan = this.conversion = { file, revision, encoded: new Map<string, string>() }
-    this.conversionTimer = setTimeout(() => {
-      if (this.conversion !== plan) return
+    const plan: ConversionPreparation = { file, revision, encoded: new Map() }
+    this.conversion = plan
+    plan.start = () => {
+      if (this.conversion !== plan || !plan.start) return
+      delete plan.start
+      clearTimeout(this.conversionTimer)
       this.conversionTimer = setTimeout(() => {
         if (this.conversion === plan) this.conversion = undefined
       }, 45000)
@@ -1343,7 +1495,8 @@ export class NovelLibrary {
       void prepareConversion(content, plan.encoded, () => this.conversion === plan).catch(() => {
         if (this.conversion === plan) this.stopConversion()
       })
-    }, 500)
+    }
+    this.conversionTimer = setTimeout(plan.start, 180)
     this.conversionTimer.unref()
   }
 
@@ -1461,14 +1614,14 @@ export class NovelLibrary {
   }
 
   /** Reuse the same book snapshot for every member of a whole-book scan. */
-  private async readBookChapter(book: Book, chapterId: string, head?: EditHead): Promise<Chapter> {
+  private async readBookChapter(book: Book, chapterId: string, head?: EditHead, capture = false): Promise<Chapter> {
     const bookId = book.id
     const file = this.chapterFile(bookId, chapterId)
     const raw = book.chapterIds.includes(chapterId) ? await readJson(file) : null
     const directory = this.snapshotsDir(bookId, chapterId)
-    const warm = head && head.file === file && performance.now() - head.started < 30000
+    const warm = head && head.file === file
       ? await checkedEditHead(raw, directory, head) : undefined
-    const value = warm ?? await expandProse(raw, directory)
+    const value = warm ?? await expandProse(raw, directory, undefined, capture)
     if (value === null || !isChapter(value) || value.bookId !== bookId || value.id !== chapterId) {
       throw new NovelNotFoundError('CHAPTER_NOT_FOUND', `Chapter ${chapterId} does not exist in book ${bookId}`)
     }
@@ -1534,14 +1687,14 @@ export class NovelLibrary {
   }
 
   /** Called only under the library mutex. Stale drafts may still be explicitly discarded. */
-  private async reviewedDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string) {
+  private async reviewedDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string | DraftProof) {
     if (typeof chapterId !== 'string' || !chapterId.trim() || !Number.isSafeInteger(baseRevision) || baseRevision < 1) {
       throw new NovelError('INVALID_INPUT', 'Reopen the draft and confirm its chapter and base revision')
     }
     const book = await this.requireBook(bookId)
     const draft = await this.requireDraft(bookId, draftId)
     if (draft.chapterId !== chapterId || draft.baseRevision !== baseRevision
-      || draft.content !== reviewedContent || !book.chapterIds.includes(chapterId)) {
+      || !matchesReview(draft.content, reviewedContent) || !book.chapterIds.includes(chapterId)) {
       throw new NovelError('INVALID_INPUT', 'Draft target changed. Reopen the chapter and review the draft again')
     }
     if (draft.status !== 'proposed') {
@@ -3153,6 +3306,77 @@ export class NovelLibrary {
   }
 
   /**
+   * Read-only page, independent of the editable head, history and conversion cache.
+   * The extra context gives adjacent pages identical UTF-16/grapheme cuts.
+   */
+  async readChapterPage(bookId: string, chapterId: string, revision: number, page: number) {
+    assertSafeId(chapterId, 'chapterId')
+    const { tag: _, ...pageData } = await this.inspectPage(bookId, chapterId, revision, page, 0)
+    return pageData
+  }
+
+  /** A preview is never a writable Chapter. History uses the same bounded reader.
+   * history=0 selects the current chapter, otherwise pin both head and old version. */
+  async inspectPage(bookId: string, chapterId: string, revision: number, page: number, history: number) {
+    assertSafeId(chapterId, 'chapterId')
+    const width = pageWidth
+    const edge = pageEdge
+    if (!Number.isSafeInteger(history) || history < 0 || history >= revision) throw damaged()
+    if (!Number.isSafeInteger(page) || page < -1 || !Number.isSafeInteger(revision)) throw damaged()
+    return this.withPublishedBook(bookId, async () => {
+      const book = await this.requireBook(bookId)
+      const raw = book.chapterIds.includes(chapterId) ? await readJson(this.chapterFile(bookId, chapterId)) : null
+      if (!isRecord(raw) || !isChapter({ ...raw, content: '' }) || raw.bookId !== bookId || raw.id !== chapterId) {
+        throw new NovelNotFoundError('CHAPTER_NOT_FOUND', 'Chapter missing from selected book')
+      }
+      if (raw.revision !== revision) throw new NovelConflictError('Chapter changed during preview', Number(raw.revision))
+      let data = raw.content
+      if (history) {
+        const records = await this.readRevisionRecords(bookId, chapterId)
+        const expected = records.find(item => item.revision === history)?.contentHash
+        const following = records.find(item => item.revision === history + 1)?.previousContentHash
+        let snapshot = await readJson(this.snapshotFile(bookId, chapterId, history))
+        let version = history
+        if (snapshot == null) {
+          version++
+          snapshot = await readJson(this.authorSnapshotFile(bookId, chapterId, version))
+        }
+        if (!isRecord(snapshot) || !isRevisionSnapshot({ ...snapshot, content: '' }) ||
+            snapshot.bookId !== bookId || snapshot.chapterId !== chapterId || snapshot.revision !== version ||
+            (following ?? expected) !== snapshot.contentHash) throw damaged()
+        data = snapshot.content
+        if (typeof data === 'string' && hashContent(data) !== snapshot.contentHash) throw damaged()
+      }
+      if (typeof data !== 'string' && !isPacked(data)) throw damaged()
+      const total = data.length
+      const last = Math.max(0, Math.ceil(total / width) - 1)
+      const index = page === -1 ? last : page
+      if (index > last) throw damaged()
+      const from = Math.max(0, index * width - edge)
+      const until = Math.min(total, (index + 1) * width + edge)
+      let window = ''
+      if (typeof data === 'string') window = data.slice(from, until)
+      else {
+        let pos = 0
+        for (const piece of data.pieces) {
+          if (pos >= until) break
+          if (pos + piece.size > from) {
+            const file = join(this.snapshotsDir(bookId, chapterId), 'blocks', piece.hash)
+            const text = await pieceCopy(file + '.a', piece) ?? await pieceCopy(file + '.b', piece)
+            if (text === undefined) throw damaged()
+            window += text.slice(Math.max(0, from - pos), until - pos)
+          }
+          pos += piece.size
+        }
+      }
+      const start = pageCut(window, from, total, index * width)
+      const end = pageCut(window, from, total, (index + 1) * width)
+      const tag = history ? '' : typeof data === 'string' ? pieceHash(data) : data.hash
+      return { bookId, chapterId, revision, index, last, start, end, total, tag, text: window.slice(start - from, end - from) }
+    })
+  }
+
+  /**
    * Read one chapter with prose.
    * @param bookId - book id.
    * @param chapterId - chapter id.
@@ -3161,6 +3385,15 @@ export class NovelLibrary {
   async readChapter(bookId: string, chapterId: string): Promise<Chapter> {
     const chapter = await this.inspectChapter(bookId, chapterId)
     this.offerConversion(chapter)
+    const packed = layouts.get(chapter)
+    const stamps = packed && openedPieces.get(packed)
+    if (packed && stamps) {
+      this.rememberEdit({ file: this.chapterFile(bookId, chapterId), revision: chapter.revision,
+        packed, text: chapter.content, stamps })
+    } else {
+      this.editHead = undefined
+      clearTimeout(this.piecesUntil)
+    }
     return chapter
   }
 
@@ -3396,21 +3629,63 @@ export class NovelLibrary {
    * @returns the new chapter revision.
    */
   async writeChapter(bookId: string, chapterId: string, input: WriteChapterInput): Promise<Chapter> {
+    if (typeof input.content !== 'string') throw damaged()
+    return this.writeProse(bookId, chapterId, input)
+  }
+
+  /** Submit bounded changes against an exact author baseline. */
+  async writeChapterEdit(bookId: string, chapterId: string, input: AuthorEdit): Promise<Chapter> {
+    if (!Array.isArray(input.blocks) || !Array.isArray(input.changes) ||
+        input.blocks.length > MAX_PIECES || input.changes.length > 64) throw damaged()
+    const edit = { size: input.size, blocks: [...input.blocks], baseRevision: input.baseRevision,
+      changes: input.changes.map(({ start, end, text }) => ({ start, end, text })) }
+    return this.writeProse(bookId, chapterId, { source: 'author', baseRevision: edit.baseRevision, edit })
+  }
+
+  /** Save one verified page through the regular author journal and undo path. */
+  async writeChapterPage(bookId: string, chapterId: string, input: PageEdit) {
+    const page = { ...input }
+    const saved = await this.writeProse(bookId, chapterId,
+      { source: 'author', baseRevision: page.baseRevision, page })
+    const { content, ...chapter } = saved
+    return { chapter, start: page.start, text: content.slice(page.start, page.start + page.text.length) }
+  }
+
+  private async writeProse(bookId: string, chapterId: string,
+    input: WriteChapterInput | { source: 'author'; baseRevision: number; edit: AuthorEdit }
+      | { source: 'author'; baseRevision: number; page: PageEdit }): Promise<Chapter> {
+    // Capture primitives before waiting for the lock. The caller may reuse a
+    // pending autosave request while compression or journal publication runs.
+    const { source, baseRevision } = input
+    const full = 'content' in input ? input.content : undefined
+    const page = 'page' in input && !('content' in input) ? input.page : undefined
+    const edits = 'edit' in input && !('content' in input) ? input.edit : undefined
     return this.withSettledBook(bookId, async () => {
       const book = await this.requireBook(bookId)
       const plan = this.conversion
-      this.stopConversion()
-      const head = input.source === 'author' ? this.editHead : undefined
+      if (source === 'author' && plan?.file === this.chapterFile(bookId, chapterId) && plan.revision === baseRevision) {
+        // Overlap an immediate save with the mandatory disk read. Never wait
+        // for speculation, nor substitute the opened DTO for the on-disk base.
+        plan.start?.()
+      }
+      const head = source === 'author' ? this.editHead : undefined
       this.editHead = undefined
-      const chapter = await this.readBookChapter(book, chapterId, head)
+      let chapter: Chapter
+      try {
+        chapter = await this.readBookChapter(book, chapterId, head, source === 'author')
+      } finally {
+        if (this.conversion === plan) this.stopConversion()
+      }
       const reused = head && layouts.get(chapter) === head.packed ? head : undefined
-      if (input.baseRevision !== chapter.revision) {
+      if (baseRevision !== chapter.revision) {
         throw new NovelConflictError(
           `Chapter ${chapterId} is at revision ${chapter.revision}; re-read before writing`,
           chapter.revision,
         )
       }
-      if (input.source === 'author' && input.content !== chapter.content) {
+      const requested = page ? replacePage(chapter.content, page) : edits ? applyAuthorEdit(chapter.content, edits) : full
+      if (typeof requested !== 'string') throw damaged()
+      if (source === 'author' && requested !== chapter.content) {
         const revision = chapter.revision + 1
         const snapshot: RevisionSnapshot = {
           version: 1,
@@ -3424,9 +3699,9 @@ export class NovelLibrary {
         const file = this.authorSnapshotFile(bookId, chapter.id, revision)
         await mkdir(dirname(file), { recursive: true })
         // Compact recovery relies on this independent durable previous version.
-        const compact = chapter.content.length >= 262144 && input.content.length >= 262144
+        const compact = chapter.content.length >= 262144 && requested.length >= 262144
         const packed = layouts.get(chapter)
-        if (packed || (chapter.content.length >= PACK_AT && input.content.length >= PACK_AT)) {
+        if (packed || (chapter.content.length >= PACK_AT && requested.length >= PACK_AT)) {
           const prepared = plan?.file === this.chapterFile(bookId, chapterId) && plan.revision === chapter.revision
             ? plan.encoded : undefined
           const content = packed ?? await persistProse(dirname(file), chapter.content, undefined, undefined, prepared)
@@ -3435,9 +3710,9 @@ export class NovelLibrary {
         } else {
           await writeJson(file, snapshot, compact)
         }
-        return this.commit(book, chapter, input.content, input.source, { authorBase: snapshot, reused })
+        return this.commit(book, chapter, requested, source, { authorBase: snapshot, reused })
       }
-      return this.commit(book, chapter, input.content, input.source)
+      return this.commit(book, chapter, requested, source)
     })
   }
 
@@ -3534,8 +3809,7 @@ export class NovelLibrary {
       if (options.authorBase && packed && content.length <= 8 * 1024 * 1024 && packed.pieces.length <= 128) {
         this.rememberEdit({
           file: this.chapterFile(book.id, chapter.id), revision, packed, text: content,
-          digest: record.contentHash, stamps: options.reused?.stamps ?? new Map(),
-          started: options.reused?.started ?? performance.now(),
+          digest: record.contentHash, stamps: options.reused?.stamps ?? (layout && openedPieces.get(layout)) ?? new Map(),
         })
       }
       return saved
@@ -3735,7 +4009,8 @@ export class NovelLibrary {
    * @param reviewedContent - exact candidate text displayed for this decision.
    * @returns committed chapter and updated draft.
    */
-  async applyDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string): Promise<{ chapter: Chapter; draft: Draft }> {
+  async applyDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string | DraftProof): Promise<{ chapter: Chapter; draft: Draft }> {
+    if (typeof reviewedContent !== 'string') reviewedContent = { size: reviewedContent.size, blocks: [...reviewedContent.blocks] }
     return this.withSettledBook(bookId, async () => {
       const { book, chapter, draft } = await this.reviewedDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)
       if (draft.baseRevision !== chapter.revision) {
@@ -3812,7 +4087,7 @@ export class NovelLibrary {
    * @returns single and batch availability, target revisions, and a reason when unavailable.
    */
   async undoInfo(bookId: string, chapterId: string): Promise<UndoAvailability> {
-    const chapter = await this.inspectChapter(bookId, chapterId)
+    const chapter = await this.inspectChapter(bookId, chapterId, true)
     const revisions = await this.readRevisionRecords(bookId, chapterId)
     const latest = revisions.find(record => record.revision === chapter.revision)
     if (latest !== undefined && (latest.source === 'undo' || latest.source === 'redo')) {
@@ -4048,7 +4323,7 @@ export class NovelLibrary {
           chapter.revision,
         )
       }
-      const revisions = await this.listRevisions(bookId, chapterId)
+      const revisions = await this.readRevisionRecords(bookId, chapterId)
       const latest = revisions.find(record => record.revision === chapter.revision)
       let authorRevision: number | null = null
       if (latest?.source === 'author') {
@@ -4070,6 +4345,7 @@ export class NovelLibrary {
       const snapshot = await this.readAuthorSnapshot(bookId, chapterId, authorRevision)
       if (snapshot === null) throw new NovelError('INVALID_INPUT', '手写保存没有正文快照，无法撤销')
       const restoredRevision = authorRevision - 1
+      this.verifyHistory(snapshot, restoredRevision, revisions)
       if (authorRevision !== chapter.revision) {
         const redoFile = this.snapshotFile(bookId, chapterId, authorRevision)
         await mkdir(dirname(redoFile), { recursive: true })
@@ -4103,6 +4379,16 @@ export class NovelLibrary {
     })
   }
 
+  private verifyHistory(snapshot: RevisionSnapshot, revision: number, records: RevisionRecord[]) {
+    const expected = records.find(item => item.revision === revision)?.contentHash
+    const following = records.find(item => item.revision === revision + 1)?.previousContentHash
+    // A legacy same-revision replacement can legitimately differ from the
+    // original publication. The next commit records the actual pre-save text.
+    const proof = following ?? expected
+    if (hashContent(snapshot.content) !== snapshot.contentHash ||
+        (proof !== undefined && proof !== snapshot.contentHash)) throw damaged()
+  }
+
   /**
    * Read the prose stored for one earlier revision.
    *
@@ -4123,11 +4409,13 @@ export class NovelLibrary {
     depth = 0,
   ): Promise<string | null> {
     if (depth > 8) return null
+    const revisions = await this.readRevisionRecords(bookId, chapterId)
     const snapshot = await this.readSnapshot(bookId, chapterId, revision)
-    if (snapshot !== null) return snapshot.content
-    const authorSnapshot = await this.readAuthorSnapshot(bookId, chapterId, revision + 1)
-    if (authorSnapshot !== null) return authorSnapshot.content
-    const revisions = await this.listRevisions(bookId, chapterId)
+      ?? await this.readAuthorSnapshot(bookId, chapterId, revision + 1)
+    if (snapshot !== null) {
+      this.verifyHistory(snapshot, revision, revisions)
+      return snapshot.content
+    }
     const record = revisions.find(item => item.revision === revision)
     if (record?.restoredRevision !== undefined
       && (record.source === 'undo' || record.source === 'redo')) {
@@ -4172,7 +4460,7 @@ export class NovelLibrary {
       }
       const content = await this.revisionContent(bookId, chapterId, revision)
       if (content === null) throw new NovelError('INVALID_INPUT', '目标版本没有正文快照，无法恢复')
-      const revisions = await this.listRevisions(bookId, chapterId)
+      const revisions = await this.readRevisionRecords(bookId, chapterId)
       const latest = revisions.find(record => record.revision === chapter.revision)
       const committed = await this.commit(book, chapter, content, 'undo', {
         snapshot: {
@@ -4201,7 +4489,7 @@ export class NovelLibrary {
    * @returns redo availability, the target revision, and a reason when unavailable.
    */
   async redoInfo(bookId: string, chapterId: string): Promise<RedoAvailability> {
-    const chapter = await this.inspectChapter(bookId, chapterId)
+    const chapter = await this.inspectChapter(bookId, chapterId, true)
     const revisions = await this.readRevisionRecords(bookId, chapterId)
     const latest = revisions.find(record => record.revision === chapter.revision)
     const stack = this.redoStack(latest)
@@ -4275,7 +4563,8 @@ export class NovelLibrary {
    * @param reviewedContent - exact candidate text displayed for this decision.
    * @returns the discarded draft.
    */
-  async discardDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string): Promise<Draft> {
+  async discardDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string | DraftProof): Promise<Draft> {
+    if (typeof reviewedContent !== 'string') reviewedContent = { size: reviewedContent.size, blocks: [...reviewedContent.blocks] }
     return this.withSettledBook(bookId, async () => {
       const { draft } = await this.reviewedDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)
       const discarded: DraftFile = { ...draft, status: 'discarded' }
@@ -4353,7 +4642,7 @@ export class NovelLibrary {
    * @returns revision records oldest first.
    */
   async listRevisions(bookId: string, chapterId: string): Promise<RevisionRecord[]> {
-    await this.inspectChapter(bookId, chapterId)
+    await this.inspectChapter(bookId, chapterId, true)
     return this.readRevisionRecords(bookId, chapterId)
   }
 

@@ -421,3 +421,50 @@ for(const [name,create,other] of [['desktop',desktop,mobile],['mobile',mobile,de
   assert.ok(pulled.records[0].units.every(x=>!x.input))
  })
 }
+
+test('a lost desktop commit followed by phone edits and a month offline preserves both continuations exactly once',async t=>{
+  const h=await setup(t,true)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const settle=async (client,shelf)=>{
+    for(let i=0;i<6;i++){
+      const out=await client.sync(shelf,id)
+      if(!out)return shelf
+      shelf=out.next
+      if(!out.retry&&!out.conflict)return shelf
+    }
+    assert.fail('sync did not settle')
+  }
+  const owner=await h.sign(desktop,true)
+  const db=blank(),book=makeBook(2,8)
+  db.records.push(book)
+  const start='夏日🌙\r\n'.repeat(180000)
+  book.units[0].text=start
+  const home=await settle(owner,db)
+  const unit=home.records[0].units[0]
+  unit.text+='桥上。';unit.revision++
+  h.drop(r=>r.action==='syncNovel'&&r.data)
+  await assert.rejects(owner.sync(home,id),/interrupted/)
+  await h.start()
+  const phone=await h.sign(mobile)
+  const view=await settle(phone,blank())
+  const onPhone=view.records[0].units[0]
+  assert.ok(onPhone.text===unit.text)
+  onPhone.text+='回信。';onPhone.revision++
+  view.resume={book:book.id,unit:onPhone.id,revision:onPhone.revision,cursor:onPhone.text.length}
+  await settle(phone,view)
+  unit.text+='归船。';unit.revision++
+  now+=31*86400000
+  await h.start()
+  await assert.rejects(owner.sync(home,id),{code:'ACCOUNT_REAUTH_REQUIRED'})
+  const resumed=await settle(await h.sign(desktop),structuredClone(home))
+  const remote=await settle(await h.sign(mobile),blank())
+  const twice=await settle(await h.sign(desktop),resumed)
+  for(const result of [remote,twice]){
+    const rows=result.records[0].units
+    assert.equal(rows.length,3)
+    for(const end of ['回信。','归船。'])assert.equal(rows.filter(v=>v.text===start+'桥上。'+end).length,1)
+    assert.equal(rows.filter(v=>v.text===book.units[1].text).length,1)
+  }
+  assert.ok(remote.records[0].units.every(v=>!v.input))
+})

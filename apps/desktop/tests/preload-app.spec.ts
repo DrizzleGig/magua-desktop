@@ -371,8 +371,15 @@ it('keeps macOS marked text out of author shortcuts and forwards only known comm
   expect(send('s', { metaKey: true })).toBe(false)
   expect(send('f', { metaKey: true })).toBe(false)
   expect(send('f', { metaKey: true, shiftKey: true })).toBe(true)
+  room.append(input)
+  expect(send('s', { metaKey: true })).toBe(true)
+  input.dataset.maguaPageEditor = ''
+  expect(send('s', { metaKey: true })).toBe(false)
+  expect(send('f', { metaKey: true })).toBe(false)
   room.dataset.space = 'fanfic'
   expect(send('s', { metaKey: true })).toBe(true)
+  delete input.dataset.maguaPageEditor
+  sheet.append(input)
   room.dataset.space = 'novel'
   input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }))
   input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true }))

@@ -741,6 +741,36 @@ export class NovelService {
     return this.requireLibrary().readChapter(bookId, chapterId)
   }
 
+  /** Read a single revision-pinned page without opening an editor. */
+  async readChapterPage(bookId: string, chapterId: string, revision: number, page: number): Promise<{
+    bookId: string; chapterId: string; revision: number; index: number; last: number
+    start: number; end: number; total: number; text: string
+  }> {
+    return this.requireLibrary().readChapterPage(bookId, chapterId, revision, page)
+  }
+
+  /** Read one active or historical page. Only active pages carry an edit tag. */
+  inspectPage(bookId: string, chapterId: string, revision: number, page: number, history: number): Promise<{
+    bookId: string; chapterId: string; revision: number; index: number; last: number
+    start: number; end: number; total: number; text: string; tag: string
+  }> {
+    return this.requireLibrary().inspectPage(bookId, chapterId, revision, page, history)
+  }
+
+  /** Save an active page with the original full-version check. */
+  writeChapterPage(bookId: string, chapterId: string, input: {
+    baseRevision: number; index: number; start: number; end: number; tag: string; text: string
+  }): Promise<{ chapter: Omit<Chapter, 'content'>; start: number; text: string }> {
+    return this.requireLibrary().writeChapterPage(bookId, chapterId, input)
+  }
+
+  /** Commit an author edit through the same serialized library writer. */
+  async writeChapterEdit(bookId: string, chapterId: string, input: {
+    baseRevision: number; size: number; blocks: string[]; changes: { start: number; end: number; text: string }[]
+  }): Promise<Chapter> {
+    return this.requireLibrary().writeChapterEdit(bookId, chapterId, input)
+  }
+
   /**
    * Check a chapter after an uncertain write, including pending book recovery.
    * @param bookId - book that owns the write.
@@ -1135,7 +1165,7 @@ export class NovelService {
    * @param reviewedContent - exact candidate text displayed for this decision.
    * @returns committed chapter and updated draft.
    */
-  async applyDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string): Promise<{ chapter: Chapter; draft: Draft }> {
+  async applyDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string | { size: number; blocks: string[] }): Promise<{ chapter: Chapter; draft: Draft }> {
     return this.requireLibrary().applyDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)
   }
 
@@ -1148,7 +1178,7 @@ export class NovelService {
    * @param reviewedContent - exact candidate text displayed for this decision.
    * @returns the discarded draft.
    */
-  async discardDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string): Promise<Draft> {
+  async discardDraft(bookId: string, draftId: string, chapterId: string, baseRevision: number, reviewedContent: string | { size: number; blocks: string[] }): Promise<Draft> {
     return this.requireLibrary().discardDraft(bookId, draftId, chapterId, baseRevision, reviewedContent)
   }
 

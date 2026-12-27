@@ -1,7 +1,7 @@
 /** A book and chapter selector over the existing revision-aware editor. */
 import { windowsPosition } from './windows-chapter-position.ts'
 import { WindowsChapterHistory } from './windows-chapter-history.ts'
-import { chapterField, chapterView, chapterSlice, editChapterView, turnChapter, largeChapter, type ChapterView } from './windows-chapter-view.ts'
+import { chapterField, chapterView, chapterSlice, editChapterView, turnChapter, reviewPage, largeChapter, type ChapterView } from './windows-chapter-view.ts'
 import { UseTrial } from './ToolMarket.tsx'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { countWords } from '@magua/novel-core'
@@ -13,12 +13,25 @@ import { addLeaveGuard, runLeaveGuard } from '../workspace/leave-guard.ts'
 import { editorFontFamilyCss, readEditorFontFamily } from '../editor-typography.ts'
 import { Brand, Composer, Dialog, Icon, Modes, NameForm, Prefs, Tool, download, useDesk } from './Foundation.tsx'
 import { TrialPicker } from './TrialPicker.tsx'
+import { pageJournal, type HeldPage } from './branchDraft.ts'
 import { useManuscriptRecovery } from './ManuscriptRecovery.tsx'
 import { usePassage } from './usePassage.tsx'
 import { Partner } from './Partner.tsx'
 import { BranchRoom } from './BranchRoom.tsx'
 import { BookTextSearch, type TextTarget } from './BookTextSearch.tsx'
 import { chapterTail, editedWords, manuscriptHitHeight } from './manuscript-preview.ts'
+
+type PageRead = NonNullable<import('../writing/useChapterSession.ts').ChapterSessionServices['readChapterPage']>
+type PagePreview = { row: ChapterMeta; part: Awaited<ReturnType<PageRead>>; tail?: string }
+type CoverAction = { question: string } | { trial: 'discuss' | 'read' | 'blind' }
+
+async function loadPage(read: PageRead, row: ChapterMeta, index: number, history=0): Promise<PagePreview> {
+  const part = await read(row.bookId, row.id, row.revision, index, history)
+  if (part.bookId !== row.bookId || part.chapterId !== row.id || part.revision !== row.revision ||
+      part.index !== (index === -1 ? part.last : index) || part.start < 0 || part.end > part.total ||
+      part.end - part.start !== part.text.length || part.text.length > 40960) throw Error('Chapter changed')
+  return { row, part }
+}
 
 export type Session = ReturnType<typeof useChapterSession>
 export interface BookRoom {
@@ -46,6 +59,10 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   const [books,list] = useState<Book[]>([])
   const [chapters,setChapters] = useState<ChapterMeta[]>([])
   const [modal,panel] = useState('')
+  const [landingPage,setLandingPage] = useState<PagePreview>()
+  const [browse,setBrowse] = useState<ChapterMeta>()
+  const [past,previewPast] = useState<number>()
+  const [launch,setLaunch] = useState<CoverAction>()
   const [editing,write] = useState(intent.action==='talk'||intent.action==='tool')
   const [q,search] = useState('')
   const submitSearch = useRef<HTMLButtonElement>(null)
@@ -56,36 +73,62 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   const [notes,keep] = useState<Material[]>([])
   const [memo,note] = useState('')
   const [loading,show] = useState(true)
-  const s = useChapterSession({ ...api.books,t:api.t },status?.root ?? '',setStatus,list,setChapters,unchanged)
+  const [toolsOpen,tools] = useState(false)
+  const panels=desktopEditor()&&api.mode==='novel'
+    ? { threshold:largeChapter,history:modal==='history',tools:toolsOpen }
+    : undefined
+  const s = useChapterSession({ ...api.books,t:api.t },status?.root ?? '',setStatus,list,setChapters,unchanged,panels)
   const { chapter,selectedBookId:id } = s
   const book = books.find(b => b.id===id)
   const bound = useRef(s)
   bound.current = s
   useEffect(() => addLeaveGuard(async () => ({ ...await bound.current.drainCurrent(),coverage:'editor' })),[])
   const landing=(action:string)=>!fan&&action==='selectCopy'?'selectCopy':action==='shelf'?'shelf':!fan&&action==='notes'?'note':!fan&&action==='people'?'cast':''
-  const choose = (target:string, chapterId?:string,edit=false,after='',match?:TextTarget,catalogue=books,handoff=false) => {
+  const choose = (target:string, chapterId?:string,edit=false,after='',match?:TextTarget,catalogue=books,handoff=false,expected?:ChapterMeta,action?:CoverAction) => {
     s.select('open',async (token) => {
       const to = chapterId || localStorage.getItem(lastChapter(target))
       // Read the expected chapter alongside its directory. Only a matching,
       // current revision can be used. A stale selection falls back to the directory.
       const ids=windowsDesktop()&&!fan?catalogue.find(b=>b.id===target)?.chapterIds:undefined
       const candidate=to&&ids?.includes(to)?to:!to?ids?.at(-1):undefined
+      // Do not speculatively fetch all prose on a read-only landing.
+      const peek = !edit && !after && !s.chapterRef.current && !!panels && api.books.chapterPages?.() && api.books.readChapterPage
       const [rows,early]=await Promise.all([
         api.books.listChapters(target),
-        candidate?api.books.readChapter(target,candidate).catch(()=>null):null,
+        candidate&&!peek?api.books.readChapter(target,candidate).catch(()=>null):null,
       ])
       if(token!==s.selectionToken.current)return
       const meta = rows.find(row => row.id===to) ?? (chapterId?undefined:rows.at(-1))
       if(chapterId&&!meta)throw Error(w.missingTarget)
+      if (expected && (expected.bookId!==target || expected.id!==meta?.id || expected.revision!==meta.revision)) throw Error(w.snapshotChanging)
+      if(peek && meta && meta.wordCount>=500000 && meta.bookId===target && rows.every(row=>row.bookId===target)){
+        const last=await loadPage(peek,meta,-1)
+        if(last.part.index>0 && last.part.text.length<480 && token===s.selectionToken.current){
+          const prior=await loadPage(peek,meta,last.part.index-1)
+          if(prior.part.end!==last.part.start || prior.part.total!==last.part.total)throw Error(w.snapshotChanging)
+          last.tail=prior.part.text.slice(-480)+last.part.text
+        }
+        if(token!==s.selectionToken.current || !await s.flushCurrent() || token!==s.selectionToken.current)return
+        s.switchBook(target)
+        setChapters(rows)
+        setLandingPage(last)
+        setLaunch(undefined)
+        write(false)
+        panel('')
+        show(false)
+        return
+      }
       const next = !meta ? null : early?.bookId===target&&early.id===meta.id&&early.revision===meta.revision
         ? early : await api.books.readChapter(target,meta.id)
       if(token!==s.selectionToken.current) return
       if(rows.some(row=>row.bookId!==target)||(next&&(next.bookId!==target||next.id!==meta?.id))) throw Error(w.missingTarget)
+      if(expected && next?.revision!==expected.revision)throw Error(w.snapshotChanging)
       // Keep the old book and chapter together until edits made during the reads have drained.
       if(!await s.flushCurrent()||token!==s.selectionToken.current) return
       if(!next||s.bookRef.current!==target) s.installChapter(null)
       s.switchBook(target)
       setChapters(rows)
+      setLaunch(action)
       if(next) await s.showChapter(next,token)
       if(token!==s.selectionToken.current||s.chapterRef.current?.id!==next?.id) return
       if(handoff&&next&&api.mode==='novel'&&desktopEditor()){
@@ -93,6 +136,7 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
         localStorage.setItem(lastChapter(target),next.id)
         queueWritingPosition(target,next.id)
       }
+      setLandingPage(undefined)
       locate(match)
       write(edit && !!next)
       panel(next||after==='selectCopy'||after==='shelf'?after:'')
@@ -122,6 +166,7 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   useEffect(() => {
     if(loading)return
     if(intent.action==='talk'||intent.action==='tool'){
+      if(landingPage){choose(landingPage.row.bookId,landingPage.row.id,true);return}
       if(!chapter&&!fan)panel(book?'newChapter':'newBook')
       else write(true)
     }
@@ -136,9 +181,11 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   useEffect(() => {
     if(!book) return
     localStorage.setItem('magua.selectedBook',book.id)
-    if(chapter) localStorage.setItem(lastChapter(book.id),chapter.id)
-    if(!fan) remember(book.id,book.title,chapter?.title ?? '')
-  },[book?.id,book?.title,chapter?.id,chapter?.title])
+    const selected=chapter??landingPage?.row
+    if(selected) localStorage.setItem(lastChapter(book.id),selected.id)
+    if(landingPage&&!chapter)localStorage.setItem('magua.selectedChapter',landingPage.row.id)
+    if(!fan) remember(book.id,book.title,selected?.title ?? '')
+  },[book?.id,book?.title,chapter?.id,chapter?.title,landingPage])
   useEffect(() => {
     let current=true
     if(modal==='decision' && chapter) void api.books.listDecisions(chapter.bookId,chapter.id).then((rows) => {if(current)decide(rows)},fail)
@@ -158,6 +205,8 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   }
   const close = () => {panel('');inspect(undefined);search('');note('')}
   const localNovel = api.mode==='novel'
+  const openPage=(row:ChapterMeta,action?:CoverAction,after='')=>
+    choose(row.bookId,row.id,true,after,undefined,books,true,row,action)
   const props:BookRoom = { s,book,chapters,panel,syncStatus,edit:()=>write(true) }
   const error = s.error && <p role="alert" className="m-error">{s.error}</p>
   const query=q.trim()
@@ -165,7 +214,7 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   const load = loading && !s.error
   return <>
     {load ? <div className="m-busy">{w.loading}</div> : fan ? <BranchRoom key={id+'-'+chapter?.id} {...props}/> :
-      <NovelRoom key={id+'-'+chapter?.id} {...props} hit={hit} writing={editing && !!chapter} cover={() => write(false)}/>}
+      <NovelRoom key={id+'-'+chapter?.id} {...props} landing={landingPage} launch={launch} openPage={openPage} observeTools={tools} hit={hit} writing={editing && !!chapter} cover={() => write(false)}/>}
     {!modal && error && <div className="m-toast">{error}<Tool name={w.close} icon="x" run={() => s.setError(null)}/></div>}
     {modal==='selectCopy'&&!fan&&<TrialPicker books={books} close={close}/>}
     {modal==='shelf' && <Dialog title={fan?w.origin:w.shelf} close={close}>
@@ -194,8 +243,12 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
             panel('');search('');locate(match)
           }else choose(id,match.chapterId,true,'',match)
         })}/>}
-      {chapters.map((row,i)=>row.title.includes(query)&&<button data-active={row.id===chapter?.id} key={row.id} className="m-list"
-        onClick={()=>void act(async()=>choose(row.bookId,row.id,true,'',undefined,books,true))}><span>{String(i+1).padStart(2,'0')}　{row.title}</span><Icon name="next"/></button>)}{error}
+      {chapters.map((row,i)=>row.title.includes(query)&&<div key={row.id} className="m-row">
+        <button data-active={row.id===chapter?.id} className="m-list"
+        onClick={()=>void act(async()=>choose(row.bookId,row.id,true,'',undefined,books,true))}><span>{String(i+1).padStart(2,'0')}　{row.title}</span><Icon name="next"/></button>
+        {panels&&api.books.chapterPages?.()&&api.books.readChapterPage&&row.wordCount>=500000&&row.id!==chapter?.id&&
+          <button className="m-outline" onClick={()=>{setBrowse(row);panel('pages')}}>{w.readParts}</button>}
+      </div>)}{error}
     </Dialog>}
     {(modal==='newBook'||modal==='newChapter'||modal==='rename') && <Dialog title={w[modal]} close={close}>
       <NameForm name={modal==='rename'?w.rename:w.create} disabled={!!s.busy} value={modal==='rename'?chapter?.title ?? '':''} submit={text=>void act(async()=>{
@@ -256,15 +309,38 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
         <p>{n.body}</p>
       </article>)}{error}
     </Dialog>}
+    {((modal==='pages'&&browse)||(modal==='recap'&&landingPage))&&api.books.readChapterPage&&
+      <PageReader key={modal} row={modal==='pages'?browse!:landingPage!.row} read={api.books.readChapterPage}
+        initial={modal==='recap'?landingPage:undefined} error={error} open={row=>openPage(row)}
+        root={status?.root??''} save={status?.root&&api.books.pageWriter?.()?api.books.writeChapterPage:undefined}
+        saved={next=>{
+          setChapters(rows=>rows.map(row=>row.id===next.id&&row.bookId===next.bookId?next:row))
+          setBrowse(next)
+          if(landingPage?.row.id===next.id&&landingPage.row.bookId===next.bookId){
+            setLandingPage(undefined)
+            panel('')
+            choose(next.bookId,next.id)
+          }else panel('chapters')
+          void api.books.listBooks().then(rows=>list(rows.filter(b=>!b.archived)),fail)
+        }}
+        close={()=>panel(modal==='pages'?'chapters':'')}/>}
     {modal==='recap' && chapter && <Dialog title={w.lookBack} close={close}>
       <h3>{chapter.title}</h3><p className="m-paper">{s.content.slice(-1800) || w.noText}</p>
       <button className="m-solid" onClick={()=>{close();write(true)}}>{w.openBook}</button>
     </Dialog>}
+    {modal==='past' && chapter && past && api.books.readChapterPage &&
+      <PageReader row={chapter} read={api.books.readChapterPage} history={past} root={status?.root??''}
+        error={error} close={()=>panel('history')}/>}
     {modal==='history' && chapter && <Dialog title={w.history} close={close}>
-      {s.revisions.map(r=><button className="m-list" key={r.revision} disabled={!!s.busy || r.revision>=chapter.revision}
+      {s.revisions.map(r=><div className="m-row" key={r.revision}>
+        <button className="m-list"  disabled={!!s.busy || r.revision>=chapter.revision}
         onClick={()=>{if(window.confirm(w.restore+'?')){s.onRestoreRevision(r);close()}}}>
         <span>{w.revision} {r.revision} · {r.source}<small>{r.at}</small></span>{w.restore}
-      </button>)}{!s.revisions.length && w.empty}{error}
+      </button>
+        {api.books.pageWriter?.()&&api.books.readChapterPage&&r.revision<chapter.revision&&
+          <button className="m-outline" onClick={()=>{previewPast(r.revision);panel('past')}}>{w.pagePreview}</button>}
+      </div>)}{!s.revisions.length && (s.chapterParts.revisions==='loading'?w.loading:
+        s.chapterParts.revisions==='failed'?w.snapshotChanging:w.empty)}{error}
     </Dialog>}
     {modal==='drafts' && chapter && <Dialog title={w.candidates} close={close} wide>
       {!s.drafts.length && <small>{s.busy?w.thinking:w.empty}</small>}
@@ -276,18 +352,248 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
           <div className="m-row"><b>{w.review} · {d.createdAt}</b><span className="m-fill"/>
             {editable ? <button className="m-solid" disabled={!!s.busy} onClick={()=>{s.decideDraft(d,'apply');close()}}>{w.use}</button>
               : <small>{w.oldDraft}</small>}</div>
-          <div className="m-duo"><article><small>{w.current}</small><p>{s.content}</p></article><article><small>{w.review}</small><p>{d.content}</p></article></div>
+          <ReviewColumns current={s.content} other={d.content} label={w.review}/>
         </section>
       })}{error}
     </Dialog>}
     {s.saveReview && modal==='conflict' && <Dialog title={w.conflict} close={close} wide>
-      <div className="m-duo"><article><small>{w.current}</small><p>{s.content}</p></article><article><small>{w.disk}</small><p>{s.saveReview.latest?.content}</p></article></div>
+      <ReviewColumns current={s.content} other={s.saveReview.latest?.content} label={w.disk}/>
       <button className="m-outline" onClick={()=>download((chapter?.title ?? w.current)+'.md',s.content)}>{w.export}</button>
       {s.saveReview.latest && <button onClick={() => {
         const check=s.saveReview
         if(check?.latest&&s.acceptReview(check)){s.updateContent(check.latest.content);close()}
       }}>{w.reload}</button>}
     </Dialog>}
+  </>
+}
+
+type PageWrite = NonNullable<import('../writing/useChapterSession.ts').ChapterSessionServices['writeChapterPage']>
+
+function PageReader({ row, read, initial, open, close, error, history=0, save, root, saved }:{
+  row:ChapterMeta;read:PageRead;initial?:PagePreview|undefined;open?(row:ChapterMeta):void;close():void
+  error:React.ReactNode;history?:number;save?:PageWrite|undefined;root:string
+  saved?(chapter:ChapterMeta):void
+}){
+  const { w }=useDesk()
+  const [index,go]=useState(initial?.part.index??0)
+  const [part,show]=useState(initial?.part)
+  const [failed,fail]=useState(false)
+  const [retry,reload]=useState(0)
+  const [draft,edit]=useState<string>()
+  const [recovery,hold]=useState<HeldPage>()
+  const [blocked,block]=useState(false)
+  const [readyToEdit,enable]=useState(false)
+  const [saving,wait]=useState(false)
+  const [message,report]=useState('')
+  const busy=useRef(false)
+  const composing=useRef(false)
+  const editing=draft!==undefined
+  const mac=document.documentElement.dataset.platform==='darwin'
+  const [marked,preview]=useState<string|null>(null)
+  const deferred=useRef<number|undefined>(undefined)
+  const discardMarked=()=>{
+    if(!mac||!composing.current)return
+    window.clearTimeout(deferred.current)
+    composing.current=false
+    preview(null)
+  }
+  useLayoutEffect(()=>{
+    if(!mac||!editing)return
+    const hide=()=>{if(document.hidden)discardMarked()}
+    window.addEventListener('blur',discardMarked)
+    window.addEventListener('pagehide',discardMarked)
+    window.addEventListener('beforeunload',discardMarked)
+    document.addEventListener('visibilitychange',hide)
+    return ()=>{
+      window.removeEventListener('blur',discardMarked)
+      window.removeEventListener('pagehide',discardMarked)
+      window.removeEventListener('beforeunload',discardMarked)
+      document.removeEventListener('visibilitychange',hide)
+      discardMarked()
+    }
+  },[mac,editing,row.id,row.revision,index])
+  const queue=useRef(Promise.resolve())
+  const previous=useRef<string|undefined>(undefined)
+  const mounted=useRef(true)
+  const dirty=useRef(false)
+  const journal=!!save&&!history
+  useEffect(()=>{
+    mounted.current=true
+    return ()=>{mounted.current=false}
+  },[])
+  useEffect(()=>addLeaveGuard(async()=>!busy.current&&!dirty.current),[])
+  useEffect(()=>{
+    if(!journal)return
+    let active=true
+    void pageJournal(root,row).then(state=>{
+      if(!active)return
+      previous.current=state.page?.token
+      hold(state.page)
+      block(state.full)
+      enable(true)
+      if(state.page?.revision===row.revision&&state.page.index>=0&&(!initial||state.page.index<=initial.part.last))go(state.page.index)
+    },()=>{if(active)report(w.pageRisk)})
+    return ()=>{active=false}
+  },[journal,root,row,w.pageRisk,initial])
+  useEffect(()=>{
+    if(part?.index===index&&part.revision===row.revision)return
+    let current=true
+    void loadPage(read,row,index,history).then(page=>{
+      if(current)show(page.part)
+    },()=>{if(current)fail(true)})
+    return ()=>{current=false}
+  },[row,index,read,retry,part,history])
+  const ready=part?.index===index&&part.revision===row.revision
+  const matching=!!part&&!!recovery&&recovery.revision===row.revision&&
+    recovery.index===part.index&&recovery.tag===part.tag
+  const enqueue=(next?:HeldPage)=>{
+    const task=queue.current.then(async()=>{
+      const result=await pageJournal(root,row,{prior:previous.current,...(next?{next}:{})})
+      previous.current=result.page?.token
+    })
+    queue.current=task.catch(()=>{if(mounted.current)report(w.pageRisk)})
+    return task
+  }
+  const change=(text:string)=>{
+    if(!part?.tag||busy.current||(mac&&text===draft))return
+    edit(text)
+    dirty.current=true
+    void enqueue({token:crypto.randomUUID(),revision:row.revision,index,tag:part.tag,text})
+  }
+  const cancel=async()=>{
+    if(busy.current||composing.current)return
+    if((dirty.current||recovery)&&!window.confirm(w.pageLeave))return
+    busy.current=true
+    wait(true)
+    try{
+      if(dirty.current||recovery)await enqueue()
+      dirty.current=false
+      edit(undefined)
+      hold(undefined)
+      report('')
+    }catch{report(w.pageRisk)}
+    finally{busy.current=false;wait(false)}
+  }
+  const commit=async()=>{
+    if(!save||!part?.tag||!ready||draft===undefined||draft===part.text||draft.length>65536||
+        busy.current||composing.current||blocked)return
+    busy.current=true
+    wait(true)
+    report('')
+    try{
+      // Make the local recovery durable before sending a command that might lose its reply.
+      await enqueue({token:crypto.randomUUID(),revision:row.revision,index,tag:part.tag,text:draft})
+      const result=await save(row.bookId,row.id,{baseRevision:row.revision,index,start:part.start,
+        end:part.end,tag:part.tag,text:draft})
+      const next=result.chapter
+      if(next.id!==row.id||next.bookId!==row.bookId||next.createdAt!==row.createdAt||
+          next.revision!==row.revision+1||result.start!==part.start||result.text!==draft)throw Error(w.saveFailed)
+      try{await enqueue()}catch{ /* keep a newer or unconfirmed recovery for explicit review */ }
+      dirty.current=false
+      notifySave()
+      if(mounted.current)saved?.(next)
+    }catch{if(mounted.current)report(w.saveFailed)}
+    finally{busy.current=false;if(mounted.current)wait(false)}
+  }
+  const leave=()=>{if(!busy.current&&!editing)close()}
+  return <Dialog title={row.title+' · '+(history?w.revision+' '+history:editing?w.editPage:w.readParts)} close={leave} wide>
+    {failed?<p role="alert">{w.snapshotChanging}<button onClick={()=>{fail(false);reload(n=>n+1)}}>{w.retry}</button></p>:
+      !ready?<p>{w.loading}</p>:<>
+        {!editing&&<div className="m-row">
+          <button disabled={!index} onClick={()=>go(0)}>{w.chapterStart}</button>
+          <button disabled={!index} onClick={()=>go(index-1)}>{w.prevPart}</button>
+          <small>{index+1} / {part.last+1}</small>
+          <input type="range" aria-label={w.readParts} min={0} max={part.last} value={index}
+            onChange={e=>go(e.currentTarget.valueAsNumber)} className="m-fill"/>
+          <button disabled={index===part.last} onClick={()=>go(index+1)}>{w.nextPart}</button>
+          <button disabled={index===part.last} onClick={()=>go(part.last)}>{w.chapterEnd}</button>
+        </div>}
+        {editing?<textarea className="m-paper" rows={12} aria-label={w.editPage} value={marked??chapterField(draft).value}
+          data-magua-page-editor={mac?'':undefined} readOnly={saving} onBlur={discardMarked}
+          onKeyDownCapture={e=>{
+            if(!mac||!e.metaKey||e.altKey||e.shiftKey||e.ctrlKey||e.defaultPrevented)return
+            const key=e.key.toLowerCase()
+            const pending=composing.current||e.nativeEvent.isComposing||e.keyCode===229
+            if(key!=='s'&&!(key==='f'&&pending))return
+            e.preventDefault()
+            e.stopPropagation()
+            if(!pending&&!e.repeat&&document.activeElement===e.currentTarget)void commit()
+          }}
+          onCompositionStart={()=>{
+            window.clearTimeout(deferred.current)
+            composing.current=true
+          }}
+          onCompositionEnd={e=>{
+            if(!mac){composing.current=false;return}
+            if(!composing.current)return
+            const field=e.currentTarget
+            if(e.data===''||document.hidden||document.activeElement!==field){discardMarked();return}
+            const confirm=()=>{
+              discardMarked()
+              if(field.isConnected&&document.activeElement===field&&!document.hidden)
+                change(chapterField(draft).change(field.value))
+            }
+            // Chromium may end a marked range synchronously just before blur.
+            if(field.value===marked)deferred.current=window.setTimeout(confirm,0)
+            else confirm()
+          }}
+          onChange={e=>{
+            if(mac&&composing.current){preview(e.currentTarget.value);return}
+            if(mac&&(e.nativeEvent as InputEvent).isComposing)return
+            change(chapterField(draft).change(e.currentTarget.value))
+          }}/>:
+          <p className="m-paper" key={index} style={{whiteSpace:'pre-wrap',maxHeight:'55vh',overflow:'auto'}}>{part.text}</p>}
+        {editing?<div className="m-row">
+          <button disabled={saving||draft===part.text||draft.length>65536} className="m-solid" onClick={()=>void commit()}>{w.savePage}</button>
+          <button disabled={saving} onClick={()=>void cancel()}>{w.cancel}</button>
+          <button onClick={()=>download(row.title+'.txt',draft)}>{w.export}</button>
+          {draft.length>65536&&<small>{w.pageLimit}</small>}
+        </div>:journal&&readyToEdit&&<>
+          {blocked&&<small>{w.pageFullDraft}</small>}
+          {recovery?<div className="m-row">
+            <small>{matching?w.pageHeld:w.pageOlder}</small>
+            {matching&&!blocked&&<button onClick={()=>{dirty.current=true;edit(recovery.text)}}>{w.restorePage}</button>}
+            <button onClick={()=>download(row.title+'.txt',recovery.text)}>{w.export}</button>
+            <button disabled={saving} onClick={()=>void cancel()}>{w.discard}</button>
+          </div>:!blocked&&part.tag&&<button onClick={()=>edit(part.text)}>{w.editPage}</button>}
+        </>}
+      </>}
+    {open&&!editing&&<button disabled={!ready||failed||saving||!!(recovery&&!blocked)} className="m-solid" onClick={()=>open(row)}>{w.openBook}</button>}
+    {message&&<p role="alert">{message}</p>}{error}
+  </Dialog>
+}
+
+function ReviewColumns({ current, other: compared, label }:{ current:string; other:string | undefined; label:string }) {
+  const { w } = useDesk()
+  const other = compared ?? ''
+  const mac = document.documentElement.dataset.platform === 'darwin'
+  const [page,go] = useState(0)
+  const sliced = Math.max(current.length,other.length)>=largeChapter
+  useEffect(()=>go(0),[current,other])
+  const view = useMemo(()=>sliced ? reviewPage(current,other,page) : null,[sliced,current,other,page])
+  const column = (title:string, text:string, part?:ReturnType<typeof reviewPage>['left'], missing=false) => {
+    const visible = part ? part.visible : text
+    // An unread version is not an empty manuscript. Keep status outside the prose.
+    const hint = mac && !visible && (missing ? w.macReviewPending : text ? w.chapterEnd : w.noText)
+    return <article>
+      <small>{title}{part && !(mac&&missing) && <> · {part.start}–{part.end} / {text.length}</>}</small>
+      {hint ? <small role="status">{hint}</small> : <p>{visible}</p>}
+    </article>
+  }
+  return <>
+    {view && <div className="m-row" data-review-page={view.page} style={{flexWrap:'wrap'}}>
+      <small>{w.compareParts} · {view.page+1} / {view.last+1}</small>
+      <button disabled={!view.page} onClick={()=>go(0)}>{w.chapterStart}</button>
+      <button disabled={!view.page} onClick={()=>go(view.page-1)}>{w.prevPart}</button>
+      <input type="range" aria-label={w.compareParts} min={0} max={view.last} value={view.page}
+        onChange={e=>go(e.currentTarget.valueAsNumber)} className="m-fill"/>
+      <button disabled={view.page===view.last} onClick={()=>go(view.page+1)}>{w.nextPart}</button>
+      <button disabled={view.page===view.last} onClick={()=>go(view.last)}>{w.chapterEnd}</button>
+    </div>}
+    <div className="m-duo" key={view?.page}>
+      {column(w.current,current,view?.left)}
+      {column(label,other,view?.right,compared===undefined)}
+    </div>
   </>
 }
 
@@ -302,15 +608,23 @@ function Cast({ bookId,close }:{ bookId:string;close():void }){
   </Dialog>
 }
 
-function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarget|undefined }) {
+function NovelRoom(room: BookRoom & {
+  landing: PagePreview|undefined;launch:CoverAction|undefined;openPage(row:ChapterMeta,action?:CoverAction,after?:string):void
+  observeTools(open:boolean):void;writing:boolean;cover():void;hit:TextTarget|undefined }) {
   const { s,book,panel,edit,writing,cover }=room
   const { page }=useDesk()
   const { api,w,go,intent } = useDesk()
   const localImport=api.mode==='novel'&&!!book?.sourceHash
   const [focus,hide] = useState(false)
   const [more,menu] = useState(false)
-  const [question,seed] = useState('')
-  const [talk,discuss] = useState(intent.action==='talk')
+  const { observeTools } = room
+  useEffect(()=>{
+    if(!more||!desktopEditor()||api.mode!=='novel')return
+    observeTools(true)
+    return ()=>observeTools(false)
+  },[more,observeTools,api.mode])
+  const [question,seed] = useState(room.launch && 'question' in room.launch ? room.launch.question : '')
+  const [talk,discuss] = useState(intent.action==='talk'||!!(room.launch&&'question' in room.launch))
   const [size,resize] = useState(1)
   const [style,refresh] = useState(0)
   useEffect(()=>{
@@ -375,7 +689,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
     const next=fieldMap.change(el.value)
     if(win&&slice){
       const caret=chapterField(next).source(el.selectionStart)
-      const complete=history.edit(content,slice,shown,next,caret,typing?performance.now():undefined)
+      const complete=history.edit(content,slice,shown,next,caret,typing?performance.now():undefined,chars)
       localStorage.setItem('magua.author.position.'+chapter.id,String(base+caret))
       changedHere.current=true
       recovery.type(complete)
@@ -421,10 +735,18 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
     jump(next,next.start)
   }
   const start=(view:'discuss'|'read'|'blind')=>{
+    if(room.landing){room.openPage(room.landing.row,{trial:view});return}
     if(!chapter) {panel(book?'newChapter':'newBook');return}
     hide(false)
     trial.begin(view)
   }
+  const initialTrial=useRef(room.launch&&'trial' in room.launch?room.launch.trial:undefined)
+  useEffect(()=>{
+    if(!writing||!chapter||trial.busy||!initialTrial.current)return
+    const requested=initialTrial.current
+    initialTrial.current=undefined
+    start(requested)
+  },[writing,trial.busy,chapter?.id])
   const opening=useRef(-1)
   useEffect(()=>{
     if(!chapter||trial.busy||opening.current===intent.id)return
@@ -608,18 +930,21 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
     if(document.querySelector('[data-page=room]')) window.addEventListener('keydown',key)
     return ()=>window.removeEventListener('keydown',key)
   })
-  const resume=()=>{if(chapter)edit();else panel(book?'newChapter':'newBook')}
-  const send=(q:string)=>{trial.back();seed(q);discuss(true);hide(false);resume()}
+  const resume=()=>{if(room.landing)room.openPage(room.landing.row);else if(chapter)edit();else panel(book?'newChapter':'newBook')}
+  const send=(q:string)=>{if(room.landing){room.openPage(room.landing.row,{question:q});return}trial.back();seed(q);discuss(true);hide(false);resume()}
   const first = book?.title ?? w.emptyBook
-  const latest = chapter?.title ?? (book ? w.newChapter : w.emptySub)
+  const latest = chapter?.title ?? room.landing?.row.title ?? (book ? w.newChapter : w.emptySub)
   const marked = s.drafts.filter(d=>d.status==='proposed').length
   const dirty=!!chapter && chapter.content!==content
   const chars=useMemo(()=>{
     if(!writing)return 0
     if(!dirty&&chapter)return chapter.wordCount
+    const local=win&&slice?history.wordCount(content):undefined
+    if(local!==undefined)return local
     return desktopEditor()&&chapter?editedWords(chapter.content,chapter.wordCount,content):countWords(content)
-  },[content,writing,dirty,chapter?.wordCount,chapter?.content])
-  const preview=useMemo(()=>writing ? chapterTail(content,1,150) : chapterTail(content,2,480),[content,writing])
+  },[content,writing,dirty,chapter?.wordCount,chapter?.content,win,slice,history])
+  const preview=useMemo(()=>writing ? chapterTail(content,1,150) :
+    chapterTail(room.landing?.tail??room.landing?.part.text??content,2,480),[content,writing,room.landing])
   const typography = {
     ...(nativeSize?{fieldSizing:'content' as const,paddingBottom:15}:{}),
     fontFamily:localStorage.getItem('magua.editorFontFamily') ? editorFontFamilyCss(readEditorFontFamily(localStorage)):'var(--book)',
@@ -640,15 +965,15 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
         <div><small>{book?w.last:w.novel}{localImport&&' · '+w.bookOnDevice}</small><h1>{first}</h1><h3>{latest}</h3>
           <p>{preview || book?.description}</p>
           <div className="m-row"><button className="m-solid" onClick={resume} data-action="write">
-            <Icon name="pen"/>{chapter?w.openBook:w.beginWriting}<Icon name="arrow"/></button>
-          {chapter && <Tool icon="time" name={w.lookBack} run={()=>panel('recap')} label/>}</div>
+            <Icon name="pen"/>{chapter||room.landing?w.openBook:w.beginWriting}<Icon name="arrow"/></button>
+          {(chapter||room.landing) && <Tool icon="time" name={w.lookBack} run={()=>panel('recap')} label/>}</div>
         </div>
       </section>
       <section className="m-brief">
         <div className="m-row"><i className="m-mark"/><b>{w.brand}</b><span className="m-fill">{w.thinkSub}</span></div>
-        <CoverPrompt latest={latest} send={send} open={panel} hasChapter={!!chapter}/>
+        <CoverPrompt latest={latest} send={send} open={panel} hasChapter={!!chapter||!!room.landing}/>
         <div className="m-tags">
-          <Tool icon="branch" label name={w.plot} run={()=>chapter ? panel('decision'):resume()}/>
+          <Tool icon="branch" label name={w.plot} run={()=>room.landing?room.openPage(room.landing.row,undefined,'decision'):chapter ? panel('decision'):resume()}/>
           <Tool icon="book" label name={w.learn} run={()=>send(w.learnQ)}/>
           <Tool icon="chat" label name={w.sceneTalk} run={()=>start('discuss')}/>
           <Tool icon="side" label name={w.compareWays} run={()=>start('blind')}/>
@@ -786,8 +1111,15 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
         <Tool icon="time" name={w.history} label run={()=>{menu(false);panel('history')}}/>
         {recovery.status}
         {trial.undoButton}
-        <Tool icon="undo" name={w.undo} disabled={!s.undo?.canUndo || dirty} label run={()=>{menu(false);s.onUndoAgent(1)}}/>
+        <Tool icon="undo" name={win && (s.undo?.source==='undo'||s.undo?.source==='redo')?api.t('undoStepChange'):w.undo}
+          disabled={!s.undo?.canUndo || dirty} label run={()=>{menu(false);s.onUndoAgent(1)}}/>
         <Tool icon="sheet" name={w.export+' Markdown'} label run={()=>download(chapter.title+'.md','# '+chapter.title+'\n\n'+content)}/>
+        {win && s.undo?.canUndoAuthor && <Tool icon="undo" name={api.t('undoAuthorChange')}
+          disabled={dirty||!!s.busy||!!s.saveReview||s.hasRevision||recovery.locked}
+          label run={()=>{menu(false);s.onUndoAuthor()}}/>}
+        {win && s.redo?.canRedo && <Tool icon="time" name={api.t('redoAgentChange')}
+          disabled={dirty||!!s.busy||!!s.saveReview||s.hasRevision||recovery.locked}
+          label run={()=>{menu(false);s.onRedoAgent()}}/>}
       </div>
       <input aria-label={w.formats} type="range" value={size} onChange={e=>resize(Number(e.target.value))} min=".85" max="1.4" step=".05"/>
     </Dialog>}

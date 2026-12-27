@@ -22,8 +22,12 @@ function boundary(text: string, point: number) {
   const min = Math.max(0, point - 8192)
   const newline = text.slice(min, point).lastIndexOf('\n')
   if (newline >= 0) return min + newline + 1
-  const cluster = new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(text).containing(point)
-  return cluster?.index ?? point
+  // Segment a small neighborhood, not the full source on every page turn.
+  const nearby = text.slice(min, point + 8192)
+  const segmenter = new Intl.Segmenter('zh', { granularity: 'grapheme' })
+  const cluster = segmenter.segment(nearby).containing(point - min)
+  if (cluster && (min === 0 || cluster.index > 0)) return min + cluster.index
+  return segmenter.segment(text).containing(point)?.index ?? point
 }
 
 /** A saved cursor or search result always stays inside a single view. */
@@ -88,4 +92,19 @@ export function chapterField(raw: string) {
     return raw.slice(0, source(a)) + next.slice(a, next.length - b) + raw.slice(source(value.length - b))
   }
   return { value, source, local, change }
+}
+
+
+/** A read-only comparison never supplies text to the save or draft handlers.
+ * Both columns use the same page number. Each column keeps its own safe breaks. */
+export function reviewPage(left: string, right: string, requested: number) {
+  const size = span / 2
+  const last = Math.max(0, Math.ceil(Math.max(left.length, right.length) / size) - 1)
+  const page = offset(requested, last)
+  const windowFor = (text: string) => {
+    const start = boundary(text, page * size)
+    const end = boundary(text, (page + 1) * size)
+    return { start, end, visible: text.slice(start, end) }
+  }
+  return { page, last, left: windowFor(left), right: windowFor(right) }
 }

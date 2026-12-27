@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chapterField, chapterView, turnChapter, editChapterView, chapterSlice } from '../src/client/desk/windows-chapter-view.ts'
+import { reviewPage, chapterField, chapterView, turnChapter, editChapterView, chapterSlice } from '../src/client/desk/windows-chapter-view.ts'
 
 describe('Desktop long chapter views', () => {
   it('visits every UTF-16 unit in order without losing a paragraph', () => {
@@ -71,4 +71,42 @@ it('finds across a cut and round-trips textarea positions in the original chapte
   const reopened = chapterView(next, saved)
   const again = chapterField(chapterSlice(next, reopened))
   expect(again.value[again.local(saved - reopened.start)]).toBe('灯')
+})
+
+it('reassembles unequal columns without broken emoji, combining marks or line endings', () => {
+  const a = '文'.repeat(32767) + '👨‍👩‍👧‍👦' + '风雨'.repeat(20000) + '\r\n' + '页'.repeat(80000)
+  const b = '字'.repeat(32767) + 'e\u0301' + '书'.repeat(32766) + '\r\n末'
+  const left: string[] = []
+  const right: string[] = []
+  const { last } = reviewPage(a, b, 0)
+  for (let page = 0; page <= last; page++) {
+    const view = reviewPage(a, b, page)
+    left.push(view.left.visible)
+    right.push(view.right.visible)
+    expect(view.left.visible.length).toBeLessThanOrEqual(40960)
+    expect(view.right.visible).not.toMatch(/^\p{Mark}|^\n|\r$/u)
+  }
+  expect(left[1]?.startsWith('👨‍👩‍👧‍👦')).toBe(true)
+  expect(left.join('') === a).toBe(true)
+  expect(right.join('') === b).toBe(true)
+  expect(right.at(-1)).toBe('')
+})
+
+it('clamps an old page after a shorter remote revision or a missing disk copy', () => {
+  const next = reviewPage('修订后的正文', '', 129)
+  expect(next.page).toBe(0)
+  expect(next.left.visible).toBe('修订后的正文')
+  expect(next.right.visible).toBe('')
+  expect(reviewPage('', '候选稿', -1).right.visible).toBe('候选稿')
+})
+
+it('can reach the last character of both 4.25M character versions', () => {
+  const a = '江雪\r\n'.repeat(1062500)
+  const b = '草案灯' + a.slice(3)
+  const tail = reviewPage(a, b, 129)
+  expect(tail.last).toBe(129)
+  expect(tail.left.end).toBe(a.length)
+  expect(tail.right.end).toBe(b.length)
+  expect(tail.right.visible).toBe(b.slice(tail.right.start))
+  expect(reviewPage(a, b, 0).right.visible.slice(0,3)).toBe('草案灯')
 })

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { hashContent } from '../src/store.ts'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -496,3 +498,260 @@ it('prepares legacy text only in memory, cancels on switch and never borrows ano
   await cold.undoAuthorChange(book.id, chapter.id, 3)
   expect((await cold.readChapter(book.id, chapter.id)).content === replacement).toBe(true)
 }, 60000)
+
+it('joins only overlapping history inspections on packed heads and rechecks both copies after completion', async () => {
+  const { library, book, chapter, dir } = await setup()
+  const text = '风'.repeat(1100000)
+  const put = (baseRevision: number, content: string) => library.writeChapter(book.id, chapter.id, { baseRevision, content, source: 'author' })
+  await put(1, text)
+  const current = await put(2, '晨' + text.slice(1))
+  const path = join(dir, 'chapters', chapter.id + '.json')
+  const data = JSON.parse(await readFile(path, 'utf8'))
+  const check = () => library.listRevisions(book.id, chapter.id)
+  fault.blockReads = 0
+  await Promise.all([check(), check(), check()])
+  expect(fault.blockReads).toBe(data.content.pieces.length)
+  expect((await library.readChapter(book.id, chapter.id)).content === current.content).toBe(true)
+  const stem = join(dir, 'snapshots', chapter.id, 'blocks', data.content.pieces[0].hash)
+  const valid = await readFile(stem + '.a')
+  for (const side of ['.a', '.b']) await writeFile(stem + side, Buffer.alloc(valid.length, 32))
+  await expect(check()).rejects.toThrow()
+  await expect(library.readChapter(book.id, chapter.id)).rejects.toThrow()
+  await writeFile(stem + '.a', valid)
+  expect((await check()).length).toBeGreaterThan(0)
+})
+
+it('captures an autosave before waiting and refuses damaged just-written blocks', async () => {
+  const { library, book, chapter, dir, root } = await setup()
+  const text = '春雨🌊\r\n'.repeat(200000)
+  const input = { source: 'author' as const, baseRevision: 1, content: text }
+  const pending = library.writeChapter(book.id, chapter.id, input)
+  input.baseRevision++
+  input.content = '已开始下一条'
+  expect((await pending).content === text).toBe(true)
+  const updated = text + '还有一行'
+  const put = (content: string, baseRevision: number) =>
+    library.writeChapter(book.id, chapter.id, { source: 'author', baseRevision, content })
+  await put(updated, 2)
+  const file = join(dir, 'chapters', chapter.id + '.json')
+  const before = await readFile(file)
+  const hash = JSON.parse(before.toString()).content.pieces.at(-1).hash
+  const base = join(dir, 'snapshots', chapter.id, 'blocks', hash)
+  const good = await readFile(base + '.b')
+  await writeFile(base + '.a', '"AA=="')
+  await writeFile(base + '.b', '"AA=="')
+  await expect(put(updated + '末', 3)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+  expect((await readFile(file)).equals(before)).toBe(true)
+  await writeFile(base + '.b', good)
+  await put(updated + '末', 3)
+  const cold = await NovelLibrary.open(root)
+  expect((await cold.readChapter(book.id, chapter.id)).content === updated + '末').toBe(true)
+  await cold.undoAuthorChange(book.id, chapter.id, 4)
+  expect((await cold.readChapter(book.id, chapter.id)).content === updated).toBe(true)
+}, 60000)
+
+it('spreads periodic disk checks across long writing sessions and enforces expiry', async () => {
+  const { library, book, chapter, root } = await setup()
+  let text = Array.from({ length: 16 }, (_, i) => String.fromCharCode(21000 + i).repeat(131072)).join('')
+  let rev = 1
+  const save = async () => {
+    await library.writeChapter(book.id, chapter.id, { source: 'author', baseRevision: rev++, content: text })
+    text += '初晴'
+  }
+  await save()
+  await save()
+  await save()
+  const ages = () => (Reflect.get(library, 'editHead') as { stamps: Map<string, { checked: number }> }).stamps
+  expect(ages().size).toBeGreaterThan(10)
+  for (const value of ages().values()) value.checked -= 16000
+  fault.blockReads = 0
+  await save()
+  expect(fault.blockReads).toBeLessThan(10)
+  expect([...ages().values()].some(v => performance.now() - v.checked >= 15000)).toBe(true)
+  for (const value of ages().values()) value.checked -= 31000
+  fault.blockReads = 0
+  await save()
+  expect(fault.blockReads).toBeGreaterThanOrEqual(16)
+  const cold = await NovelLibrary.open(root)
+  expect((await cold.readChapter(book.id, chapter.id)).content === text.slice(0, -2)).toBe(true)
+}, 60000)
+
+it('reuses only verified primary copies on an immediate edit after reopening a packed chapter', async () => {
+  const { library, book, chapter, root, dir } = await setup()
+  const text = Array.from({ length: 16 }, (_, i) => String.fromCharCode(21000 + i).repeat(131072)).join('')
+  await library.writeChapter(book.id, chapter.id, { source: 'author', baseRevision: 1, content: text })
+  await library.writeChapter(book.id, chapter.id, { source: 'author', baseRevision: 2, content: text + '一' })
+  const opened = await NovelLibrary.open(root)
+  const current = await opened.readChapter(book.id, chapter.id)
+  current.content = '外部改了返回对象'
+  const update = (content: string, baseRevision: number) =>
+    opened.writeChapter(book.id, chapter.id, { source: 'author', baseRevision, content })
+  fault.blockReads = 0
+  await update(text + '一二', 3)
+  expect(fault.blockReads).toBeLessThanOrEqual(6)
+  await opened.readChapter(book.id, chapter.id)
+  const head = join(dir, 'chapters', chapter.id + '.json')
+  const saved = await readFile(head)
+  const hash = JSON.parse(saved.toString()).content.pieces[0].hash
+  const base = join(dir, 'snapshots', chapter.id, 'blocks', hash)
+  const good = await readFile(base + '.b')
+  for (const side of ['.a', '.b']) await writeFile(base + side, Buffer.alloc(good.length, 32))
+  await expect(update(text + '一二三', 4)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+  expect((await readFile(head)).equals(saved)).toBe(true)
+  await writeFile(base + '.b', good)
+  expect((await opened.readChapter(book.id, chapter.id)).content === text + '一二').toBe(true)
+  await update(text + '一二三', 4)
+  expect((await readFile(base + '.a')).equals(good)).toBe(true)
+  const cold = await NovelLibrary.open(root)
+  await cold.undoAuthorChange(book.id, chapter.id, 5)
+  expect((await cold.readChapter(book.id, chapter.id)).content === text + '一二').toBe(true)
+}, 60000)
+
+it('keeps exact revision bytes at both sides of a digest boundary', () => {
+  for (const middle of ['🌊', '\ud800🌊', '\udc00\ud800\r\n', '\udfff', '\r\n']) {
+    const text = ('舟'.repeat(65535) + middle).repeat(3)
+    expect(hashContent(text)).toBe(createHash('sha256').update(text, 'utf8').digest('hex'))
+  }
+})
+
+it('reuses checked interior pieces after distant edits and restores the exact previous version', async () => {
+  const { library, dir, book, chapter, root } = await setup()
+  const save = (content: string, baseRevision: number) =>
+    library.writeChapter(book.id, chapter.id, { content, baseRevision, source: 'author' })
+  await save(longText, 1)
+  const before = insert(longText, 700000)
+  await save(before, 2)
+  const file = join(dir, 'chapters', chapter.id + '.json')
+  const packed = async () => JSON.parse(await readFile(file, 'utf8')).content as {
+    hash: string; pieces: { size: number; hash: string }[]
+  }
+  const old = await packed()
+  const text = insert(before.slice(0, -7000) + '\udc00🌊' + before.slice(-7011), 17)
+  const next = await save(text, 3)
+  const changed = await packed()
+  expect(changed.hash).toBe(createHash('sha256').update(text, 'utf16le').digest('hex'))
+  const kept = new Set(changed.pieces.map(p => p.hash))
+  expect(old.pieces.slice(1, -1).every(p => kept.has(p.hash))).toBe(true)
+  const fresh = await NovelLibrary.open(root)
+  const read = () => fresh.readChapter(book.id, chapter.id)
+  expect((await read()).content === text).toBe(true)
+  await fresh.undoAuthorChange(book.id, chapter.id, next.revision)
+  expect((await read()).content === before).toBe(true)
+}, 60000)
+
+it('reads only requested pieces, rejoins pages exactly and refuses a broken distant piece on full edit', async () => {
+  const { library, dir, book, chapter, root } = await setup()
+  const text = longText.slice(0, 32767) + '👨‍👩‍👦e\u0301' + longText.slice(32767)
+  const save = (content: string, baseRevision: number) =>
+    library.writeChapter(book.id, chapter.id, { content, baseRevision, source: 'author' })
+  await save(text, 1)
+  await save(text + '！', 2)
+  const cold = await NovelLibrary.open(root)
+  const read = (page: number) => cold.readChapterPage(book.id, chapter.id, 3, page)
+  fault.blockReads = 0
+  const first = await read(0)
+  expect(fault.blockReads).toBe(1)
+  expect(first.end).toBe(32767)
+  expect('content' in first).toBe(false)
+  let joined = first.text
+  for (let i = 1; i <= first.last; i++) {
+    const part = await read(i)
+    expect(part.start).toBe(joined.length)
+    joined += part.text
+  }
+  expect(joined === text + '！').toBe(true)
+  await expect(read(-2)).rejects.toThrow()
+  await expect(read(first.last + 1)).rejects.toThrow()
+  await expect(cold.readChapterPage(book.id, chapter.id, 2, 0)).rejects.toThrow()
+  const doc = JSON.parse(await readFile(join(dir, 'chapters', chapter.id + '.json'), 'utf8'))
+  const path = join(dir, 'snapshots', chapter.id, 'blocks', doc.content.pieces.at(-1).hash)
+  await writeFile(path + '.a', 'broken')
+  expect((await read(-1)).text.endsWith('！')).toBe(true)
+  await writeFile(path + '.b', 'broken')
+  expect((await read(0)).text === first.text).toBe(true)
+  await expect(read(-1)).rejects.toThrow()
+  await expect(cold.readChapter(book.id, chapter.id)).rejects.toThrow()
+  await expect(save(first.text, 3)).rejects.toThrow()
+})
+
+it('verifies all base units under the writer lock and never publishes malformed or replayed offsets', async () => {
+  const { library, book, chapter, root } = await setup()
+  await library.writeChapter(book.id, chapter.id, { content: longText, baseRevision: 1, source: 'author' })
+  const blocks: string[] = []
+  for (let i = 0; i < longText.length; i += 131072) {
+    blocks.push(createHash('sha256').update(longText.slice(i, i + 131072), 'utf16le').digest('hex'))
+  }
+  const change = { start: 1, end: 2, text: '甲' }
+  const edits = { size: longText.length, baseRevision: 2, blocks,
+    changes: [change, { start: longText.length, end: longText.length, text: '乙' }] }
+  const put = (data: typeof edits) => library.writeChapterEdit(book.id, chapter.id, data)
+  for (const bad of [{ blocks: [...blocks.slice(0, -1), '0'.repeat(64)] }, { size: 0 },
+    { changes: [] }, { changes: [change, change] }, { changes: [{ ...change, start: -1 }] },
+    { changes: [{ ...change, text: '界'.repeat(65537) }] }]) {
+    await expect(put({ ...edits, ...bad })).rejects.toThrow()
+  }
+  fault.noSpace = true
+  await expect(put(edits)).rejects.toThrow()
+  fault.noSpace = false
+  expect((await library.readChapter(book.id, chapter.id)).revision).toBe(2)
+  const queued = put(edits)
+  edits.changes[0]!.text = '错'
+  const saved = await queued
+  await expect(put(edits)).rejects.toThrow()
+  const cold = await NovelLibrary.open(root)
+  expect(saved.content === longText.slice(0, 1) + '甲' + longText.slice(2) + '乙').toBe(true)
+  expect((await cold.readChapter(book.id, chapter.id)).content === saved.content).toBe(true)
+  expect((await cold.undoAuthorChange(book.id, chapter.id, 3)).chapter.content === longText).toBe(true)
+})
+
+it('commits only a pinned page, rejects shifted bounds and reads old pages without expanding the chapter', async () => {
+  const { library, book, chapter, root } = await setup()
+  const text = longText.slice(0, 32767) + '🌊\r\n' + longText.slice(32767)
+  const save = (content: string, baseRevision: number) =>
+    library.writeChapter(book.id, chapter.id, { content, baseRevision, source: 'author' })
+  await save(text, 1)
+  await save(text + '原尾', 2)
+  const cold = await NovelLibrary.open(root)
+  fault.blockReads = 0
+  const part = await cold.inspectPage(book.id, chapter.id, 3, 1, 0)
+  expect(fault.blockReads).toBe(1)
+  expect(part.text.startsWith('🌊\r\n')).toBe(true)
+  const edit = { baseRevision: 3, tag: part.tag, start: part.start, end: part.end, index: part.index, text: part.text + '补写' }
+  const put = (args: typeof edit) => cold.writeChapterPage(book.id, chapter.id, args)
+  for (const args of [{ start: 0 }, { end: part.end + 1 }, { tag: 'bad' }, { index: 7 }, { text: '长'.repeat(65537) }]) {
+    await expect(put({ ...edit, ...args })).rejects.toThrow()
+  }
+  fault.noSpace = true
+  await expect(put(edit)).rejects.toThrow()
+  fault.noSpace = false
+  const saved = await put(edit)
+  expect(saved.chapter.revision).toBe(4)
+  expect('content' in saved.chapter).toBe(false)
+  expect(saved.text === edit.text).toBe(true)
+  await expect(put(edit)).rejects.toThrow()
+  const fresh = await NovelLibrary.open(root)
+  fault.blockReads = 0
+  const old = await fresh.inspectPage(book.id, chapter.id, 4, 1, 3)
+  expect(fault.blockReads).toBe(1)
+  expect(old.tag).toBe('')
+  expect(old.text === part.text).toBe(true)
+  expect((await fresh.readChapter(book.id, chapter.id)).content === text.slice(0, part.end) + '补写' + text.slice(part.end) + '原尾').toBe(true)
+  const restored = await fresh.restoreRevision(book.id, chapter.id, 3, 4)
+  expect(restored.chapter.content === text + '原尾').toBe(true)
+  expect(restored.chapter.revision).toBe(5)
+}, 90000)
+
+it('rejects an internally consistent substitute for a recorded author snapshot without replacing the head', async () => {
+  const { library, book, chapter, dir, put } = await setup()
+  await put()
+  const head = await library.writeChapter(book.id, chapter.id, { content: '当前稿', baseRevision: 2, source: 'author' })
+  const file = join(dir, 'snapshots', chapter.id, 'author-3.json')
+  const data = JSON.parse(await readFile(file, 'utf8'))
+  data.content = '错误的其他稿件'
+  data.contentHash = hashContent(data.content)
+  await writeFile(file, JSON.stringify(data))
+  await expect(library.inspectPage(book.id, chapter.id, 3, 0, 2)).rejects.toThrow()
+  await expect(library.restoreRevision(book.id, chapter.id, 2, 3)).rejects.toThrow()
+  await expect(library.undoAuthorChange(book.id, chapter.id, 3)).rejects.toThrow()
+  expect(await library.readChapter(book.id, chapter.id)).toEqual(head)
+})

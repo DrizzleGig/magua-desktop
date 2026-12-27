@@ -59,3 +59,38 @@ describe('Windows long manuscript edit history', () => {
     expect(h.step(big, false)?.text).toBe('20')
   })
 })
+
+it('updates the visible word count at section boundaries, through undo and after external changes', () => {
+  const h = new WindowsChapterHistory()
+  const prefix = '岸'.repeat(1_000_000) + '\uD83C'
+  const suffix = '\uDF09尾'
+  const view = { start: prefix.length, tail: suffix.length }
+  const count = (s: string) => Array.from(s).filter(c => c.trim()).length
+  let shown = '\r\n甲'
+  let text = prefix + shown + suffix
+  const words = (s: string) => 1_000_000 + count(s.slice(1_000_000))
+  for (const value of ['', '\uDF09', '\uDF09🌉\t\uD83C', '确认', '确认\r\n中文']) {
+    const next = h.edit(text, view, shown, value, value.length, undefined, words(text))
+    expect(h.wordCount(next)).toBe(words(next))
+    expect(h.wordCount(text)).toBeUndefined()
+    expect(h.step(next, false)?.text === text).toBe(true)
+    expect(h.wordCount(text)).toBe(words(text))
+    expect(h.step(text, true)?.text === next).toBe(true)
+    expect(h.wordCount(next)).toBe(words(next))
+    text = next
+    shown = value
+  }
+  h.observe(text + '替换')
+  expect(h.wordCount(text)).toBeUndefined()
+})
+it('counts a merged typing group once, with no cached value for a missing baseline', () => {
+  const h = new WindowsChapterHistory()
+  const v = { start: 0, tail: 0 }
+  h.edit('', v, '', '中', 1, 10, 0)
+  h.edit('中', v, '中', '中文', 2, 15, 1)
+  expect(h.wordCount('中文')).toBe(2)
+  expect(h.step('中文', false)?.text).toBe('')
+  expect(h.wordCount('')).toBe(0)
+  h.edit('', v, '', '外部', 2)
+  expect(h.wordCount('外部')).toBeUndefined()
+})

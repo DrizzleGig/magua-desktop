@@ -4,6 +4,7 @@
  * `novel` service remains the only writer.
  */
 import type { TeamScope, TeamEdit, TeamRequest, TeamBook, SceneAnchor, ScenePreview, SceneRequest, SceneReport } from '@magua/novel-core'
+import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { NovelConflictError, NovelError } from '@magua/novel-core'
 import type { NovelService } from '@magua/novel-host'
@@ -239,9 +240,9 @@ export class NovelController extends TypertRemoteService {
 
   /** @returns whether a library directory has been selected. */
   @Remote
-  status(): NovelStatus {
+  status(): NovelStatus & { chapterReceipt: 'utf16le-v1'; chapterPages: 'v1'; pageWriter: 'v1' } {
     const novel = this.service()
-    return { ready: novel.ready, root: novel.root ?? '' }
+    return { ready: novel.ready, root: novel.root ?? '', chapterReceipt: 'utf16le-v1', chapterPages: 'v1', pageWriter: 'v1' }
   }
 
   /** @returns installed user skills under `$DSH_HOME/skills`. */
@@ -931,8 +932,94 @@ export class NovelController extends TypertRemoteService {
    * @returns the new revision.
    */
   @Remote
-  writeChapter(bookId: string, chapterId: string, input: WriteChapterInput): Promise<Chapter> {
-    return this.run(() => this.service().writeChapter(bookId, chapterId, input))
+  writeChapter(
+    bookId: string, chapterId: string, input: WriteChapterInput & { receipt?: 'utf16le-v1' },
+  ): Promise<Chapter | { chapter: Omit<Chapter, 'content'>; size: number; blocks: string[]; receipt: 'utf16le-v1' }> {
+    const compact = input.source === 'author' && input.receipt === 'utf16le-v1'
+    return this.saveReply(() => this.service().writeChapter(bookId, chapterId, input), compact)
+  }
+
+  /** Read-only page. A partial response is never a Chapter. */
+  @Remote
+  readChapterPage(bookId: string, chapterId: string, revision: number, page: number): Promise<{
+    bookId: string; chapterId: string; revision: number; index: number; last: number
+    start: number; end: number; total: number; text: string
+  }> {
+    return this.run(() => this.service().readChapterPage(bookId, chapterId, revision, page))
+  }
+
+  /** A read-only history page has no edit tag. */
+  @Remote
+  inspectPage(bookId: string, chapterId: string, revision: number, page: number, history: number): Promise<{
+    bookId: string; chapterId: string; revision: number; index: number; last: number
+    start: number; end: number; total: number; text: string; tag: string
+  }> {
+    return this.run(() => this.service().inspectPage(bookId, chapterId, revision, page, history))
+  }
+
+  /** No full prose goes through the page editor transport. */
+  @Remote
+  writeChapterPage(bookId: string, chapterId: string, input: {
+    baseRevision: number; index: number; start: number; end: number; tag: string; text: string
+  }): Promise<{ chapter: Omit<Chapter, 'content'>; start: number; text: string }> {
+    return this.run(() => this.service().writeChapterPage(bookId, chapterId, input))
+  }
+
+  /** Bounded deltas use a separate verb so an older host cannot publish a placeholder. */
+  @Remote
+  writeChapterEdit(bookId: string, chapterId: string, input: {
+    baseRevision: number; size: number; blocks: string[]; changes: { start: number; end: number; text: string }[]
+  }): Promise<Chapter | { chapter: Omit<Chapter, 'content'>; size: number; blocks: string[]; receipt: 'utf16le-v1' }> {
+    return this.saveReply(() => this.service().writeChapterEdit(bookId, chapterId, input), true)
+  }
+
+  private saveReply(write: () => Promise<Chapter>, compact: boolean): Promise<Chapter | { chapter: Omit<Chapter, 'content'>; size: number; blocks: string[]; receipt: 'utf16le-v1' }> {
+    return this.run(async () => {
+      const saved = await write()
+      if (!compact || saved.content.length < 1_000_000) return saved
+      // Only after durable publication. Hash the actual result, never echo
+      // caller-supplied hashes or alter the stored chapter or the sync format.
+      const { content, ...chapter } = saved
+      const blocks: string[] = []
+      for (let i = 0; i < content.length; i += 131072) {
+        blocks.push(createHash('sha256').update(content.slice(i, i + 131072), 'utf16le').digest('hex'))
+      }
+      return { chapter, size: content.length, blocks, receipt: 'utf16le-v1' as const }
+    })
+  }
+
+  /** Probe only. Decisions still require the authoritative review. */
+  @Remote
+  hasChapterDrafts(bookId: string, chapterId: string): Promise<boolean> {
+    return this.run(async () => (await this.service().listDrafts(bookId, chapterId)).length > 0)
+  }
+
+  /** Verify the exact reviewed payload inside the existing serialized writer. */
+  @Remote
+  decideDraftProof(bookId: string, draftId: string, chapterId: string, baseRevision: number,
+    decision: 'apply' | 'discard', proof: { size: number; blocks: string[] }): Promise<{
+      draft: Omit<Draft, 'content'>; chapter?: Omit<Chapter, 'content'>
+      size: number; blocks: string[]; receipt: 'utf16le-v1'
+    }> {
+    return this.run(async () => {
+      if (decision !== 'apply' && decision !== 'discard') throw Error('Invalid decision')
+      if (!Number.isSafeInteger(proof.size) || proof.size < 1_000_000 || proof.blocks.length > 8192 ||
+          proof.blocks.length !== Math.ceil(proof.size / 131072)) throw Error('Invalid draft proof')
+      const service = this.service()
+      const applied = decision === 'apply'
+        ? await service.applyDraft(bookId, draftId, chapterId, baseRevision, proof) : undefined
+      const result = applied?.draft ?? await service.discardDraft(bookId, draftId, chapterId, baseRevision, proof)
+      const { content, ...draft } = result
+      const blocks: string[] = []
+      for (let i = 0; i < content.length; i += 131072) {
+        blocks.push(createHash('sha256').update(content.slice(i, i + 131072), 'utf16le').digest('hex'))
+      }
+      const reply = { draft, size: content.length, blocks, receipt: 'utf16le-v1' as const }
+      if (!applied) return reply
+      const { content: committed, ...chapter } = applied.chapter
+      if (committed !== content) throw Error('Draft publication changed')
+      return { ...reply, chapter }
+    })
   }
 
   /**
