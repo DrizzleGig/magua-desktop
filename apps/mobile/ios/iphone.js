@@ -156,6 +156,35 @@
       fitChatDraft()
     })
   }
+  // Keyboard and rotation can leave the selection at the clipped edge of a
+  // textarea. Measure wrapped rows only on a size change, never during IME input.
+  const draftSizes = new WeakMap()
+  function visibleOffset(field,offset) {
+    const style=getComputedStyle(field)
+    const line=parseFloat(style.lineHeight)
+    const height=field.clientHeight-parseFloat(style.paddingTop)-parseFloat(style.paddingBottom)
+    const width=field.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)
+    if (height<line || width<=0) return offset
+    const measure=document.createElement('div')
+    measure.style.cssText='position:fixed;visibility:hidden;pointer-events:none;white-space:pre-wrap;overflow-wrap:break-word;padding:0;border:0;margin:0'
+    measure.style.width=width+'px'
+    for (const key of ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing','wordBreak','tabSize']) measure.style[key]=style[key]
+    document.body.append(measure)
+    try {
+      const row=at=>{
+        measure.textContent=field.value.slice(0,at)+'\u200b'
+        return Math.max(0,measure.offsetHeight-line)
+      }
+      const first=row(field.selectionStart)
+      const end=field.selectionEnd
+      const last=end===field.selectionStart?first:row(field.value[end-1]==='\n'?end-1:end)
+      const low=last+line-height
+      if (low>first) return field.selectionDirection==='backward'?first:low
+      return Math.min(first,Math.max(low,Math.round(offset/line)*line))
+    } finally {
+      measure.remove()
+    }
+  }
   function fitDraft(field,thread) {
     if (!field || !field.clientWidth || composing===field) return
     const pinned=thread && thread.scrollHeight-thread.scrollTop-thread.clientHeight<24
@@ -164,7 +193,10 @@
     field.style.height='44px'
     const border=field.offsetHeight-field.clientHeight
     field.style.height=Math.min(140,field.scrollHeight+border)+'px'
-    field.scrollTop=tail?field.scrollHeight:offset
+    const size=field.clientWidth+'x'+field.clientHeight
+    const reveal=active()===field && size!==draftSizes.get(field) && field.scrollHeight>field.clientHeight
+    draftSizes.set(field,size)
+    field.scrollTop=tail?field.scrollHeight:reveal?visibleOffset(field,offset):offset
     if (pinned) thread.scrollTop=thread.scrollHeight
   }
   function fitChatDraft() {
