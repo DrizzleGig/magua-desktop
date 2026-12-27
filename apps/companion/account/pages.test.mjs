@@ -35,14 +35,22 @@ async function setup(t,delta=false){
  const pass=randomUUID()
  const sign=(fn,register=false)=>fn(url,'paged_books',pass,register,{cache:null})
  const real=globalThis.fetch,log=[]
- let interrupt,before,legacy=false
+ let interrupt,before,legacy=false,loseSignup=false
+ const auth=[]
  t.mock.method(globalThis,'fetch',async(url,opts)=>{
    const body=JSON.parse(opts.body)
    assert.ok(url.startsWith('http://127.0.0.1:'))
-   if(before?.(body)){before=null;throw Error('not sent')}
+   if(body.action==='register'||body.action==='login')auth.push(body.action)
+  if(before?.(body)){before=null;throw Error('not sent')}
    if(legacy)delete body.delta
    const response=await real(url,legacy?{...opts,body:JSON.stringify(body)}:opts)
-   if(body.mode==='novel'){
+   if(loseSignup&&body.action==='register'){
+   loseSignup=false
+   assert.ok(response.ok)
+   await response.arrayBuffer()
+   throw new DOMException('no receipt','TimeoutError')
+  }
+  if(body.mode==='novel'){
      assert.doesNotMatch(opts.body,/测试书|桥下|禁止上传/)
      const down=delta?(await response.clone().arrayBuffer()).byteLength:0
      log.push({stagedKeys:body.action==='novelPut'?body.parts?.map(p=>p[0]):undefined,down,status:response.status,action:body.action,keys:body.keys?.length,offset:body.offset,slot:body.slot,bytes:Buffer.byteLength(opts.body),commit:!!body.data})
@@ -55,7 +63,7 @@ async function setup(t,delta=false){
    }
    return response
  })
- return {sign,start,stop,dir,file,log,old(value){legacy=value},drop(fn){interrupt=fn},block(fn){before=fn}}
+ return {sign,start,stop,dir,file,log,auth,loseSignup(){loseSignup=true},old(value){legacy=value},drop(fn){interrupt=fn},block(fn){before=fn}}
 }
 function makeBook(count,width){
  const units=Array.from({length:count},(_,i)=>({id:id(),name:'章'+i,notes:'桥下',revision:1,
@@ -313,3 +321,103 @@ test('长章暂存之后换阅读章不重发，正文或批注改变不能沿�
  assert.equal(recovered.records[0].current,book.current)
  t.diagnostic(JSON.stringify({staged,positionOnlyReused:true,changedRevalidated:true}))
 })
+
+test('跨月离线续写：暂存过期后重登，提交回执丢失，再冷开只保留最新一份',async t=>{
+  const h=await setup(t,true)
+  let now=Date.now()
+  t.mock.method(Date,'now',()=>now)
+  const blocks=new Map()
+  let proof
+  const journal={load:()=>proof,save:v=>{proof=v},transfer:(k,v)=>{
+    if(v===undefined)return blocks.get(k)
+    if(v===null)blocks.delete(k)
+    else blocks.set(k,v)
+  }}
+  const reopen=async(client,shelf,receipt)=>{
+    for(let i=0;i<5;i++){
+      const result=await client.sync(shelf,id,receipt)
+      if(!result)return shelf
+      shelf=result.next
+      if(!result.retry)return shelf
+    }
+    assert.fail('unexpected retry loop')
+  }
+  const db=blank(),book=makeBook(2,32)
+  db.records.push(book)
+  const chapter=book.units[0]
+  chapter.text=Array.from({length:10},(_,i)=>String.fromCharCode(21000+i).repeat(131071)+'🌙').join('')+'\r\n'
+  const writer=await h.sign(desktop,true)
+  h.drop(r=>r.action==='novelPut')
+  await assert.rejects(writer.sync(db,id,journal),/interrupted/)
+  const initial=structuredClone(db)
+  now+=9*86400000
+  await h.start()
+  await assert.rejects(writer.sync(db,id,journal),{code:'ACCOUNT_REAUTH_REQUIRED'})
+  assert.deepEqual(db,initial)
+  assert.equal(writer.reauthRequired,true)
+  const signed=await h.sign(desktop)
+  h.drop(r=>r.action==='syncNovel'&&r.data)
+  await assert.rejects(signed.sync(db,id,journal),/interrupted/)
+  assert.ok(proof)
+  const first=await reopen(await h.sign(mobile),blank())
+  assert.ok(first.records[0].units[0].text===chapter.text)
+  now+=31*86400000
+  chapter.text+='离线又写了一段。'
+  chapter.revision++
+  db.resume={book:book.id,unit:chapter.id,revision:chapter.revision,cursor:chapter.text.length}
+  await h.start()
+  blocks.clear()
+  const recovered=await reopen(await h.sign(desktop),structuredClone(db),journal)
+  const peer=await reopen(await h.sign(mobile),first)
+  assert.equal(peer.records[0].units.length,2)
+  assert.equal(peer.records.length,1)
+  assert.ok(peer.records[0].units[0].text===chapter.text)
+  assert.equal(peer.resume.cursor,chapter.text.length)
+  assert.equal(recovered.records[0].units[0].input,'禁止上传')
+  assert.equal(peer.records[0].units[0].input,'')
+  assert.equal(peer.online.rev,2)
+  // Both devices continue separately across another ticket expiry.
+  now+=12*86400000
+  const phoneUnit=peer.records[0].units[1],pcUnit=recovered.records[0].units[0]
+  phoneUnit.text+='山下的船';phoneUnit.revision++
+  pcUnit.text+='城里的风';pcUnit.revision++
+  const mobileClient=await h.sign(mobile)
+  const uploaded=await reopen(mobileClient,peer)
+  const fresh=await reopen(await h.sign(desktop),recovered,journal)
+  const reread=await reopen(mobileClient,uploaded)
+  for(const copy of [fresh,reread]){
+    assert.equal(copy.records[0].units.length,2)
+    assert.ok(copy.records[0].units[0].text.endsWith('城里的风'))
+    assert.ok(copy.records[0].units[1].text.endsWith('山下的船'))
+  }
+})
+
+// iPhone 20016 encountered a timeout after registration. Simulate both
+// outcomes. Only an explicit sign-in confirms identity in the public clients.
+for(const [name,create,other] of [['desktop',desktop,mobile],['mobile',mobile,desktop]]){
+ test(name+' registration timeout never replays signup or writes a shelf before confirmed sign-in',async t=>{
+  const h=await setup(t,true)
+  h.block(request=>request.action==='register')
+  await assert.rejects(h.sign(create,true),/not sent/)
+  await assert.rejects(h.sign(create))
+  assert.deepEqual(h.auth,['register','login'])
+  assert.equal(h.log.length,0)
+  h.loseSignup()
+  await assert.rejects(h.sign(create,true),{name:'TimeoutError'})
+  assert.deepEqual(h.auth,['register','login','register'])
+  assert.equal(h.log.length,0)
+  await h.start()
+  const writer=await h.sign(create)
+  assert.deepEqual(h.auth,['register','login','register','login'])
+  assert.equal(await writer.openNovel(),null)
+  const shelf=blank(),book=makeBook(2,133)
+  shelf.records.push(book)
+  const sent=(await writer.sync(shelf,id)).next
+  assert.equal(sent.online.rev,1)
+  const peer=await h.sign(other)
+  const pulled=(await peer.sync(blank(),id)).next
+  assert.equal(pulled.records.length,1)
+  assert.deepEqual(pulled.records[0].units.map(x=>x.text),book.units.map(x=>x.text))
+  assert.ok(pulled.records[0].units.every(x=>!x.input))
+ })
+}

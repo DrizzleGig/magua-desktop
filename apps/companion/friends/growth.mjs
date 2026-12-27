@@ -1,6 +1,6 @@
 // Private facts are derived only from messages the author actually sent, after consent.
 // Store message ids for revocation. No second copy of a private fact in an index or summary.
-const temporary=/(?:就今天|仅这次|就这次|只限今天|这回先|这一次先|这次先|今天先|只这一次|仅限这次|只限这回|只限这一次|只是这次|就今晚|今晚先|只限今晚|今天例外|平时不用这样)/u
+const temporary=/(?:就今天|仅这次|就这次|只限今天|这回先|这一次先|这次先|今天先|只这一次|仅限这次|只限这回|只限这一次|只是这次|就今晚|今晚先|只限今晚|这次就好|这次例外|今晚就好|就这一次|今天例外|平时不用这样)/u
 const excluded=/(?:密码|口令|密钥|验证码|电话|住址|身份证|银行卡|手机号|不要记|别记|不用记|不许记|忘记|忘掉|保密|秘密|https?:|[a-z0-9_-]{16}|\d{6}|@|病历|诊断|卡号|住在|定位|邮箱|护照|支付|登录码|令牌|API\s*key|[０-９]{6})/iu
 // Only a complete, named activity can change a plan. "改到周六" alone is ambiguous.
 function appointment(line){
@@ -30,7 +30,11 @@ function fact(text){
  if(progress)return ['写作近况','writing:'+progress[1]]
  // An explicit revision of a named chapter supersedes the earlier status
  // for that book. Intentions and questions are not completed work.
- const revision=line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了)$/u)
+ // A partial chapter has a position, not a completion. Never infer the
+ // book from an earlier bubble, where a title may already be withdrawn.
+ const partial=line.match(/^(?:我)?(?:今天|刚刚|刚才|刚|已经)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:已经|刚刚|刚)?(?:写到|改到|修到)(?:了)?(?:一半|一半多|结尾|最后一段|[1-9]\d{0,4}字|第[一二三四五六七八九十百千万零〇两0-9]{1,6}段)了?$/u)
+ if(partial)return ['写作近况','writing:'+partial[1]]
+ const revision=line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了|校对完了|精修完了|又改了一遍)$/u)
  if(revision)return ['写作近况','writing:'+revision[1]]
  const writing=line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u)
  if(writing)return ['写作近况','writing:'+writing[1]]
@@ -43,6 +47,8 @@ function fact(text){
  if(drink&&!/或者|除了|和|也|还是|想|才|并|有时|不会|不想|如果|打算|试试/u.test(drink[1]))return ['偏好','like:'+drink[1]]
  const food=line.match(/^(?:其实)?我(?:现在|其实|最近|已经|平时)?(?:不再喜欢吃|不喜欢吃|喜欢吃|不再爱吃|不爱吃|爱吃|不再吃|不吃|讨厌吃)([\p{Script=Han}]{1,14}?)(?:了)?$/u)
  if(food&&!/和|或|也|还是|但|改吃|换成|不想|因为|才|除了|有时|今天|明天|这次/u.test(food[1]))return ['偏好','like:'+food[1]]
+ // A reaction to this reply is not a new taste to carry into other chats.
+ if(/^(?:其实)?我(?:现在|还是|更)?(?:不)?喜欢(?:你刚才那样(?:回我|说)|你刚才的说法|你刚才的回复|你这么回我|这样|这种说法|你这样(?:说话|回我|回复)|你刚才的回答)$/u.test(line))return
  const taste=line.match(/^(?:其实)?我(?:现在|其实|已经|最近)?(?:不再喜欢|不喜欢|更喜欢|喜欢|讨厌|不吃|爱吃)(.{1,32}?)了?$/u)
  if(taste&&!/[，,。；;]/u.test(taste[1]))return ['偏好','like:'+taste[1]]
  if(/怎么样|好不好|行不行|可不可以|能不能|要不要|试试看|打算|准备|考虑|想不想|说不定|到时再说|再看看/u.test(line))return
@@ -246,8 +252,8 @@ export function recentFeedback(room,context=relationship(room)){
      feedback={id,mode:'listen',corrected:true}
      i--
    }else if(/^(?:不是让你想办法|不是要你出主意|这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我讲就行|先听我说就好|听我说就行|我只想吐槽)$/u.test(line))feedback={id,mode:'listen',corrected:true}
-   else if(/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了|你这么一说我知道怎么写了)$/u.test(line))feedback={id,mode:'help'}
-   else if(/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好|听我说完舒服多了)$/u.test(line))feedback={id,mode:'listen'}
+   else if(/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了|你这么一说我知道怎么写了|照你说的改完顺多了|按你说的(?:改|试)了一下[，, ]*(?:顺多了|有用了|写下去了)|这个建议(?:很|真|挺)?管用)$/u.test(line))feedback={id,mode:'help'}
+   else if(/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好|听我说完舒服多了|谢谢你没打断我|谢谢你等我说完|谢谢你耐心听我说完|你听我说完我就舒服多了)$/u.test(line))feedback={id,mode:'listen'}
    else if(responseChoice(text))return
  }
  if(!feedback||!turn.length||responseChoice(turn.join('\n'))!==(feedback.corrected?'help':feedback.mode))return

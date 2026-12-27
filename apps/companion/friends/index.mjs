@@ -49,7 +49,7 @@ window.MaguaFriends=({db,call,device,authenticated,automatic,syncHold='',service
  const state=db.friends??=empty()
  const {people,rooms,drafts,pics,sources}=state
  const local=mobile?phoneChat(db):null
- let composing=false,returnPanel,menuMessage
+ let composing=false,compositionDraft,returnPanel,menuMessage
  // Keep the reference local. A model request can only resolve the current room.
  const chatPrompt=(state,id,who,history,kind)=>prompt(state,id,who,history,kind)+(local?.context(id,rooms[id],people)||'')
  let imported
@@ -257,7 +257,7 @@ function fitDraft(el,previous,mount=false){
  if(composing&&!mount)return
  // Keep the existing width and scroll position when appending to a multiline
  // draft. Collapsing it to 44px for every IME update also resizes the thread.
- if(tail&&previous&&value.startsWith(previous)&&previous.includes('\n')&&bar.classList.contains('longLine')){
+ if(tail&&previous&&value.startsWith(previous)&&bar.classList.contains('longLine')){
    const height=el.scrollHeight
    if(height>el.clientHeight){
      const next=Math.min(112,height+2)+'px'
@@ -389,25 +389,60 @@ function restoreMacReading(position){
 }
 // A tap queued on the home page must not open the keyboard over the old
 // surface. Keep a single focus request tied to this input and this visit.
-let openingDraft
+let openingDraft,releaseSpace
+function clearSpace(){
+ releaseSpace?.()
+}
+function withinDraft(input,request){
+ if(request===true)return true
+ const b=input.getBoundingClientRect()
+ return request&&request.x>=b.left&&request.x<b.right&&request.y>=b.top&&request.y<b.bottom
+}
+// The IME surface can be drawn while Chromium still displays the previous
+// full-height frame. Stage only an explicitly requested quick-entry field,
+// then give control back to adjustResize at its first real size change.
+function stageDraft(pending,request){
+ if(!withinDraft(pending.input,request))return
+ pending.focus=true
+ if(pending.staged||innerHeight<innerWidth||innerHeight<420)return
+ pending.staged=true
+ const height=innerHeight
+ const restore=()=>{
+   if(releaseSpace!==restore)return
+   releaseSpace=undefined
+   app.style.removeProperty('max-height')
+   window.removeEventListener('resize',restore)
+   pending.input.removeEventListener('blur',restore)
+   clearTimeout(pending.timer)
+ }
+ releaseSpace=restore
+ window.addEventListener('resize',restore)
+ pending.input.addEventListener('blur',restore)
+ // Leave room for the docked keyboard and its candidates. The actual
+ // keyboard height wins on resize. Floating keyboards may never resize.
+ app.style.maxHeight=Math.round(height*.54)+'px'
+ pending.restore=restore
+ // If a direct tap arrives after the native frame request, let the resized
+ // layout paint concurrently. Do not serialize a second native round trip.
+ if(pending.submitting){
+   pending.paint=new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+ }
+}
 function focusDraft(request=true){
  const input=$('#draft')
  if(!input||!expanded||closed||modal.open||document.hidden||!foreground)return
  if(openingDraft?.input===input){
-   if(openingDraft.focus!==true)openingDraft.focus=request
+   stageDraft(openingDraft,request)
    return
  }
- if(request!==true){
-   const b=input.getBoundingClientRect()
-   if(request.x<b.left||request.x>=b.right||request.y<b.top||request.y>=b.bottom)return
- }
+ if(!withinDraft(input,request))return
  input.focus({preventScroll:true})
 }
 async function presentDraft(input){
  const pending=openingDraft={input,focus:false}
  const requestFocus=e=>{
    if(openingDraft!==pending||(e.touches?e.touches.length!==1:e.button!==0))return
-   pending.focus=true
+   stageDraft(pending,true)
    if(e.cancelable)e.preventDefault()
  }
  // The touch can start on the old home surface. WebView may then send
@@ -417,7 +452,11 @@ async function presentDraft(input){
  try{
    await styled
    if(openingDraft!==pending||!input.isConnected)return
+   // The caller can hand off a tap from the old landing page on this turn.
+   await Promise.resolve()
+   pending.submitting=true
    if(await call('chatFrame')==='hidden')pending.focus=false
+   else if(pending.paint&&pending.focus&&openingDraft===pending)await pending.paint
  }catch{
    // A missing frame signal must not strand an otherwise editable draft.
  }finally{
@@ -425,12 +464,20 @@ async function presentDraft(input){
    input.removeEventListener('mousedown',requestFocus)
    if(openingDraft===pending){
      openingDraft=undefined
-     if(pending.focus&&input.isConnected&&input===$('#draft')&&root.activeElement!==input)focusDraft(pending.focus)
+     if(pending.focus&&input.isConnected&&input===$('#draft')&&root.activeElement!==input)focusDraft()
+   }
+   if(pending.restore&&releaseSpace===pending.restore){
+     if(root.activeElement===input)pending.timer=setTimeout(pending.restore,1200)
+     else pending.restore()
    }
  }
 }
 root.addEventListener('pointerdown',e=>{
- if(openingDraft&&e.target!==openingDraft.input)openingDraft.focus=false
+ if(openingDraft&&e.target!==openingDraft.input){
+   openingDraft.focus=false
+   clearSpace()
+   openingDraft.staged=false
+ }
 },true)
 // Unfolding a phone can expose the side list without leaving the room.
 // Mount it separately so the active textarea, selection and IME survive.
@@ -443,8 +490,10 @@ function restoreInbox(){
 }
 narrowRoom?.addEventListener('change',restoreInbox)
 function render(anchor,restoreCaret=false){
+ clearSpace()
  openingDraft=undefined
  composing=false
+ compositionDraft=undefined
  if(expanded&&local&&selected&&foreground&&!document.hidden&&local.read(selected,rooms[selected]))save()
  speech.stop()
  app.className=expanded?'read':''
@@ -1437,7 +1486,11 @@ for(const event of ['compositionstart','compositionend']){
    if(compactChat&&e.target.id==='draft'){
      const send=$('.composer [data-act="send"]')
      if(send)send.disabled=composing||!e.target.value.trim()
-     if(!composing)fitDraft(e.target)
+     if(composing)compositionDraft=e.target.value
+     else{
+       fitDraft(e.target,compositionDraft)
+       compositionDraft=undefined
+     }
    }
    natural.typing(selected,rooms[selected],composing,!!e.target.value.trim())
  })
@@ -1543,7 +1596,9 @@ return {
     if(compactChat&&onlyHere&&!modal.open){void run('exitFind');return}
     void run(modal.open?'close':expanded?'back':tab==='chat'?'home':'chat')
   },
- destroy(){speech.stop();followSize?.disconnect();narrowRoom?.removeEventListener('change',restoreInbox);openingDraft=undefined;closed=true;natural.destroy();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('maguaForeground',onForeground);replyControl?.abort();apiKey='';clearInterval(clock);clearTimeout(notice.timer);host.remove()},
+ destroy(){
+   clearSpace()
+   speech.stop();followSize?.disconnect();narrowRoom?.removeEventListener('change',restoreInbox);openingDraft=undefined;closed=true;natural.destroy();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('maguaForeground',onForeground);replyControl?.abort();apiKey='';clearInterval(clock);clearTimeout(notice.timer);host.remove()},
  fault(message){if(modal.open)error(message);else notice(message)}
 }
 }

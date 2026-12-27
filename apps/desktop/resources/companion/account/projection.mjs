@@ -15,7 +15,8 @@ function locator(books,mark,reuse){
  if(!mark)return null
  const book=books.find(b=>b.id===mark.book)
  const unit=book?.units.find(u=>u.id===mark.unit)
- if(!unit||unit.revision!==mark.revision||!Number.isSafeInteger(mark.cursor)||mark.cursor<0||mark.cursor>(unit.text===null?reuse?.[unit.id]?.length:unit.text.length))return null
+ const length=unit?.text===null?reuse?.[unit.id]?.length:unit?.text?.length
+ if(!unit||unit.revision!==mark.revision||!Number.isSafeInteger(length)||!Number.isSafeInteger(mark.cursor)||mark.cursor<0||mark.cursor>length)return null
  return {book:book.id,unit:unit.id,revision:unit.revision,cursor:mark.cursor}
 }
 export function project(db){
@@ -48,7 +49,21 @@ export function restore(db,value,makeId,repair=true,reuse){
        return {id:u.id,input:'',proposal:null,messages:[],...before,history,name,text,revision,notes}
      })}
    })
-   return {...db,records,resume:locator(records,value.resume,reuse)}
+   const resume=locator(records,value.resume,reuse)
+   const next={...db,records,resume}
+   // Keep this device's own reading scroll on unrelated exchanges. A new
+   // writing cursor for the same chapter supersedes its old segment/scroll.
+   const local=db.phonePosition,prior=db.resume
+   if(local){
+     const find=books=>books.find(b=>b.units.some(u=>u.id===local.unit))?.units.find(u=>u.id===local.unit)
+     const before=find(db.records),after=find(records)
+     const replaced=!before||!after||after.revision!==local.revision||before.text!==after.text
+     const moved=resume&&(!prior||['book','unit','revision','cursor'].some(k=>prior[k]!==resume[k]))
+     if(resume?.unit===local.unit&&(moved||replaced))
+       next.phonePosition={unit:resume.unit,revision:resume.revision,cursor:resume.cursor}
+     else if(replaced)delete next.phonePosition
+   }
+   return next
  }
  const state=openBackup(JSON.stringify(value),makeId,true)
  const old=db.friends||empty()

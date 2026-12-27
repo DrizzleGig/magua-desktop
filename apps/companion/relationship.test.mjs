@@ -693,3 +693,50 @@ test('上一轮的隐藏回复不能让包含敏感消息的新回合重新参�
  say('到了');say('好','p')
  assert.match(conversationPace(room),/短句/)
 })
+
+test('校对与精修按书名更新，反馈只在对应情景下使用，忘记后不再引用',()=>{
+ const {room,say}=setup()
+ room.learning='begin'
+ say('《旧桥》写到第三章了')
+ say('《潮汐》写到第五章了')
+ const rev=say('我把《旧桥》的第三章校对完了')
+ say('《潮汐》第五章精修完了吗？')
+ say('我准备把《潮汐》的第五章精修完了')
+ say('我不喜欢这样')
+ assert.deepEqual(growth(room).map(f=>f.text),['《潮汐》写到第五章了','我把《旧桥》的第三章校对完了'])
+ forget(room,rev)
+ assert.deepEqual(growth(structuredClone(room)).map(f=>f.text),['《潮汐》写到第五章了'])
+ say('结尾又卡住了，给我点建议');say('把信提前放进抽屉。','p')
+ const id=say('照你说的改完顺多了')
+ assert.deepEqual(recentFeedback(room),{id,mode:'help',writing:true})
+ forget(room,id)
+ assert.equal(recentFeedback(structuredClone(room)),undefined)
+})
+
+test('按书更新章内位置，排除打算和转述，撤回后不补猜最近一本',()=>{
+ const {room,say}=setup()
+ room.learning='begin'
+ say('《旧桥》写到第三章了')
+ say('《回家》第五章修到最后一段了')
+ const id=say('我把《旧桥》的第四章写到3500字了')
+ say('准备把《回家》第五章写到5000字')
+ say('《回家》第五章改到一半了吗？')
+ say('“《旧桥》第四章改到一半了”')
+ say('我喜欢你刚才那样回我')
+ assert.deepEqual(growth(room).map(f=>f.text),['《回家》第五章修到最后一段了','我把《旧桥》的第四章写到3500字了'])
+ forget(room,id)
+ say('第四章写到最后一段了')
+ assert.deepEqual(growth(structuredClone(room)).map(f=>f.text),['《回家》第五章修到最后一段了'])
+})
+test('针对刚才的建议或倾听给予的反馈能撤回，不改变长期喜好',()=>{
+ for(const [question,answer,feedback,mode] of [
+   ['结尾卡住了，给我点建议','从来信写起','按你说的改了一下，顺多了','help'],
+   ['写这一章很烦，先听我说','我在听','谢谢你等我说完','listen']
+ ]){
+   const {room,say}=setup();room.learning='begin'
+   say(question);say(answer,'p');const id=say(feedback)
+   assert.deepEqual(recentFeedback(room),{id,mode,writing:true})
+   forget(room,id)
+   assert.equal(recentFeedback(structuredClone(room)),undefined)
+ }
+})

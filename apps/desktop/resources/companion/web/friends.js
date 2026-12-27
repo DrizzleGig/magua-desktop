@@ -97,7 +97,7 @@
   }
 
   // apps/companion/friends/growth.mjs
-  var temporary = /(?:就今天|仅这次|就这次|只限今天|这回先|这一次先|这次先|今天先|只这一次|仅限这次|只限这回|只限这一次|只是这次|就今晚|今晚先|只限今晚|今天例外|平时不用这样)/u;
+  var temporary = /(?:就今天|仅这次|就这次|只限今天|这回先|这一次先|这次先|今天先|只这一次|仅限这次|只限这回|只限这一次|只是这次|就今晚|今晚先|只限今晚|这次就好|这次例外|今晚就好|就这一次|今天例外|平时不用这样)/u;
   var excluded = /(?:密码|口令|密钥|验证码|电话|住址|身份证|银行卡|手机号|不要记|别记|不用记|不许记|忘记|忘掉|保密|秘密|https?:|[a-z0-9_-]{16}|\d{6}|@|病历|诊断|卡号|住在|定位|邮箱|护照|支付|登录码|令牌|API\s*key|[０-９]{6})/iu;
   function appointment(line) {
     const match = line.match(/^(我们约好|我们说好|说好|约好|我们改到|改到|改成|取消|不用)(?:了)?[，, ]?((?:下周|这周|周|星期)[一二三四五六日天]|今天|明天|后天)(?:早上|中午|下午|晚上|傍晚)?[，, ]?((?:一起)?(?:去|到|在|见|喝|看|吃|写|改|聊|打|爬|逛)[\p{L}\d《》·]{1,24}?)(?:了)?$/u);
@@ -123,7 +123,9 @@
     }
     const progress = line.match(/^(?:我)?(?:今天|刚刚|刚|终于|已经)?(?:把)?《([^《》]{1,30})》[，, ]*(?:我)?(?:今天|刚刚|刚|终于|已经|又)?(?:写|更|更新)到(?:了)?(?:第[一二三四五六七八九十百千万零〇两0-9]{1,8}章|[一二三四五六七八九十百零两0-9]{1,5}万字|[0-9]{1,4}\.[0-9]{1,2}万字)(?:了)?[呀啦]?$/u);
     if (progress) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + progress[1]];
-    const revision = line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了)$/u);
+    const partial = line.match(/^(?:我)?(?:今天|刚刚|刚才|刚|已经)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:已经|刚刚|刚)?(?:写到|改到|修到)(?:了)?(?:一半|一半多|结尾|最后一段|[1-9]\d{0,4}字|第[一二三四五六七八九十百千万零〇两0-9]{1,6}段)了?$/u);
+    if (partial) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + partial[1]];
+    const revision = line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了|校对完了|精修完了|又改了一遍)$/u);
     if (revision) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + revision[1]];
     const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u);
     if (writing) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + writing[1]];
@@ -134,6 +136,7 @@
     if (drink && !/或者|除了|和|也|还是|想|才|并|有时|不会|不想|如果|打算|试试/u.test(drink[1])) return ["\u504F\u597D", "like:" + drink[1]];
     const food = line.match(/^(?:其实)?我(?:现在|其实|最近|已经|平时)?(?:不再喜欢吃|不喜欢吃|喜欢吃|不再爱吃|不爱吃|爱吃|不再吃|不吃|讨厌吃)([\p{Script=Han}]{1,14}?)(?:了)?$/u);
     if (food && !/和|或|也|还是|但|改吃|换成|不想|因为|才|除了|有时|今天|明天|这次/u.test(food[1])) return ["\u504F\u597D", "like:" + food[1]];
+    if (/^(?:其实)?我(?:现在|还是|更)?(?:不)?喜欢(?:你刚才那样(?:回我|说)|你刚才的说法|你刚才的回复|你这么回我|这样|这种说法|你这样(?:说话|回我|回复)|你刚才的回答)$/u.test(line)) return;
     const taste = line.match(/^(?:其实)?我(?:现在|其实|已经|最近)?(?:不再喜欢|不喜欢|更喜欢|喜欢|讨厌|不吃|爱吃)(.{1,32}?)了?$/u);
     if (taste && !/[，,。；;]/u.test(taste[1])) return ["\u504F\u597D", "like:" + taste[1]];
     if (/怎么样|好不好|行不行|可不可以|能不能|要不要|试试看|打算|准备|考虑|想不想|说不定|到时再说|再看看/u.test(line)) return;
@@ -335,8 +338,8 @@
         feedback = { id, mode: "listen", corrected: true };
         i--;
       } else if (/^(?:不是让你想办法|不是要你出主意|这招没用|这个办法不行|这样没用)[，,。 ]+(?:先听我讲就行|先听我说就好|听我说就行|我只想吐槽)$/u.test(line)) feedback = { id, mode: "listen", corrected: true };
-      else if (/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了|你这么一说我知道怎么写了)$/u.test(line)) feedback = { id, mode: "help" };
-      else if (/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好|听我说完舒服多了)$/u.test(line)) feedback = { id, mode: "listen" };
+      else if (/^(?:这招(?:真|很|挺)?有用|这个办法(?:真|很|挺)?有用|这样写顺多了|你这么一说我知道怎么写了|照你说的改完顺多了|按你说的(?:改|试)了一下[，, ]*(?:顺多了|有用了|写下去了)|这个建议(?:很|真|挺)?管用)$/u.test(line)) feedback = { id, mode: "help" };
+      else if (/^(?:谢谢你听我说|说出来舒服多了|你听我说就很好|这样陪着我就好|听我说完舒服多了|谢谢你没打断我|谢谢你等我说完|谢谢你耐心听我说完|你听我说完我就舒服多了)$/u.test(line)) feedback = { id, mode: "listen" };
       else if (responseChoice(text)) return;
     }
     if (!feedback || !turn.length || responseChoice(turn.join("\n")) !== (feedback.corrected ? "help" : feedback.mode)) return;
@@ -1325,13 +1328,16 @@
   var moreComing = /(?:^|[，,。！!\s])(?:等下|等等|等一下|先别回(?:复)?|别急)[，,\s]*(?:我)?(?:还有|再发|再说|还要发|还想补)(?:一|两|三|几)(?:句|段|条|点)(?:话|没发完|没说完|要说|要发)?[呢啊哈。！!～~\s]*$/u;
   var handOver = /^(?:我|这下我?)?(?:讲完了|说完了|发完了|都说完啦|说完啦|讲完啦|发完啦)[，,。\s]+(?:你(?:会|觉得我该|说我该|觉得该)怎么办|你有什么建议|给我点建议|帮我(?:捋一捋|想想)|你接着说|换你|该你啦)[吧呀。！？?!～~\s]*$/u;
   var stillSending = /(?:^|[，,。！!\s])(?:我(?:要|得)?分开(?:发|讲|说)|等我把(?:这段|剩下的|后面几句)(?:发|打|讲|说)完|我(?:这段|这句)?(?:还)?没(?:打|发|说)完[，, ]*等我一下|你先别说话[，, ]*我还有几句)[呢呀哈啊。！!～~\s]*$/u;
-  var finishedTurn = (text) => resumeAfterPause.test(text.trim()) || release.test(text.trim()) || /^(?:(?:好了|好啦|行了|我?发好了)[，,。 ]*)?(?:就这些[，,。 ]*)?(?:这下说完了|我?(?:讲|发|说)完啦|我打完了|可以回了|轮到你啦|你说|你来吧|你接着说|换你[啦了]|现在你说吧)[。！!～~\s]*$/u.test(text.trim());
+  var finishedTurn = (text) => returnTurn.test(text.trim()) || resumeAfterPause.test(text.trim()) || release.test(text.trim()) || /^(?:(?:好了|好啦|行了|我?发好了)[，,。 ]*)?(?:就这些[，,。 ]*)?(?:这下说完了|我?(?:讲|发|说)完啦|我打完了|可以回了|轮到你啦|你说|你来吧|你接着说|换你[啦了]|现在你说吧)[。！!～~\s]*$/u.test(text.trim());
   var yourTurn = /(?:^|[，,。！!\s])(?:这回发完了|可以接了|到你说了|听听你的想法|想听听你的想法|你来吧|你来接吧|你说说看|剩下的说完了|就这些了[，, ]*你说吧|(?:都|我都)(?:说|发|讲)完了[，, ]*(?:你觉得呢|你说吧|轮到你了))[呀啦啊。！!～~\s]*$/u;
-  var pauseToFinish = /^(?:你先听着[，, ]*我慢慢说|我?还没说完呢?[，, ]*别急|先别急着(?:给建议|回答)[，, ]*让我(?:把话)?说完|我还有(?:一|两|几)条(?:消息)?没发|等我发个长消息|让我慢慢打)[呀呢哈啊。！!～~\s]*$/u;
-  var resumeAfterPause = /^(?:(?:好了|行啦|好啦|我发完了|我说完了|就到这儿)[，,。 ]*)?(?:该你说了|你可以说了|听听你的看法|你有什么想法|说说你的看法|你怎么看这件事)[呀啦啊。！!？?～~\s]*$/u;
+  var splitTurn = /^(?:我分(?:几|两|三)条(?:消息)?(?:慢慢)?(?:发|说|讲)[，, ]*你?先别(?:回我?|接话|打断我)|你?先别(?:回我?|接话|打断我)[，, ]*我(?:想|要)?分(?:几|两|三)条(?:消息)?(?:发|说|讲)|等我把(?:这件事|这个想法|这段情节)(?:讲|说)完再(?:回我?|说))[哦啊呀呢。！!～~\s]*$/u;
+  var returnTurn = /^(?:好啦?[，,。 ]*)?我?(?:这几条|这几句|这段话|这一段|这件事)?(?:都)?(?:发|讲|说)完了[，,。 ]+(?:轮到你了|你怎么看|你来接着说|你觉得怎么样|可以回我了|现在听你说|说说你的想法)[呀呢吧。！!？?～~\s]*$/u;
+  var pauseToFinish = /^(?:你先听着[，, ]*我慢慢说|我?还没说完呢?[，, ]*别急|先别急着(?:给建议|回答)[，, ]*让我(?:把话)?说完|我还有(?:一|两|几)条(?:消息)?没发|等我发个长消息|(?:等(?:我)?一下|先别接|先别回)[，, ]*(?:我)?还有最后一(?:条|句|段)|(?:先听我|让我先|我先)把(?:来龙去脉|前因后果|事情经过)说完|让我慢慢打)[呀呢哈啊。！!～~\s]*$/u;
+  var resumeAfterPause = /^(?:(?:好了|行啦|好啦|我发完了|我说完了|就到这儿)[，,。 ]*)?(?:最后一(?:句|条|段)(?:也)?发完了|可以回我啦|该你说了|你可以说了|听听你的看法|你有什么想法|说说你的看法|你怎么看这件事)[呀啦啊。！!？?～~\s]*$/u;
   var typingMore = /(?:^|[，,。！!\s])(?:我(?:得|想|要)?分(?:两|三|几)段发(?:[，, ]*你?先别(?:接话?|回))?|你?先别接话?[，, ]*我还没打完|还有一条[，, ]*先别急着回|等我捋一捋|我?还有半句|我?还没发完|我先把这段打完|我还在组织语言|我还在写[，, ]*等等|我分几条说完|先听我把话说完|(?:等我|我先)把(?:后半段|这几句|剩下的)(?:打|发|说|讲)完|我还差(?:一|两)句|先别回[，, ]*还有(?:一|两)条)[呢啊哈。！!～~\s]*$/u;
   function handoverOnly(text) {
     const line = text.trim();
+    if (returnTurn.test(line)) return true;
     if (!finishedTurn(line) && !yourTurn.test(line)) return false;
     return line.split(/[，,。！!\s]+/u).every((part) => !part || /^(?:好|好了|好啦|行了|我?发好了|这回发完了|就说到这|就这些了|我?都(?:说|发|讲)完了|你觉得呢|你说吧)$/u.test(part) || finishedTurn(part) || yourTurn.test(part));
   }
@@ -1394,7 +1400,7 @@
         this.interrupt();
         return false;
       }
-      if (hold.test(text) || midTyping.test(text) || inParts.test(text) || moreComing.test(text) || stillSending.test(text) || typingMore.test(text) || pauseToFinish.test(text.trim())) auth.listening = true;
+      if (hold.test(text) || midTyping.test(text) || inParts.test(text) || moreComing.test(text) || stillSending.test(text) || typingMore.test(text) || pauseToFinish.test(text.trim()) || splitTurn.test(text.trim())) auth.listening = true;
       else if (finishedTurn(text) || yourTurn.test(text) || handOver.test(text.trim()) || goodbye.test(text)) auth.listening = false;
       if (auth.listening || noReply(text)) {
         this.interrupt();
@@ -3884,7 +3890,7 @@
     const state = db.friends ??= empty();
     const { people, rooms, drafts, pics, sources } = state;
     const local = mobile ? phoneChat(db) : null;
-    let composing = false, returnPanel, menuMessage;
+    let composing = false, compositionDraft, returnPanel, menuMessage;
     const chatPrompt = (state2, id, who, history, kind) => prompt(state2, id, who, history, kind) + (local?.context(id, rooms[id], people) || "");
     let imported;
     let newPicture, fromPreferences = false;
@@ -4084,7 +4090,7 @@
       bar.classList.toggle("emptyDraft", empty2);
       bar.querySelector('[data-act="send"]').disabled = composing || empty2;
       if (composing && !mount) return;
-      if (tail && previous && value.startsWith(previous) && previous.includes("\n") && bar.classList.contains("longLine")) {
+      if (tail && previous && value.startsWith(previous) && bar.classList.contains("longLine")) {
         const height2 = el.scrollHeight;
         if (height2 > el.clientHeight) {
           const next = Math.min(112, height2 + 2) + "px";
@@ -4190,25 +4196,53 @@
       }
       thread.scrollTop += row.getBoundingClientRect().top - thread.getBoundingClientRect().top - position.offset;
     }
-    let openingDraft;
+    let openingDraft, releaseSpace;
+    function clearSpace() {
+      releaseSpace?.();
+    }
+    function withinDraft(input, request) {
+      if (request === true) return true;
+      const b = input.getBoundingClientRect();
+      return request && request.x >= b.left && request.x < b.right && request.y >= b.top && request.y < b.bottom;
+    }
+    function stageDraft(pending, request) {
+      if (!withinDraft(pending.input, request)) return;
+      pending.focus = true;
+      if (pending.staged || innerHeight < innerWidth || innerHeight < 420) return;
+      pending.staged = true;
+      const height = innerHeight;
+      const restore2 = () => {
+        if (releaseSpace !== restore2) return;
+        releaseSpace = void 0;
+        app.style.removeProperty("max-height");
+        window.removeEventListener("resize", restore2);
+        pending.input.removeEventListener("blur", restore2);
+        clearTimeout(pending.timer);
+      };
+      releaseSpace = restore2;
+      window.addEventListener("resize", restore2);
+      pending.input.addEventListener("blur", restore2);
+      app.style.maxHeight = Math.round(height * 0.54) + "px";
+      pending.restore = restore2;
+      if (pending.submitting) {
+        pending.paint = new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      }
+    }
     function focusDraft(request = true) {
       const input = $("#draft");
       if (!input || !expanded || closed || modal.open || document.hidden || !foreground) return;
       if (openingDraft?.input === input) {
-        if (openingDraft.focus !== true) openingDraft.focus = request;
+        stageDraft(openingDraft, request);
         return;
       }
-      if (request !== true) {
-        const b = input.getBoundingClientRect();
-        if (request.x < b.left || request.x >= b.right || request.y < b.top || request.y >= b.bottom) return;
-      }
+      if (!withinDraft(input, request)) return;
       input.focus({ preventScroll: true });
     }
     async function presentDraft(input) {
       const pending = openingDraft = { input, focus: false };
       const requestFocus = (e) => {
         if (openingDraft !== pending || (e.touches ? e.touches.length !== 1 : e.button !== 0)) return;
-        pending.focus = true;
+        stageDraft(pending, true);
         if (e.cancelable) e.preventDefault();
       };
       input.addEventListener("touchstart", requestFocus, { passive: false });
@@ -4216,19 +4250,30 @@
       try {
         await styled;
         if (openingDraft !== pending || !input.isConnected) return;
+        await Promise.resolve();
+        pending.submitting = true;
         if (await call("chatFrame") === "hidden") pending.focus = false;
+        else if (pending.paint && pending.focus && openingDraft === pending) await pending.paint;
       } catch {
       } finally {
         input.removeEventListener("touchstart", requestFocus);
         input.removeEventListener("mousedown", requestFocus);
         if (openingDraft === pending) {
           openingDraft = void 0;
-          if (pending.focus && input.isConnected && input === $("#draft") && root.activeElement !== input) focusDraft(pending.focus);
+          if (pending.focus && input.isConnected && input === $("#draft") && root.activeElement !== input) focusDraft();
+        }
+        if (pending.restore && releaseSpace === pending.restore) {
+          if (root.activeElement === input) pending.timer = setTimeout(pending.restore, 1200);
+          else pending.restore();
         }
       }
     }
     root.addEventListener("pointerdown", (e) => {
-      if (openingDraft && e.target !== openingDraft.input) openingDraft.focus = false;
+      if (openingDraft && e.target !== openingDraft.input) {
+        openingDraft.focus = false;
+        clearSpace();
+        openingDraft.staged = false;
+      }
     }, true);
     const narrowRoom = compactChat ? window.matchMedia("(max-width:760px), (max-height:520px)") : null;
     function restoreInbox() {
@@ -4239,8 +4284,10 @@
     }
     narrowRoom?.addEventListener("change", restoreInbox);
     function render(anchor, restoreCaret = false) {
+      clearSpace();
       openingDraft = void 0;
       composing = false;
+      compositionDraft = void 0;
       if (expanded && local && selected && foreground && !document.hidden && local.read(selected, rooms[selected])) save();
       stop();
       app.className = expanded ? "read" : "";
@@ -5407,7 +5454,11 @@
         if (compactChat && e.target.id === "draft") {
           const send2 = $('.composer [data-act="send"]');
           if (send2) send2.disabled = composing || !e.target.value.trim();
-          if (!composing) fitDraft(e.target);
+          if (composing) compositionDraft = e.target.value;
+          else {
+            fitDraft(e.target, compositionDraft);
+            compositionDraft = void 0;
+          }
         }
         natural.typing(selected, rooms[selected], composing, !!e.target.value.trim());
       });
@@ -5534,6 +5585,7 @@
         void run(modal.open ? "close" : expanded ? "back" : tab === "chat" ? "home" : "chat");
       },
       destroy() {
+        clearSpace();
         stop();
         followSize?.disconnect();
         narrowRoom?.removeEventListener("change", restoreInbox);

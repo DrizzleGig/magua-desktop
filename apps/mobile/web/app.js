@@ -144,7 +144,22 @@ function error(text) {
     save.type='button'
     save.dataset.do='exportPending'
     save.textContent='另存本章全文'
-    node.append(save)
+    const copy=document.createElement('button')
+    copy.type='button'
+    copy.dataset.do='copyPending'
+    copy.textContent='分段复制'
+    const retry=document.createElement('button')
+    retry.type='button'
+    retry.textContent='重试'
+    retry.onclick=event=>{
+      event.stopPropagation()
+      error('')
+      if(pending)void persist()
+    }
+    const actions=document.createElement('div')
+    actions.className='row'
+    actions.append(save,retry,copy)
+    node.append(actions)
   }
   node.hidden=!text
   if(text && phone && modal.open)node.scrollIntoView({block:'nearest'})
@@ -414,10 +429,12 @@ async function exchange(owner,scope){
     }
     snapshotDue=0
   }
-  const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
+  const raw=active?null:await call('load',{mode:scope,vault:owner.uid})
   if(owner!==identity||paused(owner))return
   const store=active&&scope==='novel'?localPages:pageStore(scope,owner.uid)
-  const source=active?JSON.parse(raw):store?Book.pageIndex(raw):Book.open(scope,raw)
+  // Avoid flattening every history of the open chapter on an idle sync.
+  const source=active?(store?store.copyShelf(db):JSON.parse(JSON.stringify(db))):
+    store?Book.pageIndex(raw):Book.open(scope,raw)
   if(scope==='novel'&&(active?rescue:await store?.recovery?.(source,true))){
     report(scope,'长章有恢复稿，请先打开书架处理')
     return
@@ -514,6 +531,7 @@ async function exchange(owner,scope){
         const id=project?.id
         db.records=next.records
         db.resume=next.resume
+        db.phonePosition=next.phonePosition
         project=id?db.records.find(b=>b.id===id):undefined
         if(project)room();else catalogue()
       }else if(friends)friends.refresh(next.friends)
@@ -1321,7 +1339,12 @@ if(phone&&!appleUI){
     if(shortcut){chatPress={shortcut,at:e.timeStamp};return}
     if(!chatPress)return
     const elapsed=e.timeStamp-chatPress.at
-    if(elapsed>=0&&elapsed<=240)chatPress.focus=touchesComposer(e,$('#homePrompt'))
+    if(elapsed>=0&&elapsed<=240){
+      chatPress.focus=touchesComposer(e,$('#homePrompt'))
+      // A queued second tap must not focus the landing draft before the
+      // role room owns the surface. The request is consumed by lastChat.
+      if(chatPress.focus&&e.cancelable)e.preventDefault()
+    }
     else chatPress=undefined
   },true)
   screenRoot.addEventListener('pointercancel',()=>{chatPress=undefined},true)
@@ -1764,10 +1787,16 @@ function room(){
       let timer
       const checkpoint=()=>{
         clearTimeout(timer)
-        if(page.isConnected&&segments.has(page)&&preedit!==page)rememberWritingPosition()
+        if(page.isConnected&&preedit!==page&&(segments.has(page)||!appleUI))rememberWritingPosition()
       }
       for(const name of ['scroll','keyup','pointerup','selectionchange','select']){
-        page.addEventListener(name,()=>{if(segments.has(page)){clearTimeout(timer);timer=setTimeout(checkpoint,500)}})
+        page.addEventListener(name,()=>{
+          if(preedit===page||page.selectionStart!==page.selectionEnd)return
+          if(segments.has(page)||!appleUI&&(name==='keyup'||name==='pointerup'||document.activeElement===page)){
+            clearTimeout(timer)
+            timer=setTimeout(checkpoint,500)
+          }
+        })
       }
       page.addEventListener('maguaReadingCheckpoint',checkpoint)
     }
@@ -1857,6 +1886,34 @@ async function send(){
 }
 async function dispatch(action,i){
   if(rescue)return handleRescue(action)
+  if(action==='copyPending'){
+    if(mode!=='novel'||!pending||!fault||typeof current?.text!=='string'||!$('#page'))return
+    const parts=Book.textPages(current.text,true)
+    if(parts)parts.locate(Math.min(current.text.length,db.resume?.cursor??0))
+    // Keep the text local. The author decides where to paste each section.
+    sheet('分段复制','<small>本章尚未保存。请先复制到安全的位置，再返回重试。复制时换行按系统格式处理。</small>'+
+      '<strong id="copyIndex"></strong><textarea readonly id="pendingSection" aria-label="待复制正文" rows="8"></textarea>'+
+      '<div class="row">'+button('previousCopy','上一段')+button('selectCopy','选中本段','primary')+button('nextCopy','下一段')+'</div>')
+    const area=$('#pendingSection'),back=modal.querySelector('[data-do=previousCopy]'),forward=modal.querySelector('[data-do=nextCopy]')
+    function show(n){
+      area.value=parts?parts.select(n):current.text
+      area.scrollTop=0
+      const size=parts?.size??1
+      $('#copyIndex').textContent='第 '+(n+1)+' 段，共 '+size+' 段'
+      back.disabled=n===0
+      forward.disabled=n+1>=size
+    }
+    show(parts?.index??0)
+    // Local actions must not enter the normal dispatcher or flush a full disk.
+    for(const [button,step] of [[back,-1],[forward,1],[modal.querySelector('[data-do=selectCopy]'),0]]){
+      button.onclick=e=>{
+        e.stopPropagation()
+        if(step)show(parts.index+step)
+        else{area.focus();area.select()}
+      }
+    }
+    return
+  }
   if(action==='exportPending'){
     if(mode!=='novel'||!pending||!fault||typeof current?.text!=='string'||!$('#page'))return
     const unit=current,text=unit.text
@@ -1959,15 +2016,16 @@ async function dispatch(action,i){
       const book=mode==='novel'&&mark&&db.records.find(b=>b.id===mark.book)
       const row=book&&book.units.find(u=>u.id===mark.unit)
       const u=row&&await selectPage(book,row)
-      if(!u||u.revision!==mark.revision||mark.cursor<0||mark.cursor>u.text.length)throw Error('章节已更新，请从目录打开')
+      if(!u||db.resume!==mark||!validPosition(mark,u))throw Error('章节已更新，请从目录打开')
       project=book
       if(book.current!==u.id){book.current=u.id;dirty()}
       room()
       const page=$('#page')
-      page.focus()
-      if(segments.has(page)){
-        restorePosition(page,validPosition(db.phonePosition,u)?db.phonePosition:mark)
-      }else selectWriting(page,mark.cursor)
+      page.focus({preventScroll:true})
+      // room() already restored a valid device reading position. Avoid
+      // laying out the same long segment and measuring its prefix twice.
+      if(!validPosition(db.phonePosition,u))restorePosition(page,mark)
+      else if(!segments.has(page)&&!appleUI)selectWriting(page,mark.cursor)
       return
     }
     case 'open':{
@@ -1978,7 +2036,17 @@ async function dispatch(action,i){
     case 'units':
       sheet(space[mode][3]+'目录',project.units.map((u,j)=>listing('switch',u.name,
         mode==='roleplay'?u.messages.length+' 条消息':u.text===null?'第 '+u.revision+' 版':u.text.slice(0,50)||'空白',j)).join(''));return
-    case 'switch':await flush();await selectPage(project,project.units[i]);project.current=project.units[i].id;dirty();break
+    case 'switch':{
+      await flush()
+      const chosen=await selectPage(project,project.units[i])
+      project.current=chosen.id
+      if(phone&&!appleUI&&mode==='novel'){
+        const prior=db.phonePosition
+        db.resume={book:project.id,unit:chosen.id,revision:chosen.revision,cursor:validPosition(prior,chosen)?prior.cursor:0}
+      }
+      dirty()
+      break
+    }
     case 'add':case 'rename':
       sheet((action==='add'?'新建':'重命名')+space[mode][3],field('title','名称',action==='rename'?current.name:'')+
         button(action==='add'?'addUnit':'renameUnit','确定','primary'));return
@@ -2142,7 +2210,10 @@ function rememberWritingPosition(){
   const mark=db.phonePosition
   if(mark?.unit===current.id&&mark.revision===current.revision&&mark.cursor===cursor&&mark.scroll===scroll&&mark.segment===segment)return
   db.phonePosition={unit:current.id,revision:current.revision,cursor,scroll,...(segment!=null?{segment}:{})}
+  const moved=!appleUI&&(db.resume?.book!==project.id||db.resume.unit!==current.id||
+    db.resume.revision!==current.revision||db.resume.cursor!==cursor)
   if(!appleUI)db.resume={book:project.id,unit:current.id,revision:current.revision,cursor}
+  if(moved&&accountAPI&&identity)soon(Math.max(500,pageDelay()))
   pending++
   if(saveTimer===undefined)void persist()
 }
@@ -2174,6 +2245,8 @@ document.addEventListener('input',e=>{
     if(phone&&mode==='novel'&&(preedit===e.target||e.isComposing))return
     let parts=segments.get(e.target)
     const previous=current.text
+    // Some keyboards emit another input after compositionend with no change.
+    if(phone&&mode==='novel'&&value===(parts?.value??previous))return
     if(firstChange)screenRoot.querySelector('[data-do="rescue"]')?.remove()
     Book.change(current,parts?parts.edit(value):value,firstChange)
     if(mode==='novel')localPages?.edited?.(current,previous,parts)
@@ -2268,7 +2341,7 @@ modal.addEventListener('click',e=>{
 })
 modal.addEventListener('cancel',e=>{e.preventDefault();void run('close')})
 $('#error').onclick=async event=>{
-  if(event.target.closest('[data-do="exportPending"]'))return
+  if(event.target.closest('[data-do="exportPending"],[data-do="copyPending"]'))return
   error('')
   if(pending)await persist()
 }

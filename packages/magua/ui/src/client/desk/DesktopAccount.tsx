@@ -148,6 +148,16 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       if(active.current)queued.current=true
       else timer.current=setTimeout(sync,Math.max(1300,retryAt.current-Date.now()))
     }
+    // A position checkpoint is queued like a save. Flush its debounce on
+    // leaving the window, keeping the token if the request cannot finish.
+    const leave=()=>{
+      if(!localStorage.getItem('magua.author.handoff.v1')||blocked.current||Date.now()<retryAt.current)return
+      clearTimeout(timer.current)
+      sync()
+    }
+    window.addEventListener('magua:writing-position',pending)
+    window.addEventListener('blur',leave)
+    window.addEventListener('pagehide',leave)
     const poll=setInterval(()=>{if(!document.hidden)void run(true)},15000)
     window.addEventListener('online',sync)
     window.addEventListener('focus',focus)
@@ -158,6 +168,9 @@ export function useDesktopAccount(api:DeskProps,page:Page,w:Words,fail:(e:unknow
       window.removeEventListener('focus',focus)
       window.removeEventListener('online',sync)
       window.removeEventListener('magua:chapter-saved',pending)
+      window.removeEventListener('magua:writing-position',pending)
+      window.removeEventListener('blur',leave)
+      window.removeEventListener('pagehide',leave)
     }
   },[linked,run,w,expired,watch])
   useEffect(()=>{if(linked&&canApply.current)void run()},[page,linked,run])

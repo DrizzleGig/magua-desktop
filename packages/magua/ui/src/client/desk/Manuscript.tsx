@@ -33,6 +33,11 @@ const unchanged = () => {}
 const windowsDesktop = () => document.documentElement.dataset.platform==='win32'
 const desktopEditor = () => windowsDesktop()||document.documentElement.dataset.platform==='darwin'
 const notifySave = () => window.dispatchEvent(new Event('magua:chapter-saved'))
+function queueWritingPosition(book:string,unit:string){
+  const at=localStorage.getItem('magua.author.position.'+unit)
+  localStorage.setItem('magua.author.handoff.v1',JSON.stringify([book,unit,at]))
+  window.dispatchEvent(new Event('magua:writing-position'))
+}
 const lastChapter = (book: string) => 'magua.author.chapter.'+book
 export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   const { api, w, intent, remember,fail } = useDesk()
@@ -58,7 +63,7 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
   bound.current = s
   useEffect(() => addLeaveGuard(async () => ({ ...await bound.current.drainCurrent(),coverage:'editor' })),[])
   const landing=(action:string)=>!fan&&action==='selectCopy'?'selectCopy':action==='shelf'?'shelf':!fan&&action==='notes'?'note':!fan&&action==='people'?'cast':''
-  const choose = (target:string, chapterId?:string,edit=false,after='',match?:TextTarget,catalogue=books) => {
+  const choose = (target:string, chapterId?:string,edit=false,after='',match?:TextTarget,catalogue=books,handoff=false) => {
     s.select('open',async (token) => {
       const to = chapterId || localStorage.getItem(lastChapter(target))
       // Read the expected chapter alongside its directory. Only a matching,
@@ -83,6 +88,11 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
       setChapters(rows)
       if(next) await s.showChapter(next,token)
       if(token!==s.selectionToken.current||s.chapterRef.current?.id!==next?.id) return
+      if(handoff&&next&&api.mode==='novel'&&desktopEditor()){
+        localStorage.setItem('magua.selectedBook',target)
+        localStorage.setItem(lastChapter(target),next.id)
+        queueWritingPosition(target,next.id)
+      }
       locate(match)
       write(edit && !!next)
       panel(next||after==='selectCopy'||after==='shelf'?after:'')
@@ -185,7 +195,7 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
           }else choose(id,match.chapterId,true,'',match)
         })}/>}
       {chapters.map((row,i)=>row.title.includes(query)&&<button data-active={row.id===chapter?.id} key={row.id} className="m-list"
-        onClick={()=>void act(async()=>choose(row.bookId,row.id,true))}><span>{String(i+1).padStart(2,'0')}　{row.title}</span><Icon name="next"/></button>)}{error}
+        onClick={()=>void act(async()=>choose(row.bookId,row.id,true,'',undefined,books,true))}><span>{String(i+1).padStart(2,'0')}　{row.title}</span><Icon name="next"/></button>)}{error}
     </Dialog>}
     {(modal==='newBook'||modal==='newChapter'||modal==='rename') && <Dialog title={w[modal]} close={close}>
       <NameForm name={modal==='rename'?w.rename:w.create} disabled={!!s.busy} value={modal==='rename'?chapter?.title ?? '':''} submit={text=>void act(async()=>{
@@ -373,10 +383,36 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
       recovery.type(slice?editChapterView(content,slice,shown,next):next)
     }
   }
+  // Chromium can finish a marked range synchronously before dispatching blur.
+  // Keep that range out of the recovery draft until the focus change settles.
+  const deferred=useRef<number|undefined>(undefined)
+  const discardPreedit=()=>{
+    if(!mac||!composing.current)return
+    window.clearTimeout(deferred.current)
+    deferred.current=undefined
+    composing.current=false
+    previewComposition(null)
+  }
+  useLayoutEffect(()=>{
+    if(!mac||!writing||page!=='room')return
+    const hide=()=>{if(document.hidden)discardPreedit()}
+    window.addEventListener('blur',discardPreedit)
+    window.addEventListener('pagehide',discardPreedit)
+    window.addEventListener('beforeunload',discardPreedit)
+    document.addEventListener('visibilitychange',hide)
+    return ()=>{
+      window.removeEventListener('blur',discardPreedit)
+      window.removeEventListener('pagehide',discardPreedit)
+      window.removeEventListener('beforeunload',discardPreedit)
+      document.removeEventListener('visibilitychange',hide)
+      discardPreedit()
+    }
+  },[mac,writing,page,chapter?.id])
   const jump=(part:ChapterView|null,at:number)=>{
     if(!chapter||composing.current||s.busy||recovery.locked)return
     trial.resetSelection()
     localStorage.setItem('magua.author.position.'+chapter.id,String(at))
+    if(api.mode==='novel'&&desktopEditor())queueWritingPosition(chapter.bookId,chapter.id)
     move(part)
   }
   const turn=(direction:-1|1)=>{
@@ -436,12 +472,19 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
         }
       }
     }
-    const capture=()=>{
-      if(!field.isConnected||editor.current!==field||(win&&composing.current))return
+    let previous=localStorage.getItem(key)
+    const capture=(event:Event)=>{
+      if(!field.isConnected||editor.current!==field||composing.current||
+         (event as KeyboardEvent).isComposing||(event as KeyboardEvent).keyCode===229)return
       // The native input event arrives before React updates the content.
       const current=chapterField(shownRef.current)
       const source=field.value===current.value?current:chapterField(current.change(field.value))
-      localStorage.setItem(key,String(base+source.source(field.selectionStart)))
+      const next=String(base+source.source(field.selectionStart))
+      localStorage.setItem(key,next)
+      if(desktopEditor()&&event.type!=='input'&&field.selectionStart===field.selectionEnd&&
+          document.activeElement===field&&next!==previous&&s.chapterRef.current?.id===chapter.id)
+        queueWritingPosition(chapter.bookId,chapter.id)
+      previous=next
     }
     field.addEventListener('select',capture)
     field.addEventListener('keyup',capture)
@@ -526,7 +569,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
   },[writing,chapter?.id])
   useEffect(()=>{
     const key=(e:KeyboardEvent)=>{
-      if(!writing||document.querySelector('dialog[open],[aria-modal=true]')) return
+      if(!writing||(mac&&e.defaultPrevented)||document.querySelector('dialog[open],[aria-modal=true]')) return
       // A Mac IME may still own the draft when a shortcut arrives without isComposing.
       if(mac&&editor.current&&e.target===editor.current&&(composing.current||e.isComposing||e.keyCode===229)){
         if(e.metaKey&&['s','f'].includes(e.key.toLowerCase()))e.preventDefault()
@@ -658,7 +701,36 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
           <small>{first}</small>
           <button className="m-heading" onClick={()=>panel('rename')} title={w.rename}>{chapter.title}</button>
           <textarea ref={editor} key={slice?base+"-"+slice.tail:"full"} aria-label={w.current} placeholder={w.emptyBook} value={protectInput&&preeditText!==null?preeditText:fieldMap.value}
-            onCompositionStart={()=>{composing.current=true}} onCompositionEnd={e=>{
+            onKeyDownCapture={e=>{
+              if(!mac||!e.metaKey||e.ctrlKey||e.altKey||e.shiftKey||e.defaultPrevented)return
+              const key=e.key.toLowerCase()
+              if(key!=='s'&&key!=='f')return
+              e.preventDefault()
+              if(composing.current||e.nativeEvent.isComposing||e.keyCode===229||e.repeat||
+                 page!=='room'||document.activeElement!==e.currentTarget||e.currentTarget.closest('[inert]'))return
+              if(key==='f')panel('chapters')
+              else s.onSave()
+            }}
+            onBlur={discardPreedit}
+            onCompositionStart={()=>{
+              window.clearTimeout(deferred.current)
+              composing.current=true
+            }} onCompositionEnd={e=>{
+              if(mac){
+                const field=e.currentTarget
+                if(!composing.current)return
+                if(e.data===''||document.hidden||document.activeElement!==field){
+                  discardPreedit()
+                  return
+                }
+                const confirm=()=>{
+                  discardPreedit()
+                  if(field.isConnected&&document.activeElement===field&&!document.hidden)acceptInput(field)
+                }
+                if(field.value===preeditText)deferred.current=window.setTimeout(confirm,0)
+                else confirm()
+                return
+              }
               composing.current=false
               if(protectInput){
                 previewComposition(null)
@@ -666,6 +738,7 @@ function NovelRoom(room: BookRoom & { writing:boolean;cover():void;hit:TextTarge
               }
             }} readOnly={s.busy==='passage'||recovery.locked}
             onSelect={trial.capture} onMouseUp={trial.capture} onChange={(e)=>{
+              if(mac&&!composing.current&&(e.nativeEvent as InputEvent).isComposing)return
               if(protectInput&&composing.current){
                 previewComposition(e.currentTarget.value)
                 return

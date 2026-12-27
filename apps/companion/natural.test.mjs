@@ -258,3 +258,28 @@ test('等下还有几段持续等待，交给对方时只发一次，句尾的�
  assert.equal(chat.settings('A').left,4)
  chat.destroy()
 })
+
+test('等最后一条时不抢话，书中的交接台词不结束等待',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ say('先听我把来龙去脉说完')
+ say('他指着信说：“最后一条发完了。”');tick(8500)
+ assert.equal(jobs.length,0)
+ say('等一下，我还有最后一条');say('那封信其实没有寄出去');tick(8500)
+ assert.equal(jobs.length,0)
+ say('最后一条也发完了');tick(7500)
+ assert.equal(jobs.length,1)
+ assert.equal(chat.settings('A').listening,false)
+})
+
+test('分条发时等待，转述中的提问不交还话题，只接一次明确的交接',t=>{
+ const {room,jobs,chat,tick,say}=setup(t)
+ chat.visit('A',room);chat.enable('A',room,5,5)
+ say('我分三条发，你先别回')
+ say('她问：“我说完了，你怎么看？”');tick(12000)
+ say('这一段我改了七遍');tick(8000)
+ assert.equal(jobs.length,0)
+ say('这几条都发完了，你怎么看？');tick(9000)
+ assert.equal(jobs.length,1)
+ assert.equal(chat.settings('A').listening,false)
+})

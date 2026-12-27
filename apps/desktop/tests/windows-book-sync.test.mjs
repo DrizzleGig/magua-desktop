@@ -283,3 +283,145 @@ test('a cold desktop reads only changed chapters and rechecks a concurrent remot
   assert.doesNotMatch(JSON.stringify([...storage]),/新的一行|船靠岸|另一台设备的文字/)
   t.diagnostic(JSON.stringify({size,initialReads:baseline,unchanged:0,localEdit:1,remoteUnique:new Set(reads).size}))
 })
+
+for(const pages of [false,true])test('resume wins over a later catalog entry even after cold reopen, pages='+pages,async t=>{
+  const {phone,book,last,pull,reopen,storage,books}=await setup(t,pages)
+  const [first]=await books.listChapters(book)
+  const remote=phone.records[0],u=remote.units[0]
+  assert.notEqual(remote.current,u.id)
+  phone.resume={book:remote.id,unit:u.id,revision:u.revision,cursor:2}
+  await pull(phone)
+  const pc=await reopen()
+  const reads=[]
+  assert.equal(await pc.sync({books:{...pc.books,async readChapter(...args){
+    reads.push(args[1])
+    return pc.books.readChapter(...args)
+  }}}),'updated')
+  assert.equal(storage.get('magua.author.chapter.'+book),first.id)
+  assert.equal(storage.get('magua.author.position.'+first.id),'2')
+  assert.equal(storage.get('magua.author.position.'+last.id),'4')
+  if(pages)assert.deepEqual(reads,[])
+  await (await reopen()).sync()
+  const again=await pull()
+  assert.deepEqual(again.resume,phone.resume)
+})
+
+test('a caret move during download wins over the older reply',async t=>{
+  const {sync,phone,pull,storage,last}=await setup(t,true)
+  phone.resume.cursor=2
+  await pull(phone)
+  const key='magua.author.position.'+last.id
+  await sync({canApply:()=>{storage.set(key,'3');return true}})
+  assert.equal(storage.get(key),'3')
+})
+
+test('automatic handoff of an intentional caret move survives a failed request without resending prose',async t=>{
+  const { WindowsBookWatch }=await import('../../../packages/magua/ui/src/client/desk/windows-book-sync.ts')
+  const {book,books,storage,sync,pull,reopen}=await setup(t,true)
+  const [first]=await books.listChapters(book)
+  const watch=new WindowsBookWatch()
+  let probes=0,reads=0
+  const options={windows:{watch,allowProbe:true,probe:async rev=>{probes++;return rev}}}
+  await sync(options)
+  storage.set('magua.author.chapter.'+book,first.id)
+  storage.set('magua.author.position.'+first.id,'2')
+  const key='magua.author.handoff.v1'
+  const mark=JSON.stringify([book,first.id,'2'])
+  storage.set(key,mark)
+  await assert.rejects(sync({...options,exchange:async()=>{throw Error('offline')}}),/offline/)
+  assert.equal(storage.get(key),mark)
+  const pc=await reopen()
+  assert.equal(await pc.sync({...options,books:{...pc.books,async readChapter(...args){
+    reads++;return pc.books.readChapter(...args)
+  }}}),'synced')
+  const remote=await pull()
+  assert.equal(remote.resume.unit,remote.records[0].units[0].id)
+  assert.equal(remote.resume.cursor,2)
+  assert.equal(storage.get(key),'')
+  assert.equal(probes,0)
+  assert.equal(reads,0)
+  await pc.sync(options)
+  assert.equal(probes,1)
+})
+
+test('continuous writing keeps the new position when the previous exchange is still in flight',async t=>{
+  const {book,last,storage,sync,pull,reopen,books}=await setup(t,true)
+  const key='magua.author.handoff.v1'
+  const move=pos=>{
+    storage.set('magua.author.position.'+last.id,String(pos))
+    storage.set(key,JSON.stringify([book,last.id,String(pos)]))
+  }
+  move(1)
+  let sent=0
+  const status=await sync({books:{...books,async listChapters(...args){
+    const result=await books.listChapters(...args)
+    move(2)
+    return result
+  }},exchange:async()=>{sent++;return null}})
+  assert.equal(status,'retry')
+  assert.equal(sent,0)
+  assert.equal(await sync({exchange:async()=>{move(3);return null}}),'retry')
+  const after=await reopen()
+  assert.equal(await after.sync(),'synced')
+  assert.equal((await pull()).resume.cursor,3)
+  assert.equal(storage.get(key),'')
+})
+
+test('paged prose survives desktop offline writing, phone edits, a second cold start and a concurrent same-chapter edit', async t=>{
+  const {book,last,books,sync,reopen,pull,storage}=await setup(t,true)
+  const original='沿着江边的灯🌙\r\n'.repeat(120000)
+  const desktop=original.slice(0,131071)+'渡口'+original.slice(131071)
+  const before=await books.writeChapter(book,last.id,original,last.revision)
+  const current=await books.writeChapter(book,last.id,desktop,before.revision)
+  await assert.rejects(sync({exchange:async()=>{throw Error('offline')}}),/offline/)
+  const pc=await reopen()
+  assert.ok((await pc.books.readChapter(book,last.id)).content===desktop)
+  assert.equal(await pc.sync(),'synced')
+  const remote=await pull()
+  const target=remote.records[0].units[1]
+  assert.ok(target.text===desktop)
+  const mobile=desktop.slice(0,90001)+'手机续写'+desktop.slice(90001)
+  target.text=mobile
+  target.revision++
+  remote.resume={book:remote.records[0].id,unit:target.id,revision:target.revision,cursor:90005}
+  const phone=await pull(remote)
+  assert.equal(await pc.sync(),'updated')
+  const resumed=await reopen()
+  const local=await resumed.books.readChapter(book,last.id)
+  assert.ok(local.content===mobile)
+  assert.equal(local.revision,current.revision+1)
+  assert.equal(storage.get('magua.author.position.'+last.id),'90005')
+  await resumed.books.writeChapter(book,last.id,mobile+'本机结尾',local.revision)
+  const parallel=phone.records[0].units[1]
+  parallel.text=mobile+'手机结尾'
+  parallel.revision++
+  await pull(phone)
+  assert.equal(await resumed.sync(),'conflict')
+  const final=await reopen()
+  assert.equal(await final.sync(),'synced')
+  const result=(await pull()).records[0].units
+  assert.equal(result.length,3)
+  assert.equal(result.filter(row=>row.text===mobile+'本机结尾').length,1)
+  assert.equal(result.filter(row=>row.text===mobile+'手机结尾').length,1)
+  assert.doesNotMatch(JSON.stringify([...storage]),/渡口|手机续写|沿着江边/)
+})
+
+test('a probe started on reconnect cannot acknowledge an edit committed during the wait',async t=>{
+  const { WindowsBookWatch }=await import('../../../packages/magua/ui/src/client/desk/windows-book-sync.ts')
+  const {book,books,last,sync,pull,reopen}=await setup(t,true)
+  const watch=new WindowsBookWatch()
+  let count=0
+  const options={windows:{watch,allowProbe:true,probe:async rev=>{
+    count++
+    await books.writeChapter(book,last.id,'归航时写下的字。',last.revision)
+    watch.invalidate()
+    return rev
+  }}}
+  await sync(options)
+  assert.equal(await sync(options),'retry')
+  assert.equal(count,1)
+  const pc=await reopen()
+  assert.equal(await pc.sync(options),'synced')
+  assert.deepEqual((await pull()).records[0].units.map(row=>row.text),['林溪点灯。','归航时写下的字。'])
+  assert.equal(count,1)
+})

@@ -111,12 +111,31 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   const forkKey=(book:string,title:string,digest:string,notes:string,revision:number)=>
     JSON.stringify([book,title,digest,notes,revision])
   const active=store.getItem('magua.selectedBook')
+  const activeUnit=active&&store.getItem(chapterKey(active))
+  const activeCursor=activeUnit&&store.getItem('magua.author.position.'+activeUnit)
+  // Only a deliberate move in the editor opts out of passive polling.
+  // Retain the exact local token through offline retries and cold starts.
+  const keyPosition='magua.author.handoff.v1'
+  const token=store.getItem(keyPosition)
+  const handoff=!!active&&!!activeUnit&&token===JSON.stringify([active,activeUnit,activeCursor])
+  // A completed request may only acknowledge the position captured with
+  // its catalogue. A newer explicit move needs a fresh catalogue and reply.
+  const newerPosition=()=>{
+    const current=store.getItem(keyPosition)
+    return !!current&&current!==token
+  }
+  const acknowledged=()=>{
+    if(handoff&&store.getItem(keyPosition)===token)store.setItem(keyPosition,'')
+  }
   let resume:RecordSet['resume']=null
   const all=catalogue??await books.listBooks()
   const signature=windows ? librarySignature(all) : ''
-  if(windows?.allowProbe&&index.online&&!index.creating&&
+  if(!handoff&&windows?.allowProbe&&index.online&&!index.creating&&
     !Object.values(index.units).some(link=>link.receiving)&&windows.watch.matches(signature,index.online.rev)){
     const rev=await windows.probe(index.online.rev)
+    // A save or reconnect can invalidate the catalogue while this probe
+    // is waiting. The server only confirmed the old revision.
+    if(newerPosition()||!windows.watch.matches(signature,index.online.rev))return 'retry'
     if(rev===index.online.rev)return 'synced'
     if(!canApply())return 'waiting'
   }
@@ -208,8 +227,9 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
     const id=key.split(':',1)[0]!
     if(id!=='resume'&&!titles.has(id)&&!units.has(id))throw Error('missing-projection')
   }
+  if(newerPosition())return 'retry'
   const payload:RecordSet={ mode:'novel',records,resume,...(index.online?{ online:index.online }:{}) }
-  if(windows)payload.windowsAutomatic=true
+  if(windows&&!(handoff&&resume))payload.windowsAutomatic=true
   if(!pages)checkSize(records,resume,!!windows,large)
   if(Object.keys(reuse).length)payload.reuse=reuse
   const result=await exchange(payload)
@@ -225,6 +245,8 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
       index.hints=hints
       await save()
     }
+    if(newerPosition())return 'retry'
+    if(index.online&&resume)acknowledged()
     if(index.online)windows?.watch.confirm(signature,index.online.rev)
     return 'synced'
   }
@@ -233,6 +255,17 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   if(result.updated){
     if(!canApply())return 'waiting'
     const guard=()=>{if(!canApply())throw Error('changed')}
+    // A later catalog row must not override a validated writing position.
+    // Stage navigation until every chapter has actually reached disk.
+    const selected=new Map<string,string>()
+    let writing:{book:string;unit:string;cursor:number}|undefined
+    function remember(project:Project,chapter:Unit,local:string,id:string,length:number){
+      if(chapter.id===project.current)selected.set(local,id)
+      const mark=next.resume
+      if(mark?.book===project.id&&mark.unit===chapter.id&&mark.revision===chapter.revision&&
+         Number.isSafeInteger(mark.cursor)&&mark.cursor>=0&&mark.cursor<=length)
+        writing={book:local,unit:id,cursor:mark.cursor}
+    }
     for(const project of next.records){
       guard()
       let local=titles.get(project.id)
@@ -261,12 +294,7 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
           if(!known||known.content!==null||!reuse[chapter.id]||known.title!==chapter.name||
              next.online.hashes[chapter.id]!==reuse[chapter.id]?.hash)throw Error('invalid-response')
           received.set(known.id,{remote:chapter.id,base:known.revision,revision:chapter.revision,notes:chapter.notes})
-          if(chapter.id===project.current)store.setItem(chapterKey(local),known.id)
-          if(next.resume?.book===project.id&&next.resume.unit===chapter.id){
-            store.setItem('magua.selectedBook',local)
-            store.setItem(chapterKey(local),known.id)
-            store.setItem('magua.author.position.'+known.id,String(next.resume.cursor))
-          }
+          remember(project,chapter,local,known.id,reuse[chapter.id]!.length)
           continue
         }
         if(known?.content===null)throw Error('invalid-response')
@@ -311,13 +339,19 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
         }
         guard()
         received.set(dest.id,{ remote:chapter.id,base:dest.revision,revision:chapter.revision,notes:chapter.notes })
-        if(chapter.id===project.current)store.setItem(chapterKey(local),dest.id)
-        if(next.resume?.book===project.id&&next.resume.unit===chapter.id){
-          store.setItem('magua.selectedBook',local)
-          store.setItem(chapterKey(local),dest.id)
-          store.setItem('magua.author.position.'+dest.id,String(next.resume.cursor))
-        }
+        remember(project,chapter,local,dest.id,chapter.text.length)
       }
+    }
+    guard()
+    if(!newerPosition()&&active===store.getItem('magua.selectedBook')&&
+       (!active||activeUnit===store.getItem(chapterKey(active)))&&
+       (!activeUnit||activeCursor===store.getItem('magua.author.position.'+activeUnit))){
+      if(writing){
+        selected.set(writing.book,writing.unit)
+        store.setItem('magua.author.position.'+writing.unit,String(writing.cursor))
+      }
+      for(const [book,unit] of selected)store.setItem(chapterKey(book),unit)
+      if(writing)store.setItem('magua.selectedBook',writing.book)
     }
   }
   // If the other device changed again, keep any already written fork for the next upload.
@@ -341,7 +375,8 @@ async function exchangeLibrary(input:Input,required:Set<string>):Promise<'waitin
   index.online=next.online
   await save()
   if(result.conflict)return 'conflict'
-  if(retry)return 'retry'
+  if(retry||newerPosition())return 'retry'
+  if(resume)acknowledged()
   if(!result.updated)windows?.watch.confirm(signature,next.online.rev)
   return result.updated?'updated':'synced'
 }

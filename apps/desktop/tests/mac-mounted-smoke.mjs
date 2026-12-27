@@ -75,6 +75,31 @@ try{
  await click('dialog[open] form.m-row button.m-solid')
  await until(()=>page(`document.documentElement.dataset.platform==='darwin'&&!!document.querySelector('.m-sheet textarea:read-write')`),'Mac editor ready',45)
  // Real packaged renderer, synthetic DOM composition and shortcut events.
+ const editorState=()=>page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   return {platform:document.documentElement.dataset.platform,space:field?.closest('[data-space]')?.dataset.space,
+     active:document.activeElement===field,room:!!field?.closest('[data-page=room]'),
+     dialog:!!document.querySelector('dialog[open]'),modal:!!document.querySelector('[aria-modal=true]')}
+ })()`)
+ assert.equal(await page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   field.focus()
+   field.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
+   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(field,'wei')
+   field.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertCompositionText',isComposing:true}))
+   return true
+ })()`),true)
+ await until(()=>page(`document.querySelector('.m-sheet textarea')?.value==='wei'`),'marked range',10)
+ assert.equal(await page(`(()=>{
+   const field=document.querySelector('.m-sheet textarea')
+   field.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'wei'}))
+   field.blur()
+   return true
+ })()`),true)
+ await pause(750)
+ console.log('MAC_EDITOR_AFTER_BLUR',await editorState())
+ assert.equal(await page(`document.querySelector('.m-sheet textarea')?.value===''`),true)
+ console.log('MAC_MOUNTED_IMPLICIT_END_ON_BLUR_CANCELLED')
  const composing=await page(`(()=>{
    const field=document.querySelector('.m-sheet textarea')
    field.focus()
@@ -84,6 +109,7 @@ try{
    const consumed=['f','s'].map(key=>!field.dispatchEvent(new KeyboardEvent('keydown',{key,metaKey:true,bubbles:true,cancelable:true})))
    return consumed
  })()`)
+ console.log('MAC_PREEDIT_SHORTCUT_STATE',await editorState())
  assert.deepEqual(composing,[true,true])
  await pause(900)
  assert.equal(await page(`!document.querySelector('dialog[open]')&&document.querySelector('.m-sheet textarea')?.value==='雾里传来一声qi'`),true)
