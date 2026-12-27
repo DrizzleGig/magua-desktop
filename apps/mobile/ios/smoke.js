@@ -42,6 +42,30 @@ async function click(s){(await until(()=>q(s))).click();await sleep()}
 const d=name=>'[data-do="'+name+'"]'
 const extended=typeof extraScreens!=='undefined' && extraScreens===true
 const text='渡船靠岸时，雨停了。\n\n阿宁把船票翻了个面，背后的日期竟是明天。'
+const fiveLines='第一行风向\n第二行天气\n第三行天色\n第四行船票\n第五行渡口'
+const multiline='这条只属于渡口的对话\n'+fiveLines
+async function checkComposer(field) {
+ const frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+ const update=value=>{
+   field.value=value
+   field.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
+ }
+ const prior=field.value
+ update(fiveLines)
+ await frame()
+ const height=field.offsetHeight
+ if(height<138||height>142||field.scrollHeight>field.clientHeight+1)return false
+ update(fiveLines+'\n船靠岸了')
+ await frame()
+ if(field.offsetHeight!==height||field.scrollHeight<=field.clientHeight)return false
+ const button=field.closest('.agentBar,.composer').querySelector('[data-act="send"],[data-do="agent:send"]')
+ field.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,composed:true}))
+ if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return false
+ field.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,composed:true}))
+ update(prior)
+ await frame()
+ return true
+}
 async function capture(stage){
  checkpoint='capture-'+stage
  await document.fonts.ready
@@ -68,6 +92,7 @@ if(first.value===null){
  checkpoint='journal'
  if(!window.MaguaNative.phoneJournal?.()||!window.maguaIPhone)return 'iphone-missing'
  const draft=await until(()=>q('#homePrompt'))
+ if(!await checkComposer(draft))return 'home-height-mismatch'
  draft.value='周五的草稿'
  draft.dispatchEvent(new Event('input',{bubbles:true}))
  if(await window.maguaIPhone.shortcut('focus')!==false)return 'shortcut-mismatch'
@@ -102,6 +127,7 @@ if(!existing){
  f('#name').value='裴舟'
  await tap('confirmAdd')
  await until(()=>f('#draft'))
+ if(!await checkComposer(f('#draft')))return 'friend-height-mismatch'
  checkpoint='chat-tools'
  const more=await until(()=>f('.chatTools summary'))
  more.click()
@@ -160,8 +186,10 @@ if(!existing){
     q('.talkLog .talkLine.sent img'))return 'agent-layout-mismatch'
  await capture('agent')
  const unsent=await until(()=>q('#agentDraft:not([disabled])'))
- unsent.value='这条只属于渡口的对话'
+ if(!await checkComposer(unsent))return 'agent-height-mismatch'
+ unsent.value=multiline
  unsent.dispatchEvent(new Event('input',{bubbles:true}))
+ if(extended)await capture('multiline')
  await click(d('close'))
  q('#homePrompt').value='第二天继续'
  q('#homePrompt').dispatchEvent(new Event('input',{bubbles:true}))
@@ -170,7 +198,7 @@ if(!existing){
  await click(d('agent:resume'))
  await until(()=>facesRight(q('.talkLog .talkLine:not(.sent) img[src="magua.png"]')))
  if(!q('.talkLog')?.textContent.includes('老地方等你'))return 'agent-mismatch'
- if(q('#agentDraft')?.value!=='这条只属于渡口的对话')return 'thread-draft-mismatch'
+ if(q('#agentDraft')?.value!==multiline)return 'thread-draft-mismatch'
  await click(d('close'))
  if(q('#homePrompt')?.value!=='第二天继续')return 'home-draft-mismatch'
 }

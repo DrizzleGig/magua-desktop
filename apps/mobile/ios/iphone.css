@@ -442,3 +442,12 @@ html.handset {
 }
 .handset #sheet .actionList>button:active { background:var(--key) }
 .handset #screen.writing .editorTools [data-do="trial"] { padding:0 6px; background:transparent; color:var(--accent) }
+
+/* The view is already inset by UIKit. Reserve room for the last messages
+   and use complete lines as the keyboard changes the available height. */
+.handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft {
+  max-height:140px; overflow-y:auto; overscroll-behavior-y:contain
+}
+@media(max-height:360px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:92px } }
+@media(max-height:280px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:68px } }
+@media(max-height:215px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:44px } }

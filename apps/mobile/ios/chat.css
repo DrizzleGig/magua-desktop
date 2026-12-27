@@ -167,3 +167,12 @@
 :host(.handsetChat) #overlay .head button:focus:not(:focus-visible) { outline:none }
 :host(.handsetChat) #room .thread.night .bubble { color:var(--ink) }
 :host(.handsetChat) #room .chatTools summary:focus-visible { outline:2px solid var(--rose) }
+
+/* The view is already inset by UIKit. Reserve room for the last messages
+   and use complete lines as the keyboard changes the available height. */
+:host(.handsetChat) #room .composer.compactChat textarea#draft {
+  max-height:140px; overflow-y:auto; overscroll-behavior-y:contain
+}
+@media(max-height:360px) { :host(.handsetChat) #room .composer.compactChat textarea#draft { max-height:92px } }
+@media(max-height:280px) { :host(.handsetChat) #room .composer.compactChat textarea#draft { max-height:68px } }
+@media(max-height:215px) { :host(.handsetChat) #room .composer.compactChat textarea#draft { max-height:44px } }

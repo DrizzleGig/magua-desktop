@@ -449,3 +449,9 @@ button:disabled{opacity:.6}
 @media(max-height:330px){
  :host(.handsetChat.compactPhone) #room .composer textarea{max-height:66px}
 }
+
+/* Five 22px lines plus 9px padding and a 1px border on each side.
+   Retain the shorter keyboard and landscape rules below 380px. */
+@media(min-height:380px) and (max-width:540px){
+ :host(.handsetChat.compactPhone) #room .composer.androidDraft.longLine textarea{max-height:130px}
+}

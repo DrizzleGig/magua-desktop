@@ -4087,20 +4087,23 @@
       const value = el.value, empty2 = !value.trim();
       const top = mount ? 0 : el.scrollTop, tail = el.selectionStart === value.length;
       const lines = value.includes("\n");
+      const android2 = typeof window.MaguaNative?.chatFrame === "function";
+      const limit = android2 ? 130 : 112;
+      bar.classList.toggle("androidDraft", android2);
       bar.classList.toggle("emptyDraft", empty2);
       bar.querySelector('[data-act="send"]').disabled = composing || empty2;
       if (composing && !mount) return;
       if (tail && previous && value.startsWith(previous) && bar.classList.contains("longLine")) {
         const height2 = el.scrollHeight;
         if (height2 > el.clientHeight) {
-          const next = Math.min(112, height2 + 2) + "px";
+          const next = Math.min(limit, height2 + 2) + "px";
           if (el.style.height !== next) el.style.height = next;
           if (!composing) el.scrollTop = height2;
         }
         return;
       }
       bar.classList.toggle("longLine", lines);
-      const height = measureDraft(el, 112, (h) => {
+      const height = measureDraft(el, limit, (h) => {
         if (h > 48) bar.classList.add("longLine");
       });
       if (!composing) el.scrollTop = tail ? height : top;
@@ -4210,17 +4213,30 @@
       pending.focus = true;
       if (pending.staged || innerHeight < innerWidth || innerHeight < 420) return;
       pending.staged = true;
-      const height = innerHeight;
+      const height = innerHeight, width = innerWidth;
+      pending.multiline = pending.input.value.includes("\n");
+      const resized = () => {
+        if (!pending.multiline || innerHeight !== height || innerWidth !== width) restore2();
+      };
+      const protect = (e) => {
+        if (releaseSpace !== restore2 || innerHeight !== height || e.composedPath()[0] !== root.host) return;
+        const point = e.touches ? e.touches.length === 1 && e.touches[0] : e;
+        if (point && point.clientY >= app.getBoundingClientRect().bottom && e.cancelable) e.preventDefault();
+      };
       const restore2 = () => {
         if (releaseSpace !== restore2) return;
         releaseSpace = void 0;
         app.style.removeProperty("max-height");
-        window.removeEventListener("resize", restore2);
+        window.removeEventListener("resize", resized);
+        root.host.removeEventListener("touchstart", protect, true);
+        root.host.removeEventListener("mousedown", protect, true);
         pending.input.removeEventListener("blur", restore2);
         clearTimeout(pending.timer);
       };
       releaseSpace = restore2;
-      window.addEventListener("resize", restore2);
+      window.addEventListener("resize", resized);
+      root.host.addEventListener("touchstart", protect, { capture: true, passive: false });
+      root.host.addEventListener("mousedown", protect, true);
       pending.input.addEventListener("blur", restore2);
       app.style.maxHeight = Math.round(height * 0.54) + "px";
       pending.restore = restore2;
@@ -4263,7 +4279,7 @@
           if (pending.focus && input.isConnected && input === $("#draft") && root.activeElement !== input) focusDraft();
         }
         if (pending.restore && releaseSpace === pending.restore) {
-          if (root.activeElement === input) pending.timer = setTimeout(pending.restore, 1200);
+          if (root.activeElement === input) pending.timer = setTimeout(pending.restore, pending.multiline ? 3e3 : 1200);
           else pending.restore();
         }
       }

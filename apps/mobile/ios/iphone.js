@@ -145,18 +145,57 @@
     page('专注提醒',status+button('phone:notificationSettings','打开麻瓜的通知设置','flat'),'tools')
   }
 
-  function fitChatDraft() {
-    const root=chat(), field=root?.querySelector('#room .compactChat #draft')
-    if (!field || !field.clientWidth || composing) return
-    const thread=root.querySelector('#messages')
+  // The shared view writes its own draft height during input. Measure after it
+  // finishes, including the last IME commit and a restored draft on first paint.
+  const composers = new WeakSet()
+  let layoutFrame
+  function scheduleDraft() {
+    if (layoutFrame) return
+    layoutFrame=requestAnimationFrame(()=>{
+      layoutFrame=0
+      fitChatDraft()
+    })
+  }
+  function fitDraft(field,thread) {
+    if (!field || !field.clientWidth || composing===field) return
     const pinned=thread && thread.scrollHeight-thread.scrollTop-thread.clientHeight<24
     const offset=field.scrollTop
-    // The shared renderer sized the draft before we moved the controls. Remeasure
-    // at its actual width without focusing it or invoking a synthetic input.
+    const tail=field.selectionStart===field.value.length && active()===field
     field.style.height='44px'
-    field.style.height=Math.min(112,field.scrollHeight+2)+'px'
-    field.scrollTop=offset
+    const border=field.offsetHeight-field.clientHeight
+    field.style.height=Math.min(140,field.scrollHeight+border)+'px'
+    field.scrollTop=tail?field.scrollHeight:offset
     if (pinned) thread.scrollTop=thread.scrollHeight
+  }
+  function fitChatDraft() {
+    const root=chat()
+    fitDraft(root?.querySelector('#room .compactChat #draft'),root?.querySelector('#messages'))
+    fitDraft(document.querySelector('#agentDraft'),document.querySelector('#sheet .talkLog'))
+    fitDraft(document.querySelector('#homePrompt'))
+  }
+  function watchDraft(field) {
+    if (!field || composers.has(field)) return
+    composers.add(field)
+    const bar=field.closest('.agentBar,.composer')
+    // Suppress a send tap before blur commits the marked text. A tap on the
+    // narrow gutter beside a focused draft must not dismiss the keyboard.
+    bar.addEventListener('touchstart',event=>{
+      if (event.touches?.length>1) return
+      const control=event.target.closest('button,summary,input,textarea,a')
+      if ((!control && active()===field) ||
+          (composing===field && control?.matches('[data-act="send"],[data-do="agent:send"]'))) event.preventDefault()
+    },{passive:false})
+    field.addEventListener('input',scheduleDraft)
+    field.addEventListener('compositionend',scheduleDraft)
+    let width
+    const observer=new ResizeObserver(([entry])=>{
+      if (!field.isConnected) { observer.disconnect(); return }
+      if (entry.contentRect.width===width) return
+      width=entry.contentRect.width
+      scheduleDraft()
+    })
+    observer.observe(field)
+    scheduleDraft()
   }
   function fit() {
     fitChatDraft()
@@ -222,7 +261,7 @@
   window.addEventListener('maguaForeground',event=>{if(event.detail===false)saveReading()})
   document.addEventListener('visibilitychange',()=>{if(document.hidden)saveReading()})
   document.addEventListener('pointerdown',event=>{if(touchesAction(event))saveReading()},true)
-  window.maguaIPhone = {connect(api){client=api},back,shortcut,tools,trackReading,fitChatDraft,
+  window.maguaIPhone = {connect(api){client=api},back,shortcut,tools,trackReading,fitChatDraft,watchDraft,
     recovered(){notice('麻瓜已重新打开。请从首页继续上次保存的写作或聊天。')}}
 })()
 
@@ -325,6 +364,7 @@
     }
   }
   observe(screen,()=>{
+    window.maguaIPhone.watchDraft(screen.querySelector('#homePrompt'))
     const header = screen.querySelector('.brand')
     if (header) {
       for(const tile of screen.querySelectorAll('.tile')) {
@@ -356,6 +396,7 @@
     }
   })
   observe(sheet,()=>{
+    window.maguaIPhone.watchDraft(sheet.querySelector('#agentDraft'))
     const head=sheet.firstElementChild
     if (!head?.matches('.row')) return
     const prev=head.querySelector('button')
@@ -404,17 +445,7 @@
     bar.append(menu)
     bar.classList.add('compactChat')
     compact(send,'发送',up)
-    // The shadow stylesheet can finish after the first frame on a cold launch.
-    // Recompute on width changes only so changing the height cannot create a loop.
-    const draft=bar.querySelector('#draft')
-    let lastWidth=0
-    const size=new ResizeObserver(([entry])=>{
-      if (!draft.isConnected) { size.disconnect(); return }
-      if (entry.contentRect.width===lastWidth) return
-      lastWidth=entry.contentRect.width
-      window.maguaIPhone.fitChatDraft()
-    })
-    if (draft) size.observe(draft)
+    window.maguaIPhone.watchDraft(bar.querySelector('#draft'))
     const css=room.getRootNode().querySelector('link[rel="stylesheet"]')
     if (css && !css.sheet) css.addEventListener('load',window.maguaIPhone.fitChatDraft,{once:true})
   }

@@ -127,7 +127,7 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         #if MAGUA_SMOKE
         case "capture":
             guard ["home","settings","style","chat","pace","agent","tools","writing","relaunch",
-                   "library","actions","chattools"].contains(text) else {
+                   "library","actions","chattools","multiline"].contains(text) else {
                 result(id,false,"invalid-stage");return
             }
             let config=WKSnapshotConfiguration()
