@@ -27,21 +27,30 @@ try {
     field.dispatchEvent(new Event('input',{bubbles:true,composed:true}))
   }
   let next=950000
-  const fetchLocal=async(op,mode,text,base)=>{
-    const value=await new Promise((resolve,reject)=>{
-      const id=++next,parent=window.maguaResult
-      const timeout=setTimeout(()=>{window.maguaResult=parent;reject(Error('storage timeout'))},15000)
-      window.maguaResult=(key,ok,value)=>{
-        if(key!==id)return parent(key,ok,value)
-        clearTimeout(timeout)
-        window.maguaResult=parent
-        if(ok)resolve(value)
-        else reject(Error('read failed'))
-      }
-      window.webkit.messageHandlers.magua.postMessage(JSON.stringify({op,mode,id,text,base}))
-    })
-    return value
+  // A snapshot can issue three reads at once. Route by id, including when
+  // replies arrive in submission order. Forward unrelated UI replies.
+  const pendingReads=new Map(),parent=window.maguaResult
+  function route(key,ok,value){
+    const complete=pendingReads.get(key)
+    if(!complete)return parent(key,ok,value)
+    complete(ok,value)
   }
+  const fetchLocal = (op,mode,text,base) => new Promise((resolve,reject)=>{
+    const id=++next
+    const timer=setTimeout(()=>finish(false,null,'TimeoutError'),15000)
+    function finish(ok,value,kind){
+      if(!pendingReads.delete(id))return
+      clearTimeout(timer)
+      if(!pendingReads.size&&window.maguaResult===route)window.maguaResult=parent
+      if(ok)resolve(value)
+      else reject(Object.assign(Error('native storage'),{name:kind||'StorageError'}))
+    }
+    pendingReads.set(id,finish)
+    window.maguaResult=route
+    try{
+      window.webkit.messageHandlers.magua.postMessage(JSON.stringify({op,mode,id,text,base}))
+    }catch{finish(false)}
+  })
   const load=async mode=>{
     let raw=await fetchLocal('load',mode)
     if(raw==null)return null

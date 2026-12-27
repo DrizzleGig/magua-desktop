@@ -39,17 +39,29 @@ try {
         Book.shelfLimit('roleplay')!==8*1024*1024) return 'wrong-capacity'
     const text='1'+'波'.repeat(3100001)
     let token=960000
-    const native = (op, fields={}) => new Promise((resolve,reject)=>{
-      const id=++token, parent=window.maguaResult
-      const timeout=setTimeout(()=>{window.maguaResult=parent;reject(Error('timeout'))},45000)
-      window.maguaResult=(key,ok,value)=>{
-        if (key!==id) return parent(key,ok,value)
-        clearTimeout(timeout)
-        window.maguaResult=parent
-        if (ok) resolve(value)
-        else reject(Error('native storage'))
+    // A snapshot can issue three reads at once. Route by id, including when
+    // replies arrive in submission order. Forward unrelated UI replies.
+    const pendingReads=new Map(),parent=window.maguaResult
+    function route(key,ok,value){
+      const complete=pendingReads.get(key)
+      if(!complete)return parent(key,ok,value)
+      complete(ok,value)
+    }
+    const native = (op,fields={}) => new Promise((resolve,reject)=>{
+      const id=++token
+      const timer=setTimeout(()=>finish(false,null,'TimeoutError'),45000)
+      function finish(ok,value,kind){
+        if(!pendingReads.delete(id))return
+        clearTimeout(timer)
+        if(!pendingReads.size&&window.maguaResult===route)window.maguaResult=parent
+        if(ok)resolve(value)
+        else reject(Object.assign(Error('native storage'),{name:kind||'StorageError'}))
       }
-      window.webkit.messageHandlers.magua.postMessage(JSON.stringify({id,op,mode:'novel',vault:writer.uid,...fields}))
+      pendingReads.set(id,finish)
+      window.maguaResult=route
+      try{
+        window.webkit.messageHandlers.magua.postMessage(JSON.stringify({id,op,mode:'novel',vault:writer.uid,...fields}))
+      }catch{finish(false)}
     })
     const pages=Book.pageStorage((op,data)=>native(op,data),writer.uid)
     if (seed) {
@@ -64,10 +76,11 @@ try {
       shelf.records.push(story)
       await pages.save(shelf,0)
     }
-    phase='transfer-reload'
+    phase='transfer-'+(seed?'seed':'resume')+'-index'
     const raw=await native('load')
     const index=JSON.parse(raw)
     if (index?.format!==3 || !index.records[0].units[0].page.parts?.length) return 'page-index-missing'
+    phase='transfer-'+(seed?'seed':'resume')+'-pieces'
     const shelf=await pages.snapshot(Book.pageIndex(raw))
     const unit=shelf.records[0].units[0]
     if (unit.text!==text || unit.input!=='留在本机的草稿') return 'local-mismatch'
