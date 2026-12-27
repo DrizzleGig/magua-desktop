@@ -110,6 +110,59 @@ const recovered='\n最后的回信还在码头。\n我明天回来。'
   const longText=one+'\n'+Array.from({length:12000},(_,i)=>'第'+i+'天，邮差沿着长长的河堤走过，街上的孩子正等着回信。\n').join('')+'落款'
   const io=(op,data)=>fetchLocal(op,data.mode,data.text,data.base)
   const novel=()=>load('novel')
+  if(stage==='increment'||stage==='continued'){
+    step='delta'
+    let expected='风'.repeat(28000)+longText+tail+'港'.repeat(28000)
+    const history=[]
+    const readIndex=()=>fetchLocal('load','novel').then(Book.pageIndex)
+    for(let i=0;i<5;i++){
+      const insert='第'+i+'次小舟又回到那座红桥'
+      const at=[0,expected.indexOf('第6000天'),expected.length,expected.indexOf('第3000天'),0][i]
+      if(at<0||insert.length!==12)return 'delta-fixture'
+      const text=expected.slice(0,at)+insert+expected.slice(at)
+      if(stage==='increment'){
+        step='delta-load'
+        const db=await readIndex(),book=db.records[0]
+        const previous=book.units[0].page
+        const writes=[]
+        const store=Book.pageStorage((op,data)=>{
+          if(op==='pagePut')writes.push(data.text.split('\n',1)[0])
+          return io(op,data)
+        })
+        const unit=await store.load(book,book.units[0])
+        if(unit.text!==expected)return 'delta-source'
+        const segments=Book.textPages(expected,true)
+        const cursor=segments.locate(at), value=segments.value
+        Book.change(unit,segments.edit(value.slice(0,cursor)+insert+value.slice(cursor)),true)
+        store.edited(unit,expected,segments)
+        if(unit.text!==text)return 'delta-text'
+        step='delta-save'
+        const generation=db.generation
+        await store.save(db,generation)
+        const saved=await readIndex()
+        if(saved.generation!==generation+1)return 'delta-generation'
+        const current=saved.records[0].units[0].page
+        const keys=page=>page.layout[0].map(k=>page.parts[k][0])
+        const prior=new Set(keys(previous))
+        const reused=keys(current).filter(key=>prior.has(key)).length
+        // The fourth edit also absorbs a neighboring 12-character span.
+        // Verify the real writes, including the descriptor and the old revision.
+        const removed=[0,1,1,2,0][i], added=[1,2,1,2,1][i]
+        const changed=keys(current).filter(key=>!prior.has(key))
+        const historyKeys=current.layout[1].map(k=>current.parts[k][0])
+        if(reused!==prior.size-removed||changed.length!==added||
+           historyKeys.join()!==keys(previous).join())return 'delta-reuse'
+        if(writes.length!==added+1||!writes.includes(current.key)||
+           changed.some(key=>!writes.includes(key)))return 'delta-writes'
+      }
+      history.unshift(expected)
+      expected=text
+    }
+    step='delta-read'
+    const unit=(await novel()).records[0].units[0]
+    if(unit.text!==expected||unit.history.length!==10||history.some((text,i)=>unit.history[i]!==text))return 'delta-history'
+    return stage
+  }
   if(['sparse','sparsecheck'].includes(stage)){
     step=stage
     const original=longText+tail

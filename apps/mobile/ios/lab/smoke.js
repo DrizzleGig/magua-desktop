@@ -164,11 +164,55 @@ try {
     const first=base.records[0].units[0]
     if(first.text!==long||base.resume?.unit!==first.id||base.resume.cursor!==nextAt||
        first.revision!==base.resume.revision)return 'peer-offset-mismatch'
+    // Alternate authors inside the same long chapter. Move across both
+    // a CRLF boundary and a surrogate pair, then read back the entire text.
+    const id=first.id, bookId=base.records[0].id, rev=first.revision
+    const a='手机接写第一句。', b='对端续上雨声。😀', c='我把伞收了。'
+    const offset=nextAt+a.length, incoming=offset+b.length
+    const before=long.slice(0,nextAt), after=long.slice(nextAt)
+    function insert(node,t){
+      node.setRangeText(t,node.selectionStart,node.selectionEnd,'end')
+      node.dispatchEvent(new InputEvent('input',{bubbles:true,inputType:'insertText',data:t}))
+    }
+    async function checkPeer(expected,cursor,r){
+      for(let k=0;k<18;k++){
+        const update=await peer.sync(base,Book.id)
+        if(update?.next)base=update.next
+        const book=base.records[0], row=book.units[0], mark=base.resume
+        if(base.records.length!==1||book.units.length!==2||book.id!==bookId||row.id!==id)throw Error('fork')
+        if(row.text===expected&&row.revision===r&&mark?.cursor===cursor&&mark.unit===id&&mark.revision===r)return
+        await new Promise(done=>setTimeout(done,500))
+      }
+      throw Error('relay')
+    }
+    phase='relay-phone'
+    insert(field,a)
+    await wait(()=>$('#status').textContent==='已同步')
+    await checkPeer(before+a+after,offset,rev+1)
+    phase='relay-peer'
+    const remote=base.records[0], unit=remote.units[0]
+    Book.change(unit,before+a+b+after,true)
+    remote.current=id
+    remote.updated=Date.now()
+    base.resume={book:bookId,unit:id,revision:unit.revision,cursor:incoming}
+    const pushed=await peer.sync(base,Book.id)
+    if(!pushed?.next||pushed.conflict)return 'relay-peer-mismatch'
+    base=pushed.next
+    field.blur()
+    window.dispatchEvent(new CustomEvent('maguaForeground',{detail:true}))
+    phase='relay-arrive'
+    await wait(()=>$('#page')?.value.includes(a+b))
+    const fresh=$('#page'), caret=fresh.value.indexOf(a+b)+a.length+b.length
+    if(fresh.selectionStart!==caret||fresh.selectionEnd!==caret||fresh.value.slice(caret,caret+2)!=='回信')return 'relay-cursor-mismatch'
+    phase='relay-resume'
+    insert(fresh,c)
+    await wait(()=>$('#status').textContent==='已同步')
+    await checkPeer(before+a+b+c+after,incoming+c.length,rev+3)
     phase='cursor-return'
     await tap('units')
     await wait(()=>$('#sheet [data-do="switch"][data-index="1"]'))
     $('#sheet [data-do="switch"][data-index="1"]').click()
-    await wait(()=>$('#page')!==field&&$('#page')?.value===initial)
+    await wait(()=>$('#page')!==fresh&&$('#page')?.value===initial)
   }
   if ($('#page').value !== initial+(offline?added:'')) return 'resume-mismatch'
   if (!offline) {
@@ -178,7 +222,7 @@ try {
     await wait(()=>$('#status').textContent === '已同步')
     const received = (await peer.sync(base,Book.id))?.next
     const units = received?.records[0]?.units
-    if (units?.length!==2 || units[1].text!==initial+added || !units[0].text.includes('周五')) return 'peer-mismatch'
+    if (units?.length!==2 || units[1].text!==initial+added || !units[0].text.includes('红桥😀手机接写第一句。对端续上雨声。😀我把伞收了。回信')) return 'peer-mismatch'
   }
   phase = 'friends'
   await tap('back')

@@ -269,13 +269,18 @@ const Book = (() => {
   }
   // A small insertion must not shift every later boundary. Reuse matching
   // spans from both ends and split only the middle. Every version stands alone.
-  async function splitText(text,prior,hashOf){
+  async function splitText(text,prior,hashOf,stable){
    const width=131072
    const left=[],right=[]
    let start=0,end=text.length
    const match=async(ref,at)=>{
      const value=text.slice(at,at+ref.length)
-     if(await hashOf(value)!==ref.hash)return
+     // Only reuse an unchanged piece at its exact original boundary.
+     // Entirely new history and ambiguous boundaries still take the hash path.
+     const unchanged=stable&&(
+       at===ref.offset&&at+ref.length<=stable.start||
+       at===ref.offset+stable.delta&&at>=text.length-stable.tail)
+     if(!unchanged&&await hashOf(value)!==ref.hash)return
      return {hash:ref.hash,length:ref.length,value}
    }
    if(prior&&prior.length<1024){
@@ -308,19 +313,24 @@ const Book = (() => {
    return left.concat(right.reverse())
   }
   const pieceHash=async value=>hex(await sha256(encoded(JSON.stringify(value))))
-  async function preparePieces(unit,prior,reuse){
+  async function preparePieces(unit,prior,reuse,stable){
     const {id,name,text,notes,revision,sync,history}=unit
     const known=new Set((prior?.parts||[]).map(p=>p[0]))
     const pieces=[],layout=[],writes=[],used=new Map()
     let expanded=encoded(JSON.stringify({...unit,text:'',history:[]})).length
-    let reference=prior?.layout?.[0].map(i=>({hash:prior.parts[i][0],length:prior.parts[i][2]}))
+    let offset=0
+    let reference=prior?.layout?.[0].map(i=>{
+      const [hash,,length]=prior.parts[i],part={hash,length,offset}
+      offset+=length
+      return part
+    })
     for(const [i,value] of [text,...history].entries()){
       if(typeof value!=='string')failPage()
       // Historical strings equal to a known revision already have a complete
       // ordered list. Skip their text entirely, including the worker transfer.
       const spans=i&&reuse[i-1]>=0?prior.layout[reuse[i-1]].map(j=>({
         hash:prior.parts[j][0],length:prior.parts[j][2],size:prior.parts[j][1]
-      })):await splitText(value,reference,pieceHash)
+      })):await splitText(value,reference,pieceHash,i===0?stable:undefined)
       const list=[]
       if(i)expanded+=i===1?2:3
       for(const span of spans){
@@ -349,7 +359,7 @@ const Book = (() => {
       stored:bytes.length,expanded,parts:pieces,layout}
     return {raw,row:{id,name,text:null,notes,revision,sync,page},writes}
   }
-  const prepare=job=>job.pieces?preparePieces(job.unit,job.prior,job.reuse):preparePage(job.compact?compactPage(job.unit):job.unit)
+  const prepare=job=>job.pieces?preparePieces(job.unit,job.prior,job.reuse,job.stable):preparePage(job.compact?compactPage(job.unit):job.unit)
   if(typeof DedicatedWorkerGlobalScope!=='undefined'&&self instanceof DedicatedWorkerGlobalScope){
     self.onmessage=async e=>{
       try{self.postMessage(await prepare(e.data))}
@@ -685,6 +695,18 @@ const Book = (() => {
         }}
       }
     }
+    // Comparing immutable strings once at save time is cheaper than
+    // encoding and hashing every unchanged directory entry on every save.
+    // Never rely on a visible selection alone as proof of unchanged prose.
+    function stableEnds(u,old,next){
+      const range=ranges.get(u)
+      if(!range||range.base!==old||range.next!==next)return
+      const {start,tail}=range
+      if(!Number.isSafeInteger(start)||!Number.isSafeInteger(tail)||start<0||tail<0||
+         start+tail>Math.min(old.length,next.length))return
+      if(!next.startsWith(old.slice(0,start))||!next.endsWith(old.slice(old.length-tail)))return
+      return {start,tail,delta:next.length-old.length}
+    }
     async function save(db,base,editing,coalesce=false){
       if(db.mode!=='novel'||db.format!==1)failPage()
       const jobs=[]
@@ -705,7 +727,8 @@ const Book = (() => {
           const known=prior?.parts&&sampleBefore?[sampleBefore.text,...sampleBefore.history]:[]
           const reuse=split?snap.history.map(value=>known.indexOf(value)):[]
           if(split)copy.history=snap.history.map((text,n)=>reuse[n]>=0?'':text)
-          jobs.push({u,units:()=>units,i,snap,offload,job:copy?{unit:copy,pieces:split,prior,reuse,compact:android&&!pieces}:null,
+          const stable=split&&prior?.parts&&sampleBefore?stableEnds(u,sampleBefore.text,snap.text):undefined
+          jobs.push({u,units:()=>units,i,snap,offload,job:copy?{unit:copy,pieces:split,prior,reuse,stable,compact:android&&!pieces}:null,
             raw:copy?null:JSON.stringify(android&&!pieces?compactPage(u):u)})
           return null
         })
@@ -718,6 +741,9 @@ const Book = (() => {
       const protectedDraft=active&&await journal(editing,base,db.resume?.cursor).catch(()=>false)
       const changed=()=>coalesce&&active&&editing.text!==active.snap.text&&canProtect(editing)
       try{
+        // The side journal may have waited on an earlier write. If input
+        // advanced meanwhile, protect it before launching a stale worker.
+        if(changed()&&await backup(editing,base,db.resume?.cursor).catch(()=>false))return false
         for(const job of jobs){
           const {u,i}=job
           const {row,raw,writes}=job.job?(job.offload?await backgroundPage(job.job):await prepare(job.job)):

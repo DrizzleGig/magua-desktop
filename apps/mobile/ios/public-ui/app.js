@@ -1831,10 +1831,16 @@ function room(){
       let timer
       const checkpoint=()=>{
         clearTimeout(timer)
-        if(page.isConnected&&segments.has(page)&&preedit!==page)rememberWritingPosition()
+        if(page.isConnected&&preedit!==page&&(segments.has(page)||!appleUI))rememberWritingPosition()
       }
       for(const name of ['scroll','keyup','pointerup','selectionchange','select']){
-        page.addEventListener(name,()=>{if(segments.has(page)){clearTimeout(timer);timer=setTimeout(checkpoint,500)}})
+        page.addEventListener(name,()=>{
+          if(preedit===page||page.selectionStart!==page.selectionEnd)return
+          if(segments.has(page)||!appleUI&&(name==='keyup'||name==='pointerup'||document.activeElement===page)){
+            clearTimeout(timer)
+            timer=setTimeout(checkpoint,500)
+          }
+        })
       }
       page.addEventListener('maguaReadingCheckpoint',checkpoint)
     }
@@ -2074,7 +2080,17 @@ async function dispatch(action,i){
     case 'units':
       sheet(space[mode][3]+'目录',project.units.map((u,j)=>listing('switch',u.name,
         mode==='roleplay'?u.messages.length+' 条消息':u.text===null?'第 '+u.revision+' 版':u.text.slice(0,50)||'空白',j)).join(''));return
-    case 'switch':await flush();await selectPage(project,project.units[i]);project.current=project.units[i].id;dirty();break
+    case 'switch':{
+      await flush()
+      const chosen=await selectPage(project,project.units[i])
+      project.current=chosen.id
+      if(phone&&!appleUI&&mode==='novel'){
+        const prior=db.phonePosition
+        db.resume={book:project.id,unit:chosen.id,revision:chosen.revision,cursor:validPosition(prior,chosen)?prior.cursor:0}
+      }
+      dirty()
+      break
+    }
     case 'add':case 'rename':
       sheet((action==='add'?'新建':'重命名')+space[mode][3],field('title','名称',action==='rename'?current.name:'')+
         button(action==='add'?'addUnit':'renameUnit','确定','primary'));return
@@ -2238,6 +2254,8 @@ function rememberWritingPosition(){
   const mark=db.phonePosition
   if(mark?.unit===current.id&&mark.revision===current.revision&&mark.cursor===cursor&&mark.scroll===scroll&&mark.segment===segment)return
   db.phonePosition={unit:current.id,revision:current.revision,cursor,scroll,...(segment!=null?{segment}:{})}
+  const moved=!appleUI&&(db.resume?.book!==project.id||db.resume.unit!==current.id||
+    db.resume.revision!==current.revision||db.resume.cursor!==cursor)
   if(appleUI&&segment!=null&&legacyReadBase.get(db)===db.generation&&
      !pending&&!writing&&!fault&&!rescue&&db.generation>0){
     const text=JSON.stringify({generation:db.generation,book:project.id,position:db.phonePosition})
@@ -2245,6 +2263,7 @@ function rememberWritingPosition(){
     return
   }
   if(!appleUI)db.resume={book:project.id,unit:current.id,revision:current.revision,cursor}
+  if(moved&&accountAPI&&identity)soon(Math.max(500,pageDelay()))
   pending++
   if(saveTimer===undefined)void persist()
 }
@@ -2276,6 +2295,8 @@ document.addEventListener('input',e=>{
     if(phone&&mode==='novel'&&(preedit===e.target||e.isComposing))return
     let parts=segments.get(e.target)
     const previous=current.text
+    // Some keyboards emit another input after compositionend with no change.
+    if(phone&&mode==='novel'&&value===(parts?.value??previous))return
     if(firstChange)screenRoot.querySelector('[data-do="rescue"]')?.remove()
     Book.change(current,parts?parts.edit(value):value,firstChange)
     if(mode==='novel')localPages?.edited?.(current,previous,parts)

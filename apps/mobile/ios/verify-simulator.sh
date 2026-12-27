@@ -19,7 +19,7 @@ flags=MAGUA_SMOKE
 if [[ -n "$upgrade" ]]; then
   [[ "$upgrade" != "$here" && -f "$here/upgrade-smoke.js" ]]
   origin=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$upgrade/Info.plist")
-  [[ "$origin" == 20010 || "$origin" == 20012 || "$origin" == 20013 || "$origin" == 20014 ]]
+  [[ "$origin" == 20010 || "$origin" == 20012 || "$origin" == 20013 || "$origin" == 20014 || "$origin" == 20015 ]]
   # No build products or derived project data in the retained original.
   ditto "$upgrade" "$work/old-source"
   mkdir "$work/old-build"
@@ -133,20 +133,21 @@ if [[ -n "$upgrade" ]]; then
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist") == "$bundle" ]]
   [[ ! -e "$old/lab-client.js" && ! -e "$app/lab-client.js" ]]
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$old/Info.plist") == "$origin" ]]
-  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20015 ]]
-  echo "Upgrade on a single simulator: $bundle, build $origin to build 20015"
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20016 ]]
+  echo "Upgrade on a single simulator: $bundle, build $origin to build 20016"
   # Start with the retained old build. Never uninstall, erase or reseed this simulator.
   stages=(seeded nospace interrupted committed upgraded reopened)
   if [[ "$origin" == 20013 ]]; then stages+=(limited review restore restored blocked checked); fi
-  if [[ "$origin" == 20014 ]]; then
-    # Write the single-edit recovery on 20014, then read it on 20015.
-    stages=(seeded limited review restore restored blocked checked sparse sparsecheck)
+  if [[ "$origin" == 20014 || "$origin" == 20015 ]]; then
+    # Cover the old single edit from 20014 and the multi-edit journal from 20015.
+    stages=(seeded limited review restore restored blocked checked sparse sparsecheck increment continued)
   fi
   for expected in "${stages[@]}"; do
     case "$expected" in
       seeded) xcrun simctl install "$device" "$old" ;;
       nospace) xcrun simctl install "$device" "$app" ;;
       review) if [[ "$origin" == 20014 ]]; then xcrun simctl install "$device" "$app"; fi ;;
+      sparsecheck) if [[ "$origin" == 20015 ]]; then xcrun simctl install "$device" "$app"; fi ;;
     esac
     home=$(xcrun simctl get_app_container "$device" "$bundle" data)
     [[ -d "$home" && ! -e "$home/tmp/result.txt" ]]
@@ -157,7 +158,7 @@ if [[ -n "$upgrade" ]]; then
       sleep 1
     done
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
-    if [[ "$expected" =~ ^(seeded|upgraded|reopened|limited|review|restored|blocked|checked|sparsecheck)$ ]] || ! grep -qx "$expected" "$home/tmp/result.txt"; then
+    if [[ "$expected" =~ ^(seeded|upgraded|reopened|limited|review|restored|blocked|checked|sparsecheck|continued)$ ]] || ! grep -qx "$expected" "$home/tmp/result.txt"; then
       xcrun simctl io "$device" screenshot "$work/$expected.png"
       if [[ -n "${MAGUA_SCREENS:-}" ]]; then
         mkdir -p "$MAGUA_SCREENS"
@@ -214,17 +215,17 @@ oldbook,=prior['records']
 book,=now['records']
 a,b=unpack(base,oldbook)
 x,y=unpack(folder,book)
-require(prior['format']=={'20013':2,'20014':3}.get(origin,1))
+require(prior['format']=={'20013':2,'20014':3,'20015':3}.get(origin,1))
 require((book['id'],book['title'],x['id'],y['id'])==(oldbook['id'],oldbook['title'],a['id'],b['id']))
 require(a['notes']=='批注：核对落款。' and a['input']=='未发问题\n第二行仍留在本机。')
 require(a['proposal']['text']=='候选：沿着河堤慢慢走。' and len(a['history'])==10)
 for k in ['notes','input','proposal']:require(x[k]==a[k],k)
-beforeAdoption=origin=='20014' and phase in ('limited','review')
+beforeAdoption=origin in ('20014','20015') and phase in ('limited','review')
 if beforeAdoption or phase in ('seeded','nospace','interrupted'):
     require(orig==live and x==a and y==b,'original bytes')
 else:
     require(now['format']==3 and now['generation']>prior['generation'],'piece index')
-if phase!='seeded' and origin!='20014':
+if phase!='seeded' and origin not in ('20014','20015'):
     if prior['format']==1:
         require((folder/('shelf-v1-'+str(prior['generation'])+'.json')).read_bytes()==orig,'legacy file')
     else:
@@ -235,12 +236,32 @@ if phase in ('nospace','interrupted'):
     require(len(list(folder.glob('unit-*.json')))>2,'prepared pieces')
 if phase=='committed':require(x==a and y==b,'migration roundtrip')
 tail='\n港口又亮了一盏灯。'
-after=phase in ('restored','blocked','checked','sparse','sparsecheck')
+after=phase in ('restored','blocked','checked','sparse','sparsecheck','increment','continued')
 first=a['text']+(tail if after else '')
 history=[a['text']]+a['history'][:9] if after else a['history']
-if phase=='sparsecheck':
+if phase in ('sparsecheck','increment','continued'):
     history=[first]+history[:9]
     first='风'*28000+first+'港'*28000
+if phase=='sparsecheck':
+    (backup/'sparse-base.json').write_bytes(live)
+if phase in ('increment','continued'):
+    saved=json.loads((backup/'sparse-base.json').read_bytes())
+    require(now['generation']==saved['generation']+5,'five commits')
+    for n in range(5):
+        at=[0,first.index('第6000天'),len(first),first.index('第3000天'),0][n]
+        history=[first]+history[:9]
+        first=first[:at]+'第'+str(n)+'次小舟又回到那座红桥'+first[at:]
+    def keys(index):
+        page=index['records'][0]['units'][0]['page']
+        return {page['parts'][n][0] for n in page['layout'][0]}
+    original,changed=keys(saved),keys(now)
+    page=book['units'][0]['page']
+    body=[{page['parts'][k][0] for k in layout} for layout in page['layout'][:6]][::-1]
+    writes=[len(new-old) for old,new in zip(body,body[1:])]
+    require(writes==[1,2,1,2,1] and body[0]==original,'body block counts')
+    print('New body blocks per edit:',*writes)
+    require(len(original&changed)>0 and len(changed-original)>0,'changed and retained blocks')
+    print('Five incremental edits of 12 characters ('+phase+'), original body blocks:',len(original),'retained:',len(original&changed),'new:',len(changed-original))
 require(x['text']==first,'last sentence')
 require(x['history']==history,'ten revisions')
 extra='\n补记：桥边那棵树长高了。'
@@ -263,12 +284,13 @@ if phase=='sparse':
     require(hashlib.sha256(body.encode()).hexdigest()==key and json.loads(body)['format']=='ranges-1','multiple edits')
 if phase=='sparsecheck':
     require(not journal.exists(),'adoption')
+    if origin=='20015':print('Recovered 20015 ranges-1 journal after in-place installation')
     print('Restored ranges-1 across relaunch, both edits and ten revisions verified')
 if phase=='restore':
     require(not journal.exists(),'dismiss after adoption')
     baseline=book['units'][0]['page']
     (backup/'piece-baseline.json').write_text(json.dumps(baseline))
-if after and phase!='sparsecheck':
+if after and phase not in ('sparsecheck','increment','continued'):
     ref=json.loads((backup/'piece-baseline.json').read_text())
     previous={p[0] for p in ref['parts']}
     body={ref['parts'][i][0] for i in ref['layout'][0]}
@@ -335,6 +357,7 @@ for expected in saved reopened; do
   grep -qx "$expected" "$home/tmp/result.txt"
   xcrun simctl terminate "$device" "$bundle"
   if [[ "$lab" == 1 && "$expected" == saved ]]; then
+    echo "Continuous writing: phone, peer and phone, three revisions, one chapter, exact cursor and full text"
     echo "Cursor handoff: 1100000+ UTF-16 units, CRLF, emoji, different current chapter and peer readback verified"
   fi
   if [[ "$lab" == 1 ]]; then echo "Verified chapter text, friend, reply and memory ($expected)"; fi
