@@ -360,8 +360,21 @@ for expected in saved reopened; do
   fi
   if [[ "$lab" == 1 ]]; then
     kill -0 "$lab_pid"
+    # On failure, report only the count at observation time. No account
+    # identifiers or credentials, and no changes to the server database.
+    if [[ "$expected" == saved ]] && ! grep -qx saved "$home/tmp/result.txt"; then
+      python3 - "$work/account.sqlite" <<'PY'
+import pathlib,sqlite3,sys
+try:
+    db=sqlite3.connect(pathlib.Path(sys.argv[1]).as_uri()+'?mode=ro',uri=True,timeout=2)
+    print('Fixture accounts after failure:', db.execute('SELECT count(*) FROM accounts').fetchone()[0])
+    db.close()
+except sqlite3.Error:
+    print('Fixture count unavailable')
+PY
+    fi
     if [[ -s "$home/tmp/lab-init.txt" ]]; then
-      grep -E '^(bootstrap|http|transport|fixture) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+      grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     fi
   fi
   echo "Capturing $expected"
@@ -428,7 +441,7 @@ if [[ "$lab" == 1 ]]; then
     done
     xcrun simctl terminate "$device" "$bundle"
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
-    grep -E '^(bootstrap|http|transport|fixture) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+    grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     if [[ -f "$home/tmp/slots.txt" ]]; then
       echo "Durable $stage slots: $(tr '\n' ' ' < "$home/tmp/slots.txt")"
     fi

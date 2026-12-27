@@ -73,10 +73,19 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         // Only inspect small fixture requests. Never log the account or credentials.
         let action = body.count <= 2048 ? (try? JSONSerialization.jsonObject(with:body) as? [String:Any])?["action"] as? String : nil
         let registering = action == "register"
+        // The JS client checks its 20 s deadline after WebKit returns.
+        // Let a slow first registration finish before one confirming login.
+        // A 15 s native timeout can otherwise race the uncommitted insert.
+        if registering { request.timeoutInterval = 45 }
+        let began = ProcessInfo.processInfo.systemUptime
         if registering { Self.trace("fixture register") }
         if action == "login" { Self.trace("fixture login") }
         session.dataTask(with:request) { data, response, failure in
             DispatchQueue.main.async {
+                if registering {
+                    let elapsed = Int((ProcessInfo.processInfo.systemUptime - began) * 1000)
+                    Self.trace("registration-ms \(elapsed)")
+                }
                 if let error = failure as? URLError {
                     Self.trace("transport \(error.code.rawValue)")
                     if registering && error.code == .timedOut {
