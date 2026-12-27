@@ -178,6 +178,12 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'novel/settleChapter': 'owner-only', // checking a receipt may finish a journaled commit
   'novel/status': 'owner-only', // owner library path and readiness
   'novel/writeChapter': 'owner-only', // owner commits prose
+  'novel/decideDraftProof': 'owner-only', // owner decides a verified draft
+  'novel/hasChapterDrafts': 'owner-only', // even draft presence is private
+  'novel/inspectPage': 'owner-only', // current or historical prose and edit tag
+  'novel/readChapterPage': 'owner-only', // owner reads a section of prose
+  'novel/writeChapterEdit': 'owner-only', // owner commits changes to a chapter
+  'novel/writeChapterPage': 'owner-only', // owner commits a pinned section
   'novel/importLegacy': 'owner-only', // owner imports the legacy workspace
   'novel/listMaterials': 'owner-only', // owner reads material notes
   'novel/createMaterial': 'owner-only', // owner creates a material note

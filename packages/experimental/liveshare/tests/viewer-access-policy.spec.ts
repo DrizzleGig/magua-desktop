@@ -481,7 +481,11 @@ describe('viewer page startup contract', () => {
     const { decide, grants } = await fixture({ mode })
     const granted = new Set(grants().flatMap(grant => [...grant.actions]))
     const args = { bookId: 'book', chapterId: 'chapter', draftId: 'draft', baseRevision: 2 }
-    for (const action of ['novel/listDrafts', 'novel/applyDraft', 'novel/discardDraft'] as const) {
+    for (const action of [
+      'novel/listDrafts', 'novel/applyDraft', 'novel/discardDraft',
+      'novel/decideDraftProof', 'novel/hasChapterDrafts', 'novel/inspectPage',
+      'novel/readChapterPage', 'novel/writeChapterEdit', 'novel/writeChapterPage',
+    ] as const) {
       expect(VIEWER_ENDPOINT_CLASSES[action]).toBe('owner-only')
       for (const resource of [GLOBAL, session('source'), session('own-child'), workspace('source-ws')]) {
         expect(decide(action, resource, args)).toEqual(deny('liveshare/read-only'))

@@ -15,6 +15,24 @@ const workflow=yaml.load(read('.github/workflows/magua-mac-verify.yml'))
 const script=read('apps/desktop/scripts/check-magua-mac.sh')
 const jobs=workflow.jobs
 
+test('all NovelController remotes stay owner-only before building the desktop',async()=>{
+  const ts=createRequire(import.meta.url)('typescript')
+  const {VIEWER_ENDPOINT_CLASSES: classes}=await import('../../../packages/experimental/liveshare/src/endpoint-classification.ts')
+  const path='packages/magua/api-novel/src/index.ts'
+  const source=ts.createSourceFile(path,read(path),ts.ScriptTarget.Latest,true)
+  const controller=source.statements.find(node=>ts.isClassDeclaration(node)&&node.name?.text==='NovelController')
+  assert(controller)
+  const endpoints=controller.members.filter(member=>ts.isMethodDeclaration(member)&&
+    ts.getDecorators(member)?.some(({expression})=>{
+      const decorator=ts.isCallExpression(expression)?expression.expression:expression
+      return ts.isIdentifier(decorator)&&decorator.text==='Remote'
+    })
+  ).map(member=>'novel/'+member.name.getText(source))
+  assert(endpoints.length>0)
+  for(const endpoint of endpoints)assert.equal(classes[endpoint],'owner-only',endpoint)
+  assert.deepEqual(endpoints.sort(),Object.keys(classes).filter(key=>key.startsWith('novel/')).sort())
+})
+
 test('only explicit requests on independent public Mac branches use standard runners',()=>{
   assert.deepEqual(workflow.on,{push:{branches:['test/magua-mac-*']}})
   assert.deepEqual(workflow.permissions,{contents:'read'})
