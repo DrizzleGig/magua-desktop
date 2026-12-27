@@ -68,17 +68,37 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
-        request.httpBody = Data(raw.utf8)
+        let body = Data(raw.utf8)
+        request.httpBody = body
+        // Only inspect small fixture requests. Never log the account or credentials.
+        let action = body.count <= 2048 ? (try? JSONSerialization.jsonObject(with:body) as? [String:Any])?["action"] as? String : nil
+        let registering = action == "register"
+        if registering { Self.trace("fixture register") }
+        if action == "login" { Self.trace("fixture login") }
         session.dataTask(with:request) { data, response, failure in
             DispatchQueue.main.async {
                 if let error = failure as? URLError {
                     Self.trace("transport \(error.code.rawValue)")
+                    if registering && error.code == .timedOut {
+                        replyHandler(nil,"MAGUA_LAB_REGISTER_TIMEOUT")
+                    } else {
+                        replyHandler(nil,"联测服务不可用")
+                    }
+                    return
                 } else if let status = (response as? HTTPURLResponse)?.statusCode {
                     Self.trace("http \(status)")
                 }
                 guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
                       let data = data, data.count <= 11_500_000, let body = String(data:data,encoding:.utf8) else {
                     replyHandler(nil,"联测服务不可用"); return
+                }
+                // Deliberately lose a successful registration receipt in the
+                // isolated transfer test. Admission requires a fresh login.
+                if registering && response.statusCode == 200 &&
+                    ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"] == "seed" {
+                    Self.trace("fixture withheld")
+                    replyHandler(nil,"MAGUA_LAB_REGISTER_TIMEOUT")
+                    return
                 }
                 // Log only confirmed slot numbers, never an account, ticket or chapter.
                 if let stage = ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"],

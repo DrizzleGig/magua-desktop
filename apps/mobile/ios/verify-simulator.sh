@@ -344,7 +344,7 @@ for expected in saved reopened; do
   if [[ "$lab" == 1 ]]; then
     kill -0 "$lab_pid"
     if [[ -s "$home/tmp/lab-init.txt" ]]; then
-      grep -E '^(bootstrap|http|transport) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+      grep -E '^(bootstrap|http|transport|fixture) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     fi
   fi
   echo "Capturing $expected"
@@ -410,12 +410,15 @@ if [[ "$lab" == 1 ]]; then
     done
     xcrun simctl terminate "$device" "$bundle"
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
+    grep -E '^(bootstrap|http|transport|fixture) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     if [[ -f "$home/tmp/slots.txt" ]]; then
       echo "Durable $stage slots: $(tr '\n' ' ' < "$home/tmp/slots.txt")"
     fi
     if [[ "$stage" == seed ]]; then
       test ! -s "$home/tmp/result.txt"
       [[ $(cat "$home/tmp/slots.txt") == $'0\n1\n2\n3' ]]
+      [[ $(grep '^fixture ' "$home/tmp/lab-init.txt") == $'fixture register\nfixture withheld\nfixture login' ]]
+      echo 'Registration receipt withheld after HTTP 200, one login confirmed the original account'
       echo 'Terminated after durable fourth block, before delivery of its receipt'
     else
       grep -qx resumed "$home/tmp/result.txt"

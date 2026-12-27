@@ -21,6 +21,21 @@ try {
   if (!window.crypto?.subtle) return 'lab-crypto-missing'
   if (window.maguaIPhoneChatVersion!==2) return 'lab-version-mismatch'
   const offline = window.maguaTestOffline === true
+  // Each CI run owns a new loopback database. A lost register reply may
+  // mean the account already exists. Never replay registration. One login
+  // with the same test identity must succeed before any shelf is written.
+  async function createFixture(user) {
+    const connect = create => window.MaguaAccount(user,password,create,{remember:false})
+    try { return await connect(true) }
+    catch (error) {
+      if (error?.name!=='TimeoutError' && error?.message!=='MAGUA_LAB_REGISTER_TIMEOUT') throw error
+      const prior=phase
+      phase+='-confirm'
+      const account=await connect(false)
+      phase=prior
+      return account
+    }
+  }
   const name = 'fiction_author', password = 'simulator-only-20010'
   const initial = '桥头的第二盏灯亮了。', added = '小舟把伞推向林溪。'
   // Independent fixture. Exercise the real Swift file bridge and upload cache
@@ -34,7 +49,7 @@ try {
       await other.revokeOthers()
       if (await other.sync(Book.open('novel',null),Book.id)) return 'partial-visible'
     }
-    const writer = await connect(seed)
+    const writer = seed ? await createFixture('novel_transfer') : await connect(false)
     if (!writer.novelLarge || !writer.novelPages || !Book.localPages() || Book.shelfLimit('novel')!==160*1024*1024 ||
         Book.shelfLimit('roleplay')!==8*1024*1024) return 'wrong-capacity'
     const text='1'+'波'.repeat(3100001)
@@ -115,7 +130,7 @@ try {
       }
     }
     phase = 'seed-account'
-    peer = await window.MaguaAccount(name,password,true,{remember:false})
+    peer = await createFixture(name)
     phase = 'seed-book'
     const db = Book.open('novel',null)
     const story = Book.record('novel','桥边的灯')
