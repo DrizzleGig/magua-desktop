@@ -170,7 +170,19 @@ test -s "$image"
 hdiutil verify "$image"
 mount=$(mktemp -d "$RUNNER_TEMP/magua-volume.XXXXXX")
 hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image"
-trap 'hdiutil detach "$mount"' EXIT
+# Electron helpers can keep the volume busy briefly after the main process exits.
+detach_image() {
+  local result="$1" delay
+  trap - EXIT
+  for delay in 0 1 2 4 8; do
+    sleep "$delay"
+    if hdiutil detach "$mount"; then exit "$result"; fi
+  done
+  echo "::error::Test image remained busy after application shutdown"
+  if [[ "$result" == 0 ]]; then result=1; fi
+  exit "$result"
+}
+trap 'detach_image "$?"' EXIT
 app="$mount/Magua.app/Contents"
 exe="$app/MacOS/Magua"
 resources="$app/Resources"

@@ -551,8 +551,9 @@ function isPacked(value: unknown): value is PackedText {
   return total === value.length && total <= 0x1fffffe8
 }
 
-const compressPiece = promisify(deflateRaw)
 async function encodePiece(text: string): Promise<string> {
+  // Keep Node compression out of the browser bundle that imports countWords.
+  const compressPiece = promisify(deflateRaw)
   const bytes = await compressPiece(Buffer.from(text, 'utf16le'), { level: 1 })
   return bytes.toString('base64')
 }
