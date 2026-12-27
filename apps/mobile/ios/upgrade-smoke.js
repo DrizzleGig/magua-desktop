@@ -3,7 +3,7 @@
 let step='entry'
 try {
   if (!window.maguaIPhone || !window.maguaHandset || window.MaguaAccount) return 'wrong-target'
-  const old=window.maguaLocalPieces!==1
+  const old=window.maguaLocalPieces!==1||typeof upgradeStage==='string'&&upgradeStage==='seeded'
   const stage=typeof upgradeStage==='string'?upgradeStage:''
   if(stage&&stage!=='seeded'&&(!Book.localPages()||old))return 'unexpected-storage'
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
@@ -101,6 +101,33 @@ const recovered='\n最后的回信还在码头。\n我明天回来。'
   const longText=one+'\n'+Array.from({length:12000},(_,i)=>'第'+i+'天，邮差沿着长长的河堤走过，街上的孩子正等着回信。\n').join('')+'落款'
   const io=(op,data)=>fetchLocal(op,data.mode,data.text,data.base)
   const novel=()=>load('novel')
+  if(['sparse','sparsecheck'].includes(stage)){
+    step=stage
+    const original=longText+tail
+    const expected='风'.repeat(28000)+original+'港'.repeat(28000)
+    const store=Book.pageStorage(io)
+    const db=Book.pageIndex(await fetchLocal('load','novel'))
+    const book=db.records[0],unit=await store.load(book,book.units[0])
+    if(unit.text!==original)return 'unexpected-original'
+    if(stage==='sparse'){
+      Book.change(unit,expected,true)
+      if(!await store.backup(unit,db.generation,28004))return 'sparse-write-failed'
+    }
+    const journal=JSON.parse(await fetchLocal('pageDraftGet','novel',''))
+    const ranges=JSON.parse(journal[1])
+    if(ranges.format!=='ranges-1'||ranges.edits.length!==2)return 'sparse-format'
+    // Read the durable base through a separate reader, outside the editing session.
+    const item=await Book.pageStorage(io).review(Book.pageIndex(await fetchLocal('load','novel')))
+    if(item?.text!==expected||item.cursor!==28004)return 'sparse-readback'
+    if(stage==='sparsecheck'){
+      await action('phone:continue')
+      await wait(()=>get('[data-do="rescueApply"]'))
+      await action('rescueApply')
+      await wait(async()=> (await novel()).records[0].units[0].text===expected)
+      if(await fetchLocal('pageDraftGet','novel',''))return 'sparse-retained'
+    }
+    return stage
+  }
   if(['review','restore'].includes(stage)){
     step='draft-open'
     await action('phone:continue')
@@ -123,10 +150,11 @@ const recovered='\n最后的回信还在码头。\n我明天回来。'
     await action('phone:continue')
     const field=await wait(()=>get('#page'))
     if(stage==='limited'){
-      if(field.value!==two+extra)return 'draft-start'
-      await type(()=>field,field.value+recovered)
+      if(field.value!==two+extra&&field.value!==two)return 'draft-start'
+      const starting=field.value
+      await type(()=>field,two+extra+recovered)
       await wait(()=>get('#status').textContent.includes('恢复稿已存'))
-      if((await novel()).records[0].units[1].text!==two+extra)return 'draft-replaced-original'
+      if((await novel()).records[0].units[1].text!==starting)return 'draft-replaced-original'
       return stage
     }
     if(stage==='restored'){

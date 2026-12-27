@@ -16,12 +16,24 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         self.session = session
     }
 
+    // Only simulator diagnostics. Never write the URL, account, payload or error description.
+    private static func trace(_ line: String, reset: Bool = false) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("lab-init.txt")
+        let prior = reset ? "" : ((try? String(contentsOf:file, encoding:.utf8)) ?? "")
+        if prior.utf8.count < 4096 {
+            try? (prior + line + "\n").write(to:file,atomically:true,encoding:.utf8)
+        }
+    }
+
     static func install(in config:WKWebViewConfiguration, files:URL, session:URLSession) {
+        trace("bootstrap begin", reset:true)
         guard let value = ProcessInfo.processInfo.environment["MAGUA_LAB_PORT"],
               let port = UInt16(value), port > 1023,
               let url = URL(string:"http://127.0.0.1:\(port)/account/v1"),
-              let file = Bundle.main.url(forResource:"lab-client",withExtension:"js"),
-              let script = try? String(contentsOf:file,encoding:.utf8) else { return }
+              url.host == "127.0.0.1" else { trace("bootstrap port-missing"); return }
+        guard let file = Bundle.main.url(forResource:"lab-client",withExtension:"js"),
+              let script = try? String(contentsOf:file,encoding:.utf8), !script.isEmpty else { trace("bootstrap resource-missing"); return }
+        trace("bootstrap registered")
         let handler = SimulatorAccount(endpoint:url, page:files.appendingPathComponent("index.html"), session:session)
         config.userContentController.addScriptMessageHandler(handler, contentWorld:.page, name:"maguaLab")
         let offline = ProcessInfo.processInfo.environment["MAGUA_LAB_OFFLINE"] == "1"
@@ -57,8 +69,13 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         request.httpShouldHandleCookies = false
         request.setValue("application/json",forHTTPHeaderField:"Content-Type")
         request.httpBody = Data(raw.utf8)
-        session.dataTask(with:request) { data, response, _ in
+        session.dataTask(with:request) { data, response, failure in
             DispatchQueue.main.async {
+                if let error = failure as? URLError {
+                    Self.trace("transport \(error.code.rawValue)")
+                } else if let status = (response as? HTTPURLResponse)?.statusCode {
+                    Self.trace("http \(status)")
+                }
                 guard let response = response as? HTTPURLResponse, !(300..<400).contains(response.statusCode),
                       let data = data, data.count <= 11_500_000, let body = String(data:data,encoding:.utf8) else {
                     replyHandler(nil,"联测服务不可用"); return

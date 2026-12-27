@@ -38,7 +38,7 @@ const Book = (() => {
   }
   function change(u, text, checkpoint = false) {
     if (u.text === text) return
-    if (checkpoint) u.history = [u.text,...u.history].slice(0,10)
+    if (checkpoint && u.history[0]!==u.text) u.history = [u.text,...u.history].slice(0,10)
     u.text = text
     u.revision++
   }
@@ -71,7 +71,15 @@ const Book = (() => {
   function editSlice(old,next){
     let start=0,tail=0
     const n=Math.min(old.length,next.length)
+    // The journal runs before the first await of a save. Compare long unchanged
+    // spans in native string operations, then locate the exact UTF-16 boundary.
+    if(n>=8192){
+      if(next.startsWith(old))return [old.length,0,next.slice(old.length)]
+      if(old.startsWith(next))return [next.length,0,'']
+      while(start+8192<=n&&next.startsWith(old.slice(start,start+8192),start))start+=8192
+    }
     while(start<n&&old.charCodeAt(start)===next.charCodeAt(start))start++
+    while(tail+8192<=n-start&&next.endsWith(old.slice(old.length-tail-8192,old.length-tail),next.length-tail))tail+=8192
     while(tail<n-start&&old.charCodeAt(old.length-1-tail)===next.charCodeAt(next.length-1-tail))tail++
     const inserted=next.slice(start,next.length-tail)
     return [start,tail,inserted]
@@ -94,6 +102,56 @@ const Book = (() => {
     if(!Number.isSafeInteger(start)||!Number.isSafeInteger(tail)||start<0||tail<0||
        start+tail>text.length||typeof value!=='string'||start+tail+value.length>limit)failPage()
     return text.slice(0,start)+value+text.slice(text.length-tail)
+  }
+  // A small edit at each end must not make the intervening novel part of
+  // the journal. Split only on verified equal runs, using original offsets.
+  function sparseEdits(old,start,tail,value){
+    const edits=[]
+    function split(at,source,add,depth){
+      const [left,right,insert]=editSlice(source,add)
+      const remove=source.length-left-right
+      if(!remove&&!insert.length)return
+      at+=left
+      if(depth<6&&Math.min(remove,insert.length)>512){
+        // A common phrase may repeat thousands of times. Prefer the nearest
+        // match on either side, not the first occurrence in the window.
+        for(const fraction of [0.5,0.25,0.75]){
+          const mid=Math.floor(insert.length*fraction)
+          const anchor=insert.slice(mid,mid+64)
+          const center=Math.min(mid,remove-64)
+          const low=Math.max(0,center-32768)
+          const high=Math.min(remove,center+32768+64)
+          let match=center
+          if(!old.startsWith(anchor,at+center)){
+            const window=old.slice(at+low,at+high)
+            const l=window.lastIndexOf(anchor,center-low)
+            const r=window.indexOf(anchor,center-low)
+            if(l<0&&r<0)continue
+            match=low+(l<0||r>=0&&r-(center-low)<center-low-l?r:l)
+          }
+          split(at,old.slice(at,at+match),insert.slice(0,mid),depth+1)
+          split(at+match+64,old.slice(at+match+64,at+remove),insert.slice(mid+64),depth+1)
+          return
+        }
+      }
+      edits.push([at,remove,insert])
+    }
+    split(start,old.slice(start,old.length-tail),value,0)
+    return edits
+  }
+  function applySparse(text,edits){
+    if(!Array.isArray(edits)||!edits.length||edits.length>64)failPage()
+    let at=0,next=''
+    for(const edit of edits){
+      if(!Array.isArray(edit)||edit.length!==3)failPage()
+      const [start,remove,add]=edit
+      if(!Number.isSafeInteger(start)||start<at||!Number.isSafeInteger(remove)||remove<0||
+         start+remove>text.length||typeof add!=='string')failPage()
+      next+=text.slice(at,start)+add
+      at=start+remove
+    }
+    if(next.length+text.length-at>41*MiB)failPage()
+    return next+text.slice(at)
   }
   const supportsPieces=()=>typeof window!=='undefined'&&(window.maguaLocalPieces===1||window.MaguaNative?.localPieces?.()===1)
   const tooBig=()=>{throw Object.assign(Error('章节或历史超出本机限制'),{code:'TOO_LARGE'})}
@@ -136,6 +194,25 @@ const Book = (() => {
   }
   // Count unloaded chapters as well as their directory rows. Estimate new
   // rows with the exact key and fingerprint widths before replacing a view.
+  // Count JSON quotes and escapes with bounded temporary buffers. A valid
+  // surrogate pair must stay in one slice or JSON will count two escapes.
+  function quotedBytes(text){
+    let bytes=2
+    for(let i=0;i<text.length;){
+      let end=Math.min(i+65536,text.length)
+      if(end<text.length&&/[\ud800-\udbff]/.test(text[end-1])&&/[\udc00-\udfff]/.test(text[end]))end++
+      bytes+=encoded(JSON.stringify(text.slice(i,end))).length-2
+      i=end
+    }
+    return bytes
+  }
+  function unitBytes(u){
+    if(typeof u.text!=='string'||!Array.isArray(u.history)||!u.history.every(h=>typeof h==='string'))
+      return encoded(JSON.stringify(u)).length
+    let size=encoded(JSON.stringify({...u,text:'',history:[]})).length+quotedBytes(u.text)-2
+    for(const h of u.history)size+=quotedBytes(h)
+    return size+Math.max(0,u.history.length-1)
+  }
   function fitsPages(db){
     let size=0
     const compact=!supportsPieces()&&typeof window!=='undefined'&&window.MaguaNative?.chapterStorage?.()===1
@@ -144,7 +221,7 @@ const Book = (() => {
         size+=checkRow(u).page.expanded??u.page.size
         return u
       }
-      const raw=encoded(JSON.stringify(compact?compactPage(u):u)).length
+      const raw=unitBytes(compact?compactPage(u):u)
       size+=raw
       if(raw>40*MiB&&!supportsPieces())size=Infinity
       const {id,name,notes,revision,sync}=u
@@ -325,6 +402,49 @@ const Book = (() => {
       return a&&a.text===b.text&&a.rest===b.rest&&a.history.length===b.history.length&&
         a.history.every((value,i)=>typeof value==='string'&&value===b.history[i])
     }
+    // Keep one immutable string per unique history block. A slice alone
+    // can pin its entire parent, so detach new blocks before retaining them.
+    // Discard blocks as soon as the last checkpoint using them rotates out.
+    const historyBlocks=new WeakMap()
+    function shareHistory(u,snap,page){
+      if(!page.parts||!snap.history.length||Object.isFrozen(u.history)||snap.history.length!==u.history.length||
+         !snap.history.every((h,i)=>h===u.history[i]))return
+      const previous=historyBlocks.get(u)
+      const leaves=new Map()
+      for(const [i,h] of snap.history.entries()){
+        let text='',offset=0
+        for(const j of page.layout[i+1]){
+          const [key,,length]=page.parts[j]
+          let part=leaves.get(key)??previous?.get(key)
+          if(part===undefined)part=JSON.parse(JSON.stringify(h.slice(offset,offset+length)))
+          leaves.set(key,part)
+          text+=part
+          offset+=length
+        }
+        u.history[i]=snap.history[i]=text
+      }
+      historyBlocks.set(u,leaves)
+    }
+    // Assemble the exact sync projection from verified JSON string bodies
+    // during I/O. Avoid a second multi-megabyte JSON string on the UI thread.
+    // A split surrogate or noncanonical input uses the original full encoder.
+    function projectionBuffer(page,{id,name,notes,revision}){
+      if(page.length<262144||page.bytes>40*MiB)return
+      const head=encoded(JSON.stringify({id,name,text:''}).slice(0,-2))
+      const tail=encoded('",'+JSON.stringify({notes,revision}).slice(1))
+      let offset=head.length
+      const positions=new Map()
+      for(const i of page.layout[0]){
+        if(!positions.has(i))positions.set(i,[])
+        positions.get(i).push(offset)
+        offset+=page.parts[i][1]-2
+      }
+      if(offset+tail.length!==page.bytes)return
+      const bytes=new Uint8Array(page.bytes)
+      bytes.set(head)
+      bytes.set(tail,offset)
+      return {bytes,positions}
+    }
     async function read(row){
       if(row.text!==null)return row
       const {page}=checkRow(row)
@@ -336,19 +456,49 @@ const Book = (() => {
       if(page.parts){
         if(!Array.isArray(u)||u.length!==3||JSON.stringify(u[1])!==JSON.stringify(page.parts)||
            JSON.stringify(u[2])!==JSON.stringify(page.layout))failPage()
+        let projectionParts=projectionBuffer(page,u[0])
         const values=[]
-        for(const [key,size,length] of page.parts){
+        // Modern bridges pair replies by request id. Overlap a
+        // bounded group of disk reads with validating the preceding pieces.
+        // Retain descriptor order even if the replies arrive out of order.
+        const readPiece=async (index)=>{
+          const [key,size,length]=page.parts[index]
           const data=await io('pageRead',key)
           if(typeof data!=='string')failPage()
           const body=encoded(data)
           if(body.length!==size||hex(await sha256(body))!==key)failPage()
           const value=JSON.parse(data)
           if(typeof value!=='string'||value.length!==length)failPage()
-          values.push(value)
+          const targets=projectionParts?.positions.get(index)
+          if(targets){
+            if(/^[\udc00-\udfff]|[\ud800-\udbff]$/.test(value)||JSON.stringify(value)!==data)projectionParts=undefined
+            else for(const offset of targets)projectionParts.bytes.set(body.subarray(1,-1),offset)
+          }
+          return value
         }
-        const [text,...history]=page.layout.map(list=>list.map(i=>values[i]).join(''))
+        const modern=pieces&&typeof window!=='undefined'&&window.maguaLocalPieces===1
+        const width=android||modern?3:1
+        for(let i=0;i<page.parts.length;i+=width){
+          if(width===1)values.push(await readPiece(i))
+          else{
+            const group=await Promise.allSettled(page.parts.slice(i,i+width).map((_,j)=>readPiece(i+j)))
+            for(const part of group){
+              if(part.status==='rejected')throw part.reason
+              values.push(part.value)
+            }
+          }
+        }
+        // A history can repeat nearly every piece of the current chapter.
+        // Keep strings concatenated so WebView can share the verified leaves
+        // until a consumer actually needs a flat copy (e.g. full export).
+        const [text,...history]=page.layout.map(list=>{
+          let value=''
+          for(const i of list)value+=values[i]
+          return value
+        })
         u={...u[0],text,history}
-        const projection=encoded(JSON.stringify({id:u.id,name:u.name,text,notes:u.notes,revision:u.revision}))
+        if(history.length)historyBlocks.set(u,new Map(page.parts.map(([key],i)=>[key,values[i]])))
+        const projection=projectionParts?.bytes??encoded(JSON.stringify({id:u.id,name:u.name,text,notes:u.notes,revision:u.revision}))
         if(projection.length!==page.bytes||btoa(String.fromCharCode(...await sha256(projection)))!==page.hash)failPage()
       }
       expandAndroidHistory(u)
@@ -359,9 +509,20 @@ const Book = (() => {
       samples.set(u,sample(u))
       return u
     }
+    // Duplicate open gestures can arrive before the first bridge reply.
+    // Only share this exact row in this shelf, never cache across a retry.
+    const opening=new WeakMap()
     async function load(book,row){
       if(row.text!==null)return row
       const i=book.units.indexOf(row)
+      if(i<0)failPage()
+      const pending=opening.get(row)
+      if(pending?.book===book)return pending.job
+      const job=loadRow(book,row,i)
+      opening.set(row,{book,job})
+      try{return await job}finally{if(opening.get(row)?.job===job)opening.delete(row)}
+    }
+    async function loadRow(book,row,i){
       const u=await read(row)
       if(android&&!row.page.parts){
         try{
@@ -425,11 +586,35 @@ const Book = (() => {
             edit=[range.start+left,range.tail+right,add]
           }else edit=editSlice(old,next)
           const [start,tail,inserted]=edit
-          if(inserted.length>MiB)return false
-          const body=JSON.stringify({base:generation,unit:u.id,key,start,tail,inserted,cursor,...(original?{original:true}:{})})
-          if(encoded(body).length>MiB)return false
-          const draft=JSON.stringify([hex(await sha256(encoded(body))),body])
-          await io('pageDraftPut',draft,generation)
+          const meta={base:generation,unit:u.id,key,cursor,...(original?{original:true}:{})}
+          const write=async body=>{
+            const draft=JSON.stringify([hex(await sha256(encoded(body))),body])
+            await io('pageDraftPut',draft,generation)
+          }
+          const legacy=inserted.length<=MiB?JSON.stringify({...meta,start,tail,inserted}):null
+          const size=legacy?encoded(legacy).length:Infinity
+          let failure
+          if(size<=MiB){
+            try{await write(legacy)}
+            catch(error){
+              if(error?.code!=='LOW_SPACE'||size<1024)throw error
+              failure=error
+            }
+          }
+          // Prefer the 15 reader's single edit. Only extend the local record
+          // when it cannot fit. No partial recovery is ever written.
+          if(size>MiB||failure){
+            if(inserted.length-(old.length-start-tail)>MiB)return false
+            const edits=sparseEdits(old,start,tail,inserted)
+            if(!edits.length||edits.reduce((n,e)=>n+e[2].length,0)>MiB)return false
+            const body=JSON.stringify({...meta,format:'ranges-1',edits})
+            const bytes=encoded(body).length
+            if(bytes>MiB||bytes>=size){
+              if(failure)throw failure
+              return false
+            }
+            await write(body)
+          }
           recent={unit:u,key,base:generation,text:next}
           return true
         }
@@ -478,8 +663,13 @@ const Book = (() => {
       }else if(row.page?.key!==info.key)failPage()
       const u=await read(row)
       const {start,tail,inserted,cursor}=info
-      const text=applyEdit(u.text,[start,tail,inserted],41*MiB)
-      return {book,row,u,text,at:start,cursor:Number.isSafeInteger(cursor)&&cursor>=0&&cursor<=text.length?cursor:start+inserted.length,
+      const many=info.format==='ranges-1'
+      if(info.format!==undefined&&!many)failPage()
+      if(many&&(start!==undefined||tail!==undefined||inserted!==undefined||encoded(body).length>MiB))failPage()
+      const text=many?applySparse(u.text,info.edits):applyEdit(u.text,[start,tail,inserted],41*MiB)
+      const at=many?info.edits[0][0]:start
+      const fallback=many?at+info.edits[0][2].length:at+inserted.length
+      return {book,row,u,text,at,cursor:Number.isSafeInteger(cursor)&&cursor>=0&&cursor<=text.length?cursor:fallback,
         dismiss:()=>io('pageDraftPut','',info.base)}
     }
     // A broken optional journal must not hide the saved shelf. Allow an
@@ -564,6 +754,7 @@ const Book = (() => {
         for(const {u,units,i,snap} of jobs){
           unmigrated.delete(u)
           ranges.delete(u)
+          shareHistory(u,snap,units()[i].page)
           saved.set(u,units()[i])
           samples.set(u,snap)
         }
@@ -578,8 +769,22 @@ const Book = (() => {
         if(u!==current&&saved.has(u))book.units[i]=saved.get(u)
       }
     }
+    function copyShelf(db){
+      // Clone mutable fields, but share the immutable prose. Serializing ten
+      // full revisions just to start a sync allocates another entire shelf.
+      const records=db.records.map(book=>({...book,units:book.units.map(u=>
+        u.text===null?u:{...u,text:null,history:undefined})}))
+      const copy=JSON.parse(JSON.stringify({...db,records}))
+      for(const [b,book] of db.records.entries())for(const [i,u] of book.units.entries()){
+        if(u.text===null)continue
+        const unit=copy.records[b].units[i]
+        unit.text=u.text
+        unit.history=u.history.slice()
+      }
+      return copy
+    }
     async function snapshot(db,sparse=false,required=new Set()){
-      const copy=JSON.parse(JSON.stringify(db)),reuse={}
+      const copy=copyShelf(db),reuse={}
       delete copy.reuse
       for(const book of copy.records)for(const [i,row] of book.units.entries()){
         if(row.text!==null)continue
@@ -592,7 +797,7 @@ const Book = (() => {
       if(Object.keys(reuse).length)copy.reuse=reuse
       return copy
     }
-    return {read,load,save,release,snapshot,recovery,review,backup,legacyDraft,canProtect,edited}
+    return {read,load,save,release,copyShelf,snapshot,recovery,review,backup,legacyDraft,canProtect,edited}
   }
   function localPages(){
     return typeof window!=='undefined'&&!!globalThis.crypto?.subtle&&(window.maguaLocalPages===1||window.MaguaNative?.localPages?.()===1)
@@ -786,10 +991,14 @@ const Book = (() => {
       cuts.push(from)
     }
     cuts.push(text.length)
-    let part=0,raw,shown,points=characterCounter()(text)
+    let part=0,raw,shown,prefix,suffix,points=characterCounter()(text)
     function select(index){
       if(!Number.isInteger(index)||index<0||index>=cuts.length-1)throw Error('这段已变动，请重新定位')
       part=index
+      // The text outside the selected range never changes while typing.
+      // Slicing the previous concatenation on each key can flatten megabytes.
+      prefix=text.slice(0,cuts[part])
+      suffix=text.slice(cuts[part+1])
       raw=text.slice(cuts[part],cuts[part+1])
       shown=raw.replace(/\r\n?/g,'\n')
       return shown
@@ -834,9 +1043,9 @@ const Book = (() => {
           while(b<n-a&&shown[shown.length-b-1]===value[value.length-b-1])b++
           next=raw.slice(0,offset(a))+value.slice(a,value.length-b)+raw.slice(offset(shown.length-b))
         }
-        const left=text[cuts[part]-1]||'',right=text[cuts[part+1]]||''
+        const left=prefix[prefix.length-1]||'',right=suffix[0]||''
         points+=characterCounter()(left+next+right)-characterCounter()(left+raw+right)
-        text=text.slice(0,cuts[part])+next+text.slice(cuts[part+1])
+        text=prefix+next+suffix
         for(let i=part+1;i<cuts.length;i++)cuts[i]+=next.length-raw.length
         raw=next
         shown=value

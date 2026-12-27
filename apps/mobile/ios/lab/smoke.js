@@ -5,7 +5,7 @@ try {
   const button = name => $('[data-do="'+name+'"]')
   const pause = () => new Promise(done=>setTimeout(done,70))
   async function wait(read) {
-    for (let i=0;i<320;i++) {
+    for (let i=0;i<650;i++) {
       if (read()) return
       await pause()
     }
@@ -16,7 +16,10 @@ try {
     button(name).click()
     await pause()
   }
-  if (!window.MaguaAccount || !crypto.subtle) return 'lab-missing'
+  if (!window.webkit?.messageHandlers?.maguaLab) return 'lab-handler-missing'
+  if (!window.MaguaAccount || !window.MaguaAvailability) return 'lab-script-missing'
+  if (!window.crypto?.subtle) return 'lab-crypto-missing'
+  if (window.maguaIPhoneChatVersion!==2) return 'lab-version-mismatch'
   const offline = window.maguaTestOffline === true
   const name = 'fiction_author', password = 'simulator-only-20010'
   const initial = '桥头的第二盏灯亮了。', added = '小舟把伞推向林溪。'
@@ -80,19 +83,39 @@ try {
         book.units[0].text!==text || book.units[0].input) return 'reread-mismatch'
     return 'resumed'
   }
+  const line='周五傍晚，林溪带着雨伞来到了桥边。😀\r\n'
+  const lead=line.repeat(3571)
+  const marker='红桥😀回信'
+  const long=lead+marker+line.repeat(54000)
+  const startAt=lead.length, nextAt=startAt+'红桥😀'.length
   let peer, base
   if (!offline) {
-    phase = 'seed'
+    phase = 'lab-readiness'
+    // Only the read-only availability check may be retried on a cold boot.
+    for(let check=0;check<3;check++){
+      try {
+        if(!(await window.MaguaAvailability()).signup)return 'lab-signup-disabled'
+        break
+      }catch(e){
+        if(check===2)throw e
+        await new Promise(done=>setTimeout(done,500*(check+1)))
+      }
+    }
+    phase = 'seed-account'
     peer = await window.MaguaAccount(name,password,true,{remember:false})
+    phase = 'seed-book'
     const db = Book.open('novel',null)
     const story = Book.record('novel','桥边的灯')
-    story.units[0].text = '周五傍晚，林溪来到了桥边。'
+    story.units[0].text = long
     const chapter = Book.unit('第二章',initial)
     story.units.push(chapter)
     story.current = chapter.id
     db.records.push(story)
-    db.resume = {book:story.id,unit:chapter.id,revision:chapter.revision,cursor:initial.length}
+    const first=story.units[0]
+    db.resume = {book:story.id,unit:first.id,revision:first.revision,cursor:startAt}
+    phase='seed-upload'
     base = (await peer.sync(db,Book.id)).next
+    if(base.records[0].current!==chapter.id||base.resume.unit!==first.id||long.length<1100000)return 'seed-position'
   }
   phase = offline?'offline':'login'
   await tap('cloud:devices')
@@ -107,6 +130,33 @@ try {
   phase = 'resume'
   await tap('phone:continue')
   await wait(()=>$('#page'))
+  if(!offline){
+    phase='cursor-arrive'
+    const field=$('#page')
+    const local=field.value.indexOf(marker)
+    if(local<0||field.selectionStart!==local||field.selectionEnd!==local)return 'source-offset-mismatch'
+    field.setSelectionRange(local+4,local+4)
+    field.dispatchEvent(new Event('select'))
+    await tap('phone:more')
+    phase='cursor-share'
+    await tap('phone:sharePosition')
+    await wait(()=>!$('#sheet[open]')&&$('#status').textContent==='已同步')
+    phase='cursor-readback'
+    for(let i=0;i<12;i++){
+      const update=await peer.sync(base,Book.id)
+      if(update?.next)base=update.next
+      if(base.resume?.cursor===nextAt)break
+      await new Promise(done=>setTimeout(done,600))
+    }
+    const first=base.records[0].units[0]
+    if(first.text!==long||base.resume?.unit!==first.id||base.resume.cursor!==nextAt||
+       first.revision!==base.resume.revision)return 'peer-offset-mismatch'
+    phase='cursor-return'
+    await tap('units')
+    await wait(()=>$('#sheet [data-do="switch"][data-index="1"]'))
+    $('#sheet [data-do="switch"][data-index="1"]').click()
+    await wait(()=>$('#page')!==field&&$('#page')?.value===initial)
+  }
   if ($('#page').value !== initial+(offline?added:'')) return 'resume-mismatch'
   if (!offline) {
     phase = 'upload'
@@ -197,4 +247,7 @@ try {
   await wait(()=>$('#page'))
   if ($('#page').value!==initial+added) return 'shelf-mismatch'
   return offline?'reopened':'saved'
-} catch { return phase+'-failed' }
+} catch (e) {
+  const kind=e?.name==='TimeoutError'?'timeout':e?.name==='AbortError'?'aborted':'failed'
+  return phase+'-'+kind
+}

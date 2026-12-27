@@ -147,7 +147,22 @@ function error(text) {
     save.type='button'
     save.dataset.do='exportPending'
     save.textContent='另存本章全文'
-    node.append(save)
+    const copy=document.createElement('button')
+    copy.type='button'
+    copy.dataset.do='copyPending'
+    copy.textContent='分段复制'
+    const retry=document.createElement('button')
+    retry.type='button'
+    retry.textContent='重试'
+    retry.onclick=event=>{
+      event.stopPropagation()
+      error('')
+      if(pending)void persist()
+    }
+    const actions=document.createElement('div')
+    actions.className='row'
+    actions.append(save,retry,copy)
+    node.append(actions)
   }
   node.hidden=!text
   if(text && phone && modal.open)node.scrollIntoView({block:'nearest'})
@@ -417,10 +432,12 @@ async function exchange(owner,scope){
     }
     snapshotDue=0
   }
-  const raw=active?JSON.stringify(db):await call('load',{mode:scope,vault:owner.uid})
+  const raw=active?null:await call('load',{mode:scope,vault:owner.uid})
   if(owner!==identity||paused(owner))return
   const store=active&&scope==='novel'?localPages:pageStore(scope,owner.uid)
-  const source=active?JSON.parse(raw):store?Book.pageIndex(raw):Book.open(scope,raw)
+  // Avoid flattening every history of the open chapter on an idle sync.
+  const source=active?(store?store.copyShelf(db):JSON.parse(JSON.stringify(db))):
+    store?Book.pageIndex(raw):Book.open(scope,raw)
   if(scope==='novel'&&(active?rescue:await store?.recovery?.(source,true))){
     report(scope,'长章有恢复稿，请先打开书架处理')
     return
@@ -517,6 +534,7 @@ async function exchange(owner,scope){
         const id=project?.id
         db.records=next.records
         db.resume=next.resume
+        db.phonePosition=next.phonePosition
         project=id?db.records.find(b=>b.id===id):undefined
         if(project)room();else catalogue()
       }else if(friends)friends.refresh(next.friends)
@@ -1324,7 +1342,12 @@ if(phone&&!appleUI){
     if(shortcut){chatPress={shortcut,at:e.timeStamp};return}
     if(!chatPress)return
     const elapsed=e.timeStamp-chatPress.at
-    if(elapsed>=0&&elapsed<=240)chatPress.focus=touchesComposer(e,$('#homePrompt'))
+    if(elapsed>=0&&elapsed<=240){
+      chatPress.focus=touchesComposer(e,$('#homePrompt'))
+      // A queued second tap must not focus the landing draft before the
+      // role room owns the surface. The request is consumed by lastChat.
+      if(chatPress.focus&&e.cancelable)e.preventDefault()
+    }
     else chatPress=undefined
   },true)
   screenRoot.addEventListener('pointercancel',()=>{chatPress=undefined},true)
@@ -1388,10 +1411,32 @@ async function handsetAction(name){
     await enter(2)
     return friends?.start(name)
   }
+  if(name==='sharePosition'){
+    const field=$('#page')
+    if(!field||!accountAPI||!identity||mode!=='novel'||!current||preedit||rescue)return
+    const owner=identity,unit=current,book=project,view=db
+    if(field.value!==(segments.get(field)?.value??unit.text)||field.selectionStart!==field.selectionEnd){
+      throw Error('请先在正文中点一下要继续写的位置')
+    }
+    const cursor=mapCursor(field)
+    await flush()
+    if(owner!==identity||view!==db||book!==project||unit!==current||!field.isConnected||preedit)return
+    db.resume={book:book.id,unit:unit.id,revision:unit.revision,cursor}
+    const segment=segments.get(field)?.start
+    const scroll=segment==null?Math.max(0,Math.min(1,field.scrollTop/Math.max(1,field.scrollHeight-field.clientHeight))):Math.max(0,field.scrollTop)
+    db.phonePosition={unit:unit.id,revision:unit.revision,cursor,scroll,...(segment==null?{}:{segment})}
+    dirty()
+    await flush()
+    closeSheet()
+    if(activeSync)await activeSync
+    if(owner===identity&&view===db)await cycle()
+    return
+  }
   if(name==='more'){
     const kind=space[mode][3]
     if(appleUI){
       return sheet(kind+'工具',button('units',kind+'目录')+button('add','新建'+kind)+
+        (mode==='novel'&&accountAPI&&identity?button('phone:sharePosition','同步当前落笔处'):'')+
         (mode==='fanfic'?button('phone:source','查看只读原作'):'')+
         (mode==='novel'?button('findChapter','查找本章'):'')+button('phone:inspect','本机检查')+button('partner','和麻瓜讨论')+button('proposal','候选稿')+
         button('phone:toolsFromPage','手机助手')+button('rename','重命名')+
@@ -1879,6 +1924,34 @@ async function send(){
 }
 async function dispatch(action,i){
   if(rescue)return handleRescue(action)
+  if(action==='copyPending'){
+    if(mode!=='novel'||!pending||!fault||typeof current?.text!=='string'||!$('#page'))return
+    const parts=Book.textPages(current.text,true)
+    if(parts)parts.locate(Math.min(current.text.length,db.resume?.cursor??0))
+    // Keep the text local. The author decides where to paste each section.
+    sheet('分段复制','<small>本章尚未保存。请先复制到安全的位置，再返回重试。复制时换行按系统格式处理。</small>'+
+      '<strong id="copyIndex"></strong><textarea readonly id="pendingSection" aria-label="待复制正文" rows="8"></textarea>'+
+      '<div class="row">'+button('previousCopy','上一段')+button('selectCopy','选中本段','primary')+button('nextCopy','下一段')+'</div>')
+    const area=$('#pendingSection'),back=modal.querySelector('[data-do=previousCopy]'),forward=modal.querySelector('[data-do=nextCopy]')
+    function show(n){
+      area.value=parts?parts.select(n):current.text
+      area.scrollTop=0
+      const size=parts?.size??1
+      $('#copyIndex').textContent='第 '+(n+1)+' 段，共 '+size+' 段'
+      back.disabled=n===0
+      forward.disabled=n+1>=size
+    }
+    show(parts?.index??0)
+    // Local actions must not enter the normal dispatcher or flush a full disk.
+    for(const [button,step] of [[back,-1],[forward,1],[modal.querySelector('[data-do=selectCopy]'),0]]){
+      button.onclick=e=>{
+        e.stopPropagation()
+        if(step)show(parts.index+step)
+        else{area.focus();area.select()}
+      }
+    }
+    return
+  }
   if(action==='exportPending'){
     if(mode!=='novel'||!pending||!fault||typeof current?.text!=='string'||!$('#page'))return
     const unit=current,text=unit.text
@@ -1981,15 +2054,16 @@ async function dispatch(action,i){
       const book=mode==='novel'&&mark&&db.records.find(b=>b.id===mark.book)
       const row=book&&book.units.find(u=>u.id===mark.unit)
       const u=row&&await selectPage(book,row)
-      if(!u||u.revision!==mark.revision||mark.cursor<0||mark.cursor>u.text.length)throw Error('章节已更新，请从目录打开')
+      if(!u||db.resume!==mark||!validPosition(mark,u))throw Error('章节已更新，请从目录打开')
       project=book
       if(book.current!==u.id){book.current=u.id;dirty()}
       room()
       const page=$('#page')
-      page.focus()
-      if(segments.has(page)){
-        restorePosition(page,validPosition(db.phonePosition,u)?db.phonePosition:mark)
-      }else selectWriting(page,mark.cursor)
+      page.focus({preventScroll:true})
+      // room() already restored a valid device reading position. Avoid
+      // laying out the same long segment and measuring its prefix twice.
+      if(!validPosition(db.phonePosition,u))restorePosition(page,mark)
+      else if(!segments.has(page)&&!appleUI)selectWriting(page,mark.cursor)
       return
     }
     case 'open':{
@@ -2296,7 +2370,7 @@ modal.addEventListener('click',e=>{
 })
 modal.addEventListener('cancel',e=>{e.preventDefault();void run('close')})
 $('#error').onclick=async event=>{
-  if(event.target.closest('[data-do="exportPending"]'))return
+  if(event.target.closest('[data-do="exportPending"],[data-do="copyPending"]'))return
   error('')
   if(pending)await persist()
 }

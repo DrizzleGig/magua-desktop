@@ -154,7 +154,9 @@
     }
     const progress = line.match(/^(?:我)?(?:今天|刚刚|刚|终于|已经)?(?:把)?《([^《》]{1,30})》[，, ]*(?:我)?(?:今天|刚刚|刚|终于|已经|又)?(?:写|更|更新)到(?:了)?(?:第[一二三四五六七八九十百千万零〇两0-9]{1,8}章|[一二三四五六七八九十百零两0-9]{1,5}万字|[0-9]{1,4}\.[0-9]{1,2}万字)(?:了)?[呀啦]?$/u);
     if (progress) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + progress[1]];
-    const revision = line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了)$/u);
+    const partial = line.match(/^(?:我)?(?:今天|刚刚|刚才|刚|已经)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:已经|刚刚|刚)?(?:写到|改到|修到)(?:了)?(?:一半|一半多|结尾|最后一段|[1-9]\d{0,4}字|第[一二三四五六七八九十百千万零〇两0-9]{1,6}段)了?$/u);
+    if (partial) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + partial[1]];
+    const revision = line.match(/^(?:我)?(?:刚刚|刚才|终于|已经|今天)?(?:把)?《([^《》]{1,30})》(?:的)?第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:重新写完了|重写完了|重写好了|修订完了|改好了|定稿了|校对完了|精修完了|又改了一遍)$/u);
     if (revision) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + revision[1]];
     const writing = line.match(/^(?:我(?:的小说|最近|已经|正在|刚刚|刚)?(?:在写|在改|写完了|写到|开始写|把)?)?《([^《》]{1,30})》(?:[，,]?(?:我|已经|刚刚|刚|又)?(?:写到第[一二三四五六七八九十百千万零〇两0-9]{1,8}章(?:了)?|写到[一二三四五六七八九十百零两0-9]{1,5}万字(?:了)?|写完了|完结了|要重写了|准备重写|暂停了|先搁一搁|先放一放|又开始写了|恢复更新了|开始连载了))$/u);
     if (writing) return ["\u5199\u4F5C\u8FD1\u51B5", "writing:" + writing[1]];
@@ -165,6 +167,7 @@
     if (drink && !/或者|除了|和|也|还是|想|才|并|有时|不会|不想|如果|打算|试试/u.test(drink[1])) return ["\u504F\u597D", "like:" + drink[1]];
     const food = line.match(/^(?:其实)?我(?:现在|其实|最近|已经|平时)?(?:不再喜欢吃|不喜欢吃|喜欢吃|不再爱吃|不爱吃|爱吃|不再吃|不吃|讨厌吃)([\p{Script=Han}]{1,14}?)(?:了)?$/u);
     if (food && !/和|或|也|还是|但|改吃|换成|不想|因为|才|除了|有时|今天|明天|这次/u.test(food[1])) return ["\u504F\u597D", "like:" + food[1]];
+    if (/^(?:其实)?我(?:现在|还是|更)?(?:不)?喜欢(?:你刚才那样(?:回我|说)|你刚才的说法|你刚才的回复|你这么回我|这样|这种说法|你这样(?:说话|回我|回复)|你刚才的回答)$/u.test(line)) return;
     const taste = line.match(/^(?:其实)?我(?:现在|其实|已经|最近)?(?:不再喜欢|不喜欢|更喜欢|喜欢|讨厌|不吃|爱吃)(.{1,32}?)了?$/u);
     if (taste && !/[，,。；;]/u.test(taste[1])) return ["\u504F\u597D", "like:" + taste[1]];
     if (/怎么样|好不好|行不行|可不可以|能不能|要不要|试试看|打算|准备|考虑|想不想|说不定|到时再说|再看看/u.test(line)) return;
@@ -468,7 +471,8 @@
     if (!mark) return null;
     const book = books.find((b) => b.id === mark.book);
     const unit = book?.units.find((u) => u.id === mark.unit);
-    if (!unit || unit.revision !== mark.revision || !Number.isSafeInteger(mark.cursor) || mark.cursor < 0 || mark.cursor > (unit.text === null ? reuse?.[unit.id]?.length : unit.text.length)) return null;
+    const length = unit?.text === null ? reuse?.[unit.id]?.length : unit?.text?.length;
+    if (!unit || unit.revision !== mark.revision || !Number.isSafeInteger(length) || !Number.isSafeInteger(mark.cursor) || mark.cursor < 0 || mark.cursor > length) return null;
     return { book: book.id, unit: unit.id, revision: unit.revision, cursor: mark.cursor };
   }
   function project(db) {
@@ -509,7 +513,19 @@
           return { id: u.id, input: "", proposal: null, messages: [], ...before, history, name, text, revision, notes };
         }) };
       });
-      return { ...db, records, resume: locator(records, value.resume, reuse) };
+      const resume = locator(records, value.resume, reuse);
+      const next = { ...db, records, resume };
+      const local = db.phonePosition, prior = db.resume;
+      if (local) {
+        const find = (books) => books.find((b) => b.units.some((u) => u.id === local.unit))?.units.find((u) => u.id === local.unit);
+        const before = find(db.records), after = find(records);
+        const replaced = !before || !after || after.revision !== local.revision || before.text !== after.text;
+        const moved = resume && (!prior || ["book", "unit", "revision", "cursor"].some((k) => prior[k] !== resume[k]));
+        if (resume?.unit === local.unit && (moved || replaced))
+          next.phonePosition = { unit: resume.unit, revision: resume.revision, cursor: resume.cursor };
+        else if (replaced) delete next.phonePosition;
+      }
+      return next;
     }
     const state = openBackup(JSON.stringify(value), makeId, true);
     const old = db.friends || empty();
