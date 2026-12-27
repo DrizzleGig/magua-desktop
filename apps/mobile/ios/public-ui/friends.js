@@ -3911,6 +3911,7 @@
     function repairCopies() {
       const result = recoverFriends(state, db.chatDevice);
       folded = result.folded;
+      window.maguaIPhone?.foldEmptyBackups(state, db.chatDevice, folded);
       if (result.state === state) return;
       for (const [id, next] of Object.entries(result.state.rooms)) {
         if (next === rooms[id]) continue;

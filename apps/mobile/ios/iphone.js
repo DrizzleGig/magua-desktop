@@ -293,7 +293,43 @@
   window.addEventListener('maguaForeground',event=>{if(event.detail===false)saveReading()})
   document.addEventListener('visibilitychange',()=>{if(document.hidden)saveReading()})
   document.addEventListener('pointerdown',event=>{if(touchesAction(event))saveReading()},true)
-  window.maguaIPhone = {connect(api){client=api},back,shortcut,tools,trackReading,fitChatDraft,watchDraft,
+  // v1 could upload a conflict copy before its first message. The shared
+  // history check has no message id to compare in that case. Only extend
+  // the reversible list filter. Never merge rooms or modify saved data.
+  function foldEmptyBackups(state,device,folded) {
+    const suffix=' · 另一台设备'
+    const {rooms,people}=state
+    const groups=new Set(),bySource=new Map()
+    for (const [id,room] of Object.entries(rooms)) {
+      if (room.members.length!==1) {
+        for (const member of room.members) groups.add(member)
+        continue
+      }
+      const source=people[id]?.sourceId
+      if (!source || room.members[0]!==id) continue
+      if (!bySource.has(source)) bySource.set(source,[])
+      bySource.get(source).push(id)
+    }
+    for (const ids of bySource.values()) {
+      if (ids.length!==2 || ids.some(k=>groups.has(k)||people[k].guest||folded.has(k))) continue
+      const [id,other]=rooms[ids[0]].messages.length?ids:[ids[1],ids[0]]
+      const original=rooms[id],copy=rooms[other],person=people[other]
+      if (!original.messages.length || copy.messages.length || original.name.endsWith(suffix) ||
+          copy.name!==original.name.slice(0,28)+suffix || !(copy.changed<=original.changed)) continue
+      if (!copy.card || JSON.stringify(copy.card)!==JSON.stringify(original.card) ||
+          copy.bg!==original.bg || person.limit!=null || person.rate!==0 ||
+          ['name','book','chapter','max'].some(k=>people[id][k]!==person[k])) continue
+      if (state.drafts?.[other] || state.pics?.[other] || device?.[other]?.draft ||
+          Object.keys(device?.[other]?.quotes||{}).length || copy.time || copy.pins?.length ||
+          copy.forgotten?.length || Object.keys(copy.evidence||{}).length) continue
+      // Keep a separate row for any added metadata, including future fields.
+      if (Object.keys(person).some(k=>!['id','name','book','chapter','max','day','rate','sourceId','art'].includes(k))) continue
+      if (Object.keys(copy).some(k=>!['name','members','bg','time','changed','evidence','card','messages','pins','forgotten'].includes(k))) continue
+      folded.set(other,id)
+    }
+  }
+
+  window.maguaIPhone = {foldEmptyBackups,connect(api){client=api},back,shortcut,tools,trackReading,fitChatDraft,watchDraft,
     recovered(){notice('麻瓜已重新打开。请从首页继续上次保存的写作或聊天。')}}
 })()
 
