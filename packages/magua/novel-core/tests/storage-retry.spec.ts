@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -207,7 +208,9 @@ it('reuses durable chapter blocks across middle edits, backup, trash and undo', 
   await library.restoreBackup(info.name, target)
   const restored = await NovelLibrary.open(target)
   const [copy] = await restored.listBooks()
+  assert.ok(copy)
   const [item] = await restored.listChapters(copy.id)
+  assert.ok(item)
   expect((await restored.readChapter(copy.id, item.id)).content === two).toBe(true)
   await restored.undoAuthorChange(copy.id, item.id, 4)
   expect((await restored.readChapter(copy.id, item.id)).content === one).toBe(true)
