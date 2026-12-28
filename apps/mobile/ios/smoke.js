@@ -212,7 +212,30 @@ if(!existing){
  if(!await checkComposer(unsent))return 'agent-height-mismatch'
  unsent.value=multiline
  unsent.dispatchEvent(new Event('input',{bubbles:true}))
- if(extended)await capture('multiline')
+ if(extended){
+   // UIKit rotates the scene. Composition events here are synthetic.
+   const button=unsent.closest('.agentBar').querySelector('[data-do="agent:send"]')
+   const visible=node=>{
+     const b=node.getBoundingClientRect()
+     return b.width>0&&b.height>0&&b.left>=-1&&b.right<=innerWidth+1&&b.top>=-1&&b.bottom<=innerHeight+1
+   }
+   const caret=multiline.indexOf('第二行')+1
+   unsent.setSelectionRange(caret,caret)
+   unsent.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'du'}))
+   for(const direction of ['landscape','portrait']){
+     checkpoint='rotate-'+direction
+     const wide=direction==='landscape'
+     if(!(await store('testOrientation',undefined,direction)).ok)return 'orientation-request-failed'
+     await until(()=>(wide?innerWidth>innerHeight:innerHeight>innerWidth)&&visible(unsent)&&visible(button))
+     await new Promise(done=>setTimeout(done,500))
+     if(!(wide?innerWidth>innerHeight:innerHeight>innerWidth)||!visible(unsent)||!visible(button))return 'rotation-layout-failed'
+     if(unsent!==q('#agentDraft')||unsent.value!==multiline||unsent.selectionStart!==caret||unsent.selectionEnd!==caret)return 'rotation-draft-mismatch'
+     if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return 'rotation-send-unprotected'
+     if(wide)await capture('landscape')
+   }
+   unsent.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'渡'}))
+   await capture('multiline')
+ }
  await click(d('close'))
  q('#homePrompt').value='第二天继续'
  q('#homePrompt').dispatchEvent(new Event('input',{bubbles:true}))

@@ -125,9 +125,19 @@ private final class LibraryScreen: UIViewController, WKScriptMessageHandler, WKN
         let text = obj["text"] as? String ?? ""
         switch op {
         #if MAGUA_SMOKE
+        #if targetEnvironment(simulator)
+        case "testOrientation":
+            guard let scene = view.window?.windowScene, ["landscape","portrait"].contains(text) else {
+                result(id,false,"invalid-orientation");return
+            }
+            let target: UIInterfaceOrientationMask = text == "landscape" ? .landscapeRight : .portrait
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations:target))
+            // The page must observe the resulting geometry before it can pass.
+            result(id,true,"requested")
+        #endif
         case "capture":
             guard ["home","settings","style","chat","pace","agent","tools","writing","relaunch",
-                   "library","actions","chattools","multiline"].contains(text) else {
+                   "library","actions","chattools","multiline","landscape"].contains(text) else {
                 result(id,false,"invalid-stage");return
             }
             let config=WKSnapshotConfiguration()
