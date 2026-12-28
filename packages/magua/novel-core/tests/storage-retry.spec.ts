@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { hashContent } from '../src/store.ts'
+import { countWords, hashContent } from '../src/store.ts'
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { NovelLibrary } from '../src/index.ts'
 
-const fault = vi.hoisted(() => ({ root: '', blockReads: 0, blockFull: false, busy: 0, renames: 0, noSpace: false, cut: 0, reads: 0 }))
+const fault = vi.hoisted(() => ({ root: '', renameFull: false, keepJournal: false, noReplace: false, proposalReads: 0, blockReads: 0, blockFull: false, busy: 0, renames: 0, noSpace: false, cut: 0, reads: 0 }))
 vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
   const full = () => Object.assign(new Error('no space'), { code: 'ENOSPC' })
@@ -18,9 +18,11 @@ vi.mock('node:fs/promises', async importOriginal => {
           path.includes('chapters') && path.endsWith('.json')) fault.reads++
       if (typeof path === 'string' && path.startsWith(fault.root) && path.includes('blocks') &&
           /\.[ab]$/.test(path)) fault.blockReads++
+      if (typeof path === 'string' && path.startsWith(fault.root) && path.includes('drafts') && path.endsWith('.json')) fault.proposalReads++
       return fs.readFile(path, options)
     },
     async open(path: string, flags: string) {
+      if (fault.noReplace && path.startsWith(fault.root) && flags === 'wx') throw full()
       const handle = await fs.open(path, flags)
       if (path.startsWith(fault.root) && ((fault.noSpace && path.includes('.commit.json.')) ||
           (fault.blockFull && path.includes('.b.') && path.includes('blocks')))) {
@@ -32,7 +34,12 @@ vi.mock('node:fs/promises', async importOriginal => {
       }
       return handle
     },
+    async rm(path: string, options: { force: boolean }) {
+      if (fault.keepJournal && typeof path === 'string' && path.startsWith(fault.root) && path.endsWith('.commit.json')) throw full()
+      return fs.rm(path, options)
+    },
     async rename(from: string, to: string) {
+      if (fault.renameFull && to.startsWith(fault.root) && to.endsWith('.commit.json')) throw full()
       if (to.startsWith(fault.root) && to.endsWith('.commit.json')) {
         fault.renames++
         if (fault.busy > 0) {
@@ -70,7 +77,7 @@ async function setup() {
 
 afterEach(async () => {
   if (fault.root) await rm(fault.root, { recursive: true, force: true })
-  Object.assign(fault, { root: '', blockReads: 0, blockFull: false, busy: 0, renames: 0, noSpace: false, cut: 0 })
+  Object.assign(fault, { root: '', renameFull: false, keepJournal: false, noReplace: false, proposalReads: 0, blockReads: 0, blockFull: false, busy: 0, renames: 0, noSpace: false, cut: 0 })
 })
 
 it('retries only transient Windows rename failures under the original commit', async () => {
@@ -755,3 +762,189 @@ it('rejects an internally consistent substitute for a recorded author snapshot w
   await expect(library.undoAuthorChange(book.id, chapter.id, 3)).rejects.toThrow()
   expect(await library.readChapter(book.id, chapter.id)).toEqual(head)
 })
+
+it('streams page saves, keeps prefix blocks intact and preserves mixed UTF-16 cuts after cold restart', async () => {
+  const { library, book, chapter, root } = await setup()
+  let text = Array.from({length:18},(_,i) => '🌙' + String.fromCharCode(20000+i).repeat(131070)).join('')
+  text = text.slice(1) + '\r\n\ud800尾'
+  const save = (content:string,baseRevision:number) => library.writeChapter(book.id,chapter.id,{content,baseRevision,source:'author'})
+  await save(text,1)
+  text += '尾'
+  await save(text,2)
+  const cold = await NovelLibrary.open(root)
+  const original = text
+  for (let rev=3; rev<=7; rev++) {
+    const p = await cold.inspectPage(book.id,chapter.id,rev,rev===7?0:-1,0)
+    const patch = rev===7 ? '开头\r\n'+p.text : p.text + '新🌙\ud800'
+    const edit = { baseRevision:rev, index:p.index, start:p.start, end:p.end, text:patch, tag:p.tag }
+    if (rev===4) {
+      fault.noSpace=true
+      await expect(cold.writeChapterPage(book.id,chapter.id,edit)).rejects.toThrow()
+      fault.noSpace=false
+    }
+    const result = await cold.writeChapterPage(book.id,chapter.id,edit)
+    text = text.slice(0,p.start)+patch+text.slice(p.end)
+    expect(result.chapter.wordCount).toBe(countWords(text))
+    expect(result.text===patch).toBe(true)
+    const checked = await (await NovelLibrary.open(root)).readChapter(book.id,chapter.id)
+    expect(checked.content===text).toBe(true)
+    const history = await cold.listRevisions(book.id,chapter.id)
+    expect(history.find(r=>r.revision===rev+1)?.contentHash).toBe(hashContent(text))
+  }
+  const undo = await cold.restoreRevision(book.id,chapter.id,3,8)
+  expect(undo.chapter.content===original).toBe(true)
+},90000)
+
+it('rechecks verified chunks when moving from the tail to the first page after external damage', async () => {
+  const { library, book, chapter, dir, root } = await setup()
+  const save = (content: string, baseRevision: number) =>
+    library.writeChapter(book.id, chapter.id, { content, baseRevision, source: 'author' })
+  const content = Array.from({length: 18}, (_,i) => String.fromCharCode(20050+i).repeat(131072)).join('')
+  await save(content, 1)
+  await save(content + '尾', 2)
+  const edit = async (baseRevision: number, index: number) => {
+    const page = await library.inspectPage(book.id, chapter.id, baseRevision, index, 0)
+    return { baseRevision, index: page.index, start: page.start, end: page.end, tag: page.tag, text: page.text + '新' }
+  }
+  await library.writeChapterPage(book.id, chapter.id, await edit(3, -1))
+  const start = await edit(4, 0)
+  const head = join(dir, 'chapters', chapter.id + '.json')
+  const before = await readFile(head)
+  const hash = JSON.parse(before.toString()).content.pieces[9].hash
+  const stem = join(dir, 'snapshots', chapter.id, 'blocks', hash)
+  const valid = await readFile(stem + '.b')
+  for (const side of ['.a', '.b']) await writeFile(stem + side, '"AA=="')
+  await expect(library.writeChapterPage(book.id, chapter.id, start)).rejects.toMatchObject({code:'INVALID_INPUT'})
+  expect((await readFile(head)).equals(before)).toBe(true)
+  await writeFile(stem + '.b', valid)
+  await library.writeChapterPage(book.id, chapter.id, start)
+  expect((await readFile(stem + '.a')).equals(valid)).toBe(true)
+  const reopened = await (await NovelLibrary.open(root)).readChapter(book.id, chapter.id)
+  expect(reopened.content === start.text + content.slice(start.end) + '尾新').toBe(true)
+}, 90000)
+
+it('reads escaped proposal ranges after restart, never treating offsets as adoption authority', async () => {
+  const {library, dir, root, book, chapter} = await setup()
+  const b = book.id, c = chapter.id
+  const content = '船'.repeat(32767) + '🌊\r\n' + '引号"\\\u0000\t\ud800尾\r\ne\u0301🎬'.repeat(36000)
+  const draft = await library.proposeDraft(b,c,{baseRevision:1,content})
+  const file = join(dir,'drafts',draft.id+'.json')
+  const original = await readFile(file)
+  const offsets = file+'.ranges'
+  const table = await readFile(offsets,'utf8')
+  expect(table.includes('引号')).toBe(false)
+  const cold = await NovelLibrary.open(root)
+  fault.proposalReads=0
+  const [row] = await cold.proposalIndex(b,c,1)
+  expect(row!.size).toBe(content.length)
+  const page = (i:number) => cold.readProposalPage(b,c,draft.id,1,i,row!.tag)
+  let joined=''
+  for (let i=0; i<Math.ceil(content.length/32768); i++) {
+    const p = await page(i)
+    expect(p.start).toBe(joined.length)
+    joined+=p.text
+  }
+  expect(joined===content).toBe(true)
+  expect(fault.proposalReads).toBe(0)
+  await expect(page(-1)).rejects.toThrow()
+  await expect(page(999)).rejects.toThrow()
+  await writeFile(offsets,'{truncated')
+  expect((await page(1)).text===content.slice((await page(1)).start,(await page(1)).end)).toBe(true)
+  expect(fault.proposalReads).toBeGreaterThan(0)
+  expect((await cold.proposalIndex(b,c,1))[0]!.tag).toBe(row!.tag)
+  expect((await readFile(file)).equals(original)).toBe(true)
+  await writeFile(offsets,table)
+  const oldClient=JSON.parse(original.toString('utf8'))
+  oldClient.content='改'+content.slice(1)
+  await writeFile(file,JSON.stringify(oldClient,null,2)+'\n')
+  await expect(page(0)).rejects.toThrow()
+  expect((await cold.proposalIndex(b,c,1))[0]!.tag===row!.tag).toBe(false)
+  expect((await cold.readChapter(b,c)).content).toBe('')
+},90000)
+
+it('coalesces overlapping editor reads without serving a mutable or already finished packed head', async () => {
+  const {library,book,chapter,root}=await setup()
+  const b=book.id,c=chapter.id
+  const text=Array.from({length:20},(_,i)=>String.fromCharCode(21000+i).repeat(131072)).join('')
+  await library.writeChapter(b,c,{content:text,baseRevision:1,source:'author'})
+  await library.writeChapter(b,c,{content:text+'尾',baseRevision:2,source:'author'})
+  const cold=await NovelLibrary.open(root)
+  fault.blockReads=0
+  const [first,second,third]=await Promise.all([cold.readChapter(b,c),cold.readChapter(b,c),cold.readChapter(b,c)])
+  const count=fault.blockReads
+  first.content='意外修改'
+  expect(second.content===text+'尾' && third.content===text+'尾').toBe(true)
+  expect(count).toBeGreaterThan(10)
+  expect(count).toBeLessThan(30)
+  await cold.readChapter(b,c)
+  expect(fault.blockReads).toBeGreaterThan(count)
+},90000)
+
+it('converts the live inline page under one lock and rechecks changes when returning to the whole chapter', async () => {
+  const { library, book, chapter, dir, root } = await setup()
+  const b = book.id, c = chapter.id
+  const source = Array.from({ length: 21 }, (_, i) => String.fromCharCode(22000 + i).repeat(131072)).join('')
+  await library.writeChapter(b, c, { baseRevision: 1, source: 'author', content: source })
+  const update = async (baseRevision: number) => {
+    const p = await library.inspectPage(b, c, baseRevision, -1, 0)
+    return { baseRevision, index: p.index, tag: p.tag, start: p.start, end: p.end, text: p.text + '雨🌊\r\n' }
+  }
+  const initial = await update(2)
+  const file = join(dir, 'chapters', c + '.json')
+  const original = await readFile(file, 'utf8')
+  await writeFile(file, original.replace(source[0]!, '夜'))
+  await expect(library.writeChapterPage(b, c, initial)).rejects.toThrow()
+  await writeFile(file, original)
+  fault.reads = 0
+  await library.writeChapterPage(b, c, initial)
+  expect(fault.reads).toBe(1)
+  const edit = await update(3)
+  fault.blockReads = 0
+  await library.writeChapterPage(b, c, edit)
+  const nextReads = fault.blockReads
+  const expected = source + '雨🌊\r\n'.repeat(2)
+  fault.blockReads = 0
+  const view = await library.readChapter(b, c)
+  expect(view.content === expected).toBe(true)
+  view.content = '外部修改'
+  if (nextReads < 10) expect(fault.blockReads).toBeLessThan(10)
+  const block = JSON.parse(await readFile(file, 'utf8')).content.pieces[4]
+  const path = join(dir, 'snapshots', c, 'blocks', block.hash)
+  const intact = await readFile(path + '.b')
+  for (const side of ['.a', '.b']) await writeFile(path + side, '"AA=="')
+  await expect(library.readChapter(b, c)).rejects.toThrow()
+  await writeFile(path + '.b', intact)
+  expect((await library.readChapter(b, c)).content === expected).toBe(true)
+  expect((await (await NovelLibrary.open(root)).readChapter(b, c)).content === expected).toBe(true)
+}, 90000)
+
+it('discards just the failed rename on ENOSPC and preserves the previous chapter for retry', async () => {
+  const { library, book, chapter, dir, root, put } = await setup()
+  fault.renameFull = true
+  await expect(put()).rejects.toMatchObject({ code: 'ENOSPC' })
+  fault.renameFull = false
+  expect((await readdir(dir)).filter(name => name.endsWith('.tmp'))).toEqual([])
+  const reopened = await NovelLibrary.open(root)
+  expect((await reopened.readChapter(book.id, chapter.id)).revision).toBe(1)
+  await put()
+  expect((await library.readChapter(book.id, chapter.id)).content).toBe('江流入海🌊')
+})
+
+it('settles a fully published page without allocating a replacement file when the drive fills', async () => {
+  const { library, book, chapter, root } = await setup()
+  const b = book.id, c = chapter.id
+  const text = '空山'.repeat(1150000)
+  await library.writeChapter(b, c, { baseRevision: 1, source: 'author', content: text })
+  const p = await library.inspectPage(b, c, 2, -1, 0)
+  fault.keepJournal = true
+  await expect(library.writeChapterPage(b, c, { baseRevision: 2, index: p.index, start: p.start, end: p.end,
+    tag: p.tag, text: p.text + '余音' })).rejects.toMatchObject({ code: 'ENOSPC' })
+  fault.keepJournal = false
+  fault.noReplace = true
+  const reopened = await NovelLibrary.open(root)
+  await reopened.recover(b)
+  expect((await reopened.readChapter(b, c)).content === text + '余音').toBe(true)
+  expect((await reopened.listRevisions(b, c)).filter(r => r.revision === 3)).toHaveLength(1)
+  fault.noReplace = false
+  expect((await (await NovelLibrary.open(root)).readChapter(b, c)).revision).toBe(3)
+}, 90000)

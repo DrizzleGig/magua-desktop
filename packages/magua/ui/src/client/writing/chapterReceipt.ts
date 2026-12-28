@@ -130,3 +130,12 @@ export async function chapterDelta(base: Chapter, text: string) {
   const blocks = prior?.text === original ? [...prior.blocks] : await fingerprints(original)
   return { baseRevision: base.revision, size: original.length, blocks, changes }
 }
+
+/** Check the selected proposal again before leaving the paged view. */
+export async function matchesPreview(text: string, tag: string): Promise<boolean> {
+  const bytes = new Uint8Array(text.length * 2)
+  const view = new DataView(bytes.buffer)
+  for (let i = 0; i < text.length; i++) view.setUint16(2 * i, text.charCodeAt(i), true)
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('') === tag
+}

@@ -35,20 +35,21 @@ function section(text, start, end) {
 // Keep the production component private. Only its outer desk, labels, file
 // picker and host transport are fixtures. Use the real modal and draft store.
 const renderer = `
-  import {useEffect,useRef,useState,useLayoutEffect} from 'react'
+  import {useEffect,useRef,useState,useLayoutEffect,useMemo} from 'react'
   import {createRoot} from 'react-dom/client'
-  import {chapterField} from './windows-chapter-view.ts'
+  import {chapterField,reviewPage} from './windows-chapter-view.ts'
   import {pageJournal,manuscriptDraft} from './branchDraft.ts'
   import {addLeaveGuard} from '../workspace/leave-guard.ts'
   const useDesk=()=>({w:new Proxy({},{get:(_,key)=>String(key)})})
   const Tool=({run})=><button onClick={run}>close</button>
   const download=(_,text)=>{window.exported=text}
+  ${section(source,'const windowsDesktop =','const notifySave')}
   const notifySave=()=>{window.receipts++}
   window.receipts=0
   ${section(read(join(desk,'Foundation.tsx')),'export function Dialog','export function NameForm')}
   ${section(source,'async function loadPage','export type Session')}
   ${section(source,'function PageReader','function ReviewColumns')}
-  const {row,part,history}=window.fixture.head()
+  const {row,part,history,preview}=window.fixture.head()
   const root='isolated-test'
   window.inspect=async()=>await pageJournal(root,row)
   window.full=async()=>await manuscriptDraft(row,{put:'整章恢复'})
@@ -61,7 +62,18 @@ const renderer = `
     if(b!==row.bookId||c!==row.id||r!==row.revision||h!==history||index!==part.index)throw Error('wrong preview')
     return part
   }
-  render.render(<PageReader row={row} root={root} history={history} read={read}
+  if (preview) {
+    window.reads=[]
+    const load=async (item,page)=>{
+      const part=preview.pages[page]
+      if (item!==preview.header || !part) throw Error('unexpected proposal request')
+      window.reads.push(page)
+      // A stale reply must never enable the full review action.
+      return page===1&&window.reads.length===2 ? {...part,tag:'stale'} : part
+    }
+    render.render(<ProposalPages current="正文" rows={[preview.header]} read={load}
+      full={item=>{window.requested=item.id}} pending={false}/>)
+  } else render.render(<PageReader row={row} root={root} history={history} read={read}
     initial={history?undefined:initial} close={()=>{}} save={history?undefined:save}
     saved={()=>{window.saved=true}}/>)
 `
@@ -90,7 +102,7 @@ const pinned = await lib.inspectPage(b,c,2,1,0)
 assert(pinned.text.startsWith('🌊\r\n'))
 let expected = original
 let revision = 2
-for (const phase of ['marked','draft','lost','older','history','ack','compete','full']) {
+for (const phase of ['marked','draft','lost','older','history','ack','proposal','compete','full']) {
   const cold = await NovelLibrary.open(library)
   const rows = await cold.listChapters(b)
   assert.equal(rows.length,1)
@@ -103,7 +115,27 @@ for (const phase of ['marked','draft','lost','older','history','ack','compete','
     assert.equal(part.tag,'')
     assert(part.text === original.slice(0,pinned.start))
   }
-  writeFileSync(join(dir,'input.json'),JSON.stringify({row,part,history,phase,previous:pinned.text+'渡口'}))
+  let preview
+  if (phase==='proposal') {
+    const content='船'.repeat(32767)+'🌊\r\n'+'海风"\\\t吹过。\r\n'.repeat(54000)+'尾'
+    const draft=await cold.proposeDraft(b,c,{baseRevision:revision,content})
+    const reopened=await NovelLibrary.open(library)
+    const [header]=await reopened.proposalIndex(b,c,revision)
+    assert(header.id===draft.id && header.size===content.length && JSON.stringify(header).length<1024)
+    const load=(page,tag=header.tag)=>reopened.readProposalPage(b,c,draft.id,revision,page,tag)
+    await assert.rejects(load(0,'stale'))
+    const last=Math.ceil(header.size/32768)-1
+    const pages={}
+    for (const i of [0,1,last]) {
+      const page=await load(i)
+      assert(page.text===content.slice(page.start,page.end))
+      pages[i]=page
+    }
+    assert(pages[0].end===pages[1].start && pages[1].text.startsWith('🌊\r\n'))
+    assert(pages[last].end===content.length)
+    preview={header,pages,last}
+  }
+  writeFileSync(join(dir,'input.json'),JSON.stringify({row,part,history,phase,preview,previous:pinned.text+'渡口'}))
   const env = {
     ...Object.fromEntries(['SystemRoot','ComSpec','WINDIR','PATH','PATHEXT','ProgramFiles','ProgramFiles(x86)','ProgramData','LANG','TMPDIR','__CF_USER_TEXT_ENCODING'].map(k=>[k,process.env[k]])),
     APPDATA:join(dir,'roaming'),LOCALAPPDATA:join(dir,'local'),HOME:join(dir,'home'),USERPROFILE:join(dir,'home'),

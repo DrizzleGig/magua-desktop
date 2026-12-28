@@ -4270,6 +4270,7 @@
         if (wide) clearLandscape();
         else app.style.removeProperty("max-height");
         window.removeEventListener("resize", resized);
+        window.removeEventListener("maguaDraftImeCancelled", restore2);
         root.host.removeEventListener("touchstart", protect, true);
         root.host.removeEventListener("mousedown", protect, true);
         pending.input.removeEventListener("blur", restore2);
@@ -4277,6 +4278,7 @@
       };
       releaseSpace = restore2;
       window.addEventListener("resize", resized);
+      window.addEventListener("maguaDraftImeCancelled", restore2);
       root.host.addEventListener("touchstart", protect, { capture: true, passive: false });
       root.host.addEventListener("mousedown", protect, true);
       pending.input.addEventListener("blur", restore2);

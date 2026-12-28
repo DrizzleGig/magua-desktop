@@ -240,9 +240,9 @@ export class NovelController extends TypertRemoteService {
 
   /** @returns whether a library directory has been selected. */
   @Remote
-  status(): NovelStatus & { chapterReceipt: 'utf16le-v1'; chapterPages: 'v1'; pageWriter: 'v1' } {
+  status(): NovelStatus & { chapterReceipt: 'utf16le-v1'; chapterPages: 'v1'; pageWriter: 'v1'; proposalPages: 'v1' } {
     const novel = this.service()
-    return { ready: novel.ready, root: novel.root ?? '', chapterReceipt: 'utf16le-v1', chapterPages: 'v1', pageWriter: 'v1' }
+    return { ready: novel.ready, root: novel.root ?? '', chapterReceipt: 'utf16le-v1', chapterPages: 'v1', pageWriter: 'v1', proposalPages: 'v1' }
   }
 
   /** @returns installed user skills under `$DSH_HOME/skills`. */
@@ -946,6 +946,24 @@ export class NovelController extends TypertRemoteService {
     start: number; end: number; total: number; text: string
   }> {
     return this.run(() => this.service().readChapterPage(bookId, chapterId, revision, page))
+  }
+
+  /** List revision-pinned draft descriptors without the full texts. */
+  @Remote
+  proposalIndex(bookId: string, chapterId: string, revision: number): Promise<{
+    bookId: string; chapterId: string; id: string; revision: number; baseRevision: number
+    createdAt: string; status: string; size: number; tag: string
+  }[]> {
+    return this.run(() => this.service().proposalIndex(bookId, chapterId, revision))
+  }
+
+  /** Read one page of a pinned draft without granting edit authority. */
+  @Remote
+  readProposalPage(bookId: string, chapterId: string, id: string, revision: number, index: number, tag: string): Promise<{
+    bookId: string; chapterId: string; id: string; revision: number; index: number
+    start: number; end: number; total: number; text: string; tag: string
+  }> {
+    return this.run(() => this.service().readProposalPage(bookId, chapterId, id, revision, index, tag))
   }
 
   /** A read-only history page has no edit tag. */

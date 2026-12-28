@@ -354,6 +354,7 @@ export function apply(ctx: Context): void {
   let compactReply = false
   let pages = false
   let pageWriter = false
+  let proposalPages = false
   const openLibrary = async (root: string): Promise<NovelStatus> => {
     const status = await call(ctx.remote.novel.openLibrary(root))
     draftReviews.reset()
@@ -365,6 +366,7 @@ export function apply(ctx: Context): void {
   const loadStatus = async (): Promise<NovelStatus> => {
     const status = await call(ctx.remote.novel.status())
     pageWriter = 'pageWriter' in status && status.pageWriter === 'v1'
+    proposalPages = 'proposalPages' in status && status.proposalPages === 'v1'
     pages = 'chapterPages' in status && status.chapterPages === 'v1'
     compactReply = 'chapterReceipt' in status && status.chapterReceipt === 'utf16le-v1'
     const restore = libraryToRestore(status.ready, readLibraryRoot(browserStorage()))
@@ -754,6 +756,10 @@ export function apply(ctx: Context): void {
         writeChapter: writeFull,
         chapterPages: () => pages,
         pageWriter: () => pageWriter,
+        proposalPages: () => proposalPages,
+        proposalIndex: (bookId, id, revision) => call(ctx.remote.novel.proposalIndex(bookId, id, revision)),
+        readProposalPage: (row, page) => call(ctx.remote.novel.readProposalPage(
+          row.bookId, row.chapterId, row.id, row.revision, page, row.tag)),
         hasChapterDrafts: async (bookId, id) => pageWriter ? call(ctx.remote.novel.hasChapterDrafts(bookId, id))
           : (await call(ctx.remote.novel.listDrafts(bookId, id))).length > 0,
         readChapterPage: (bookId, id, revision, page, history = 0) => {

@@ -484,6 +484,7 @@ describe('viewer page startup contract', () => {
     for (const action of [
       'novel/listDrafts', 'novel/applyDraft', 'novel/discardDraft',
       'novel/decideDraftProof', 'novel/hasChapterDrafts', 'novel/inspectPage',
+      'novel/proposalIndex', 'novel/readProposalPage',
       'novel/readChapterPage', 'novel/writeChapterEdit', 'novel/writeChapterPage',
     ] as const) {
       expect(VIEWER_ENDPOINT_CLASSES[action]).toBe('owner-only')

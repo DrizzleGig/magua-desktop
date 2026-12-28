@@ -59,6 +59,29 @@ async function check() {
     await pause(60000)
     throw Error('expected parent interruption')
   }
+  if(phase==='proposal') {
+    const {header,pages,last}=data.preview
+    const loaded = async index=>{
+      await wait(()=>run('!!document.querySelector(".m-duo") && !button("checkProposal").disabled'),'proposal '+index)
+      assert.equal(await run('document.querySelector(".m-duo article:last-child p").textContent'),pages[index].text)
+    }
+    await loaded(0)
+    await click('nextPart')
+    await wait(()=>visible('retry'),'stale proposal')
+    assert(await run('button("checkProposal").disabled && !document.querySelector(".m-duo")'))
+    await click('retry')
+    await loaded(1)
+    await click('chapterEnd')
+    await loaded(last)
+    assert.deepEqual(await run('window.reads'),[0,1,1,last])
+    assert(await run('window.requested===undefined'))
+    await click('checkProposal')
+    assert.equal(await run('window.requested'),header.id)
+    assert.equal(await held(),null)
+    assert.equal(submissions,0)
+    mark('done')
+    return app.exit(0)
+  }
   await wait(()=>run("!!document.querySelector('dialog[open] .m-paper')"),'page')
   if(phase==='history') {
     assert(await run("document.querySelector('.m-paper').textContent")===part.text)
