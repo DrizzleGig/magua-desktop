@@ -1,67 +1,33 @@
-name: Stage verified Magua 28 installers
+name: Check published Magua 28 downloads
 on:
   push:
     branches: [build/magua-delivery-28-20261228]
 permissions: {}
 jobs:
-  stage:
-    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.actor == 'DrizzleGig'
+  verify:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      actions: read
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: DrizzleGig/magua-desktop
+    timeout-minutes: 15
     steps:
-      - name: Verify source builds and stage only missing files on draft 500417414
+      - name: Download and verify every public release file without authentication
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          cat > check.py <<'PY'
-          import hashlib, json, os, subprocess
-          from pathlib import Path
-          repo = 'DrizzleGig/magua-desktop'
-          tag = 'v2.0.0-alpha.8'
-          def gh(*a):
-              return subprocess.check_output(['gh',*a], text=True, timeout=480)
-          def api(path):
-              return json.loads(gh('api','repos/'+repo+'/'+path))
-          def assets():
-              release=api('releases/500417414')
-              assert release['draft'] and release['tag_name']==tag and release['id']==500417414
-              return {a['name']:a for a in release['assets']}
-          def stage(run,commit,job,artifact,name):
-              info=api('actions/runs/'+str(run))
-              assert info['head_sha']==commit and info['head_repository']['full_name']==repo
-              assert info['event']=='push' and info['head_branch']=='build/magua-'+('windows' if name.endswith('.exe') else 'mac')+'-28-20261228'
-              current=api('actions/jobs/'+str(job))
-              assert current['run_id']==run and current['head_sha']==commit and current['conclusion']=='success'
-              art,=[v for v in api('actions/runs/'+str(run)+'/artifacts')['artifacts'] if v['name']==artifact]
-              assert not art['expired'] and art['workflow_run']['head_sha']==commit
-              folder=Path(artifact)
-              gh('run','download',str(run),'--repo',repo,'--name',artifact,'--dir',str(folder))
-              pkg=folder/name
-              assert {f.name for f in folder.iterdir()}=={name,'BUILD.txt','SHA256SUMS.txt'}
-              assert all(f.is_file() and not f.is_symlink() for f in folder.iterdir())
-              assert commit in (folder/'BUILD.txt').read_text().splitlines()[0:1] or 'Source '+commit in (folder/'BUILD.txt').read_text().splitlines()
-              assert 100*2**20<pkg.stat().st_size<1024*2**20
-              with pkg.open('rb') as stream:
-                  if name.endswith('.exe'):
-                      assert stream.read(2)==b'MZ'
-                  else:
-                      stream.seek(-512,2)
-                      assert stream.read(4)==b'koly'
-                  stream.seek(0)
-                  sha=hashlib.file_digest(stream,'sha256').hexdigest()
-              assert (folder/'SHA256SUMS.txt').read_text().strip().split()==[sha,name]
-              if name not in assets():
-                  gh('release','upload',tag,'--repo',repo,str(pkg))
-              item=assets()[name]
-              assert item['state']=='uploaded' and item['digest']=='sha256:'+sha and item['size']==pkg.stat().st_size
-              print('DRAFT_VERIFIED',name,item['size'],sha,flush=True)
-          stage(52236458579,'3f0d9558c3a195c4f75622105656ffe5b763a0ea',161571697214,'Magua-28-mac-x64-4','magua-2.0.0-alpha.8-mac-x64-unsigned.dmg')
-          PY
-          python3 -I -B check.py
+          cat > expected.sha256 <<'MANIFEST'
+          cdbf32ec0f5c055585fa346083f62d2b5cea148f8678e96fb026508fcc7d2c13  Magua-2.0.0-20019-iPhone-unsigned.ipa
+          2cebe9b29827d164bb349956f4ae00aa3e1b34bc059bdac22cb2bb34634befeb  Magua-2.0.0-alpha.8-Android-public.apk
+          3cad1621aab8b40062845dc4f0408238ccf773e720e8bb47f4f73de7411c43a0  Magua-2.0.0-alpha.8-Android-source.zip
+          eddfb6e67c23e4863a08d7a431e8989a4eebf1afa681af14133f2cc7fa7a9a87  Magua-20019-en.html
+          c85e3322ffdadcf527826b09d04389865439ba26e419783df50efd1886cbc76d  Magua-20019-zh.html
+          3ed42a61abe26f1995979c25290e126de53ff54d5a6afc7a2fb69d324252e6b2  SHA256SUMS.txt
+          3137db383717e516a7d54a8248b0ed3973b845b05d6bbec31c5ed55a517546ea  magua-2.0.0-alpha.8-mac-arm64-unsigned.dmg
+          d68fcd87ce5103242b66bbe57fb62e66404a1eb785533467c408270a7ac7c4d2  magua-2.0.0-alpha.8-mac-x64-unsigned.dmg
+          bd03e3303679a2ca23343ecd5acbbcd35a60979cee2353e98bb5cced8bf996b8  magua-2.0.0-alpha.8-win-x64-unsigned.exe
+          MANIFEST
+          url=https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.8
+          while read -r digest file; do
+            curl -q -fsSL --proto '=https' --proto-redir '=https' --max-filesize 536870912 --max-time 200 --retry 3 "$url/$file" -o "$file"
+          done < expected.sha256
+          sha256sum -c expected.sha256
+          sha256sum -c SHA256SUMS.txt
