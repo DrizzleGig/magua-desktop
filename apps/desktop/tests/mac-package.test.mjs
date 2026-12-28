@@ -45,10 +45,10 @@ for(const arch of ['arm64','x64']){
   }
   test(arch+' rejects the other CPU, Windows, older versions and unrelated update feeds',()=>{
     const identity=maguaIdentity({version:base.version,maguaRuntimeVersion:base.runtime,maguaProduct:product})
-    const info={maguaProduct:product,maguaArch:arch,maguaPlatform:'darwin',maguaChannel:'stable',version:'2.0.0-alpha.7'}
+    const info={maguaProduct:product,maguaArch:arch,maguaPlatform:'darwin',maguaChannel:'stable',version:'2.0.0-alpha.9'}
     const accepts=extra=>maguaUpgrade(identity,{...info,...extra},'stable','darwin',arch)
     assert(accepts({}))
-    for(const extra of [{maguaArch:arch==='x64'?'arm64':'x64'},{maguaProduct:base.product},{version:'2.0.0-alpha.5'},{maguaChannel:'nightly'}])assert(!accepts(extra))
+    for(const extra of [{maguaArch:arch==='x64'?'arm64':'x64'},{maguaProduct:base.product},{version:'2.0.0-alpha.5'},{version:'2.0.0-alpha.7'},{version:base.version},{maguaChannel:'nightly'}])assert(!accepts(extra))
     for(const origin of [undefined,'http://unsafe.invalid','https://download.deepseek.com']){
       assert.throws(()=>createElectronBuilderConfig({...signed,DOWNLOAD_PROD_ORIGIN:origin},'darwin',arch))
     }
