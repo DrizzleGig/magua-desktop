@@ -42,7 +42,7 @@ export function inspectWindowsClient(archive, lib) {
   const imports = checkRenderer(client.toString('utf8'))
   const hashes = { client: digest(client) }
   for (const name of ['main.js', 'preload-app.cjs']) {
-    const data = readFileSync(join(lib, name))
+    const data = lib === '--packaged' ? asar.extractFile(resolve(archive), join('lib', name)) : readFileSync(join(lib, name))
     if (!data.includes(channel)) throw new Error('Missing Windows writing position channel in ' + name)
     hashes[name] = digest(data)
   }

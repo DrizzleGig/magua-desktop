@@ -38,7 +38,7 @@ jobs:
           if ($file.Count -ne 1 -or $file[0].Length -lt 100MB) { throw 'Expected one complete installer' }
           if ($file[0].Name -notlike '*2.0.0-alpha.8*') { throw 'Unexpected version' }
           $resources = Join-Path $output 'win-unpacked/resources'
-          node apps/desktop/scripts/verify-windows-magua-client.mjs "$resources/app.asar" "$resources/app/lib"
+          node apps/desktop/scripts/verify-windows-magua-client.mjs "$resources/app.asar" --packaged
           if ($LASTEXITCODE) { throw 'Missing Windows bridge or invalid client' }
           $dest = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/package"
           Copy-Item -LiteralPath $file[0].FullName -Destination $dest.FullName
