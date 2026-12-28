@@ -4,7 +4,7 @@ English | [中文](README.zh.md)
 
 <p align="center"><a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img src="packages/magua/widget/icon.png" width="96" alt="Magua"></a></p>
 
-<p align="center"><b>An open-source writing agent for fiction</b><br>Select a passage, revisit an earlier chapter and try two ways forward. You decide what stays on the page.</p>
+<p align="center"><b>An open-source agent for stories, character chat and phone tasks</b><br>Bring characters from two books into one chat, try alternate endings and use Android apps with Magua.</p>
 
 <p align="center">
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
@@ -15,32 +15,89 @@ English | [中文](README.zh.md)
 
 <p align="center"><a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><b>Downloads and checksums</b></a> · <a href="https://www.npmjs.com/package/magua-desktop">Try locally</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">Feedback</a></p>
 
-## Ten years later, the master switches hands again
+[Character chat](#demo-chat) · [Everyday Agent](#demo-agent) · [Cross-app search](#demo-boat) · [Clock and Calendar](#demo-phone) · [Writing Agent](#demo-book) · [Fan fiction and Create](#demo-studio) · [Novels](#demo-novel)
+
+**Development demos · `sync-novel-28`**. Public downloads differ. The cross-app search, clock and calendar demos run on an Android emulator with test build 20037. The other interfaces run in isolated browser sessions. All examples use fictional data and scripted replies. No online model was called.
+
+<a id="demo-chat"></a>
+
+## Character chat
+
+> “Will the last ferry wait for me?”<br>
+> “See that light on the pier? If it’s on, I’m still here.”
+
+Meet Pei Zhou in chapter one of *Ferry Lights*. Tell him where the ticket is hidden and pin the message. Quote his promise, then invite Cen Xia from another story into a group chat. There’s only one seat left. Who gets on the boat?
+
+![Add Pei Zhou from a book, pin a private message, quote a reply, invite Cen Xia to a group and let each character take a turn.](assets/magua-chat-en.gif)
+
+Neither group reply request included the private line about the ticket. Reopen the chat with Pei Zhou and the line is still marked. You can also start without a book by writing a character profile or importing a character card.
+
+<a id="demo-agent"></a>
+
+## Everyday Agent
+
+Ask Magua for a packing list. Reopen the conversation and pick one thing to remember. Back on the home screen, ask to add “Check ferry cancellations” as a task. Save it on this device and check it off when you’re done.
+
+![Magua suggests a list. The user returns to the conversation, adds a separate task and reopens the list to check that it is still marked as done.](assets/magua-agent-en.gif)
+
+<a id="demo-boat"></a>
+
+## Cross-app search
+
+**When is the next ferry from North Bank Pier?** Enable Magua’s accessibility service on Android, review the steps and confirm this lookup. Magua fills in the search field in another app, scrolls through the results, opens the matching stop and brings the departure time back. You can pause or stop the search.
+
+![Magua enters North Bank in BoatLab, scrolls to the matching pier and opens its details. Back in Magua, the next departure is also shown as 18:40.](assets/magua-boat-en.gif)
+
+BoatLab is a separate test app with a simulated timetable. Guided actions only support specific apps and tasks. This demo neither checks live transit data nor buys a ticket.
+
+<a id="demo-phone"></a>
+
+## Clock and Calendar
+
+Choose the writing preset and confirm a 25-minute timer. Watch the countdown start in Android’s Clock app. Return to Magua, check the time for tomorrow’s edit and open the calendar draft. You can stop between steps.
+
+![The Android clock counts down. The user returns to Magua and opens a calendar draft for an editing session at 8 pm.](assets/magua-phone-en.gif)
+
+The emulator blocked clock notifications, so the final alert is unverified. The calendar opened with the title and time filled in. The event was left unsaved with no reminder.
+
+<a id="demo-book"></a>
+
+## Writing Agent
+
+The in-app guide highlights where to tap as you start a book. Write “Pei Zhou was still waiting for her.” Ask Magua to **cut the word “waiting” and end with an action**. Check the context before sending. Compare the draft with the original, then keep it separately, append it, replace the passage or discard it.
+
+![Follow the guide, ask for a revision, review the context and compare both versions. The chapter changes only after the author accepts the replacement.](assets/magua-book-en.gif)
+
+<a id="demo-studio"></a>
+
+## Fan fiction and Create
+
+In the original, Pei Zhou puts out the light. In the first branch, he hangs the lamp higher. Start another branch and let the woman with the umbrella return. The source stays read-only.
+
+Switch to Create and turn “Which promise does this action keep?” into a Skill. Try the revised line as a sample. The local preview shows the expanded prompt.
+
+![Keep the source read-only, write two branches and test a Skill template for clues using a line from the new ending.](assets/magua-studio-en.gif)
+
+<a id="demo-novel"></a>
+
+## Novels
 
 > The swordsman meets his master again. Don’t let them reconcile.
 
-In chapter three, the master fought with his right hand and taught with his left. On the third stroke, he always left an opening. Ten years on, will his student still take the lesson?
+Ten years later, the master switches hands again. Search for “left hand” on desktop. Chapter three explains that he fought with his right hand and taught with his left. Will his student still take the lesson?
 
-**Sheathe the sword early.** “Teach someone else.”　**Switch hands too.** “After you, Master.”
+**Try a draft on Android.** The student switches hands too. “After you, Master.”<br>
+**Restore the original on iPhone.** He sheathes his sword early. “Teach someone else.”
 
-![The writer searches for “left hand” on desktop and finds the clue in chapter three. On Android the student switches hands too. On iPhone the writer restores the version where he sheathes his sword.](assets/magua-en.gif)
+![Search earlier chapters on desktop, compare two drafts on Android and restore the original from history on iPhone.](assets/magua-en.gif)
 
-**Development preview · `sync-novel-28`**. The desktop, Android and iPhone interfaces run separately in a browser with the same sample chapter. Public downloads differ. The demo uses no live sync.
+Each interface uses its own copy of the same sample chapter. The demo uses no live sync.
+
+## Try writing on your computer
 
 To try the public preview locally with Node.js 20+, run `npx magua-desktop@2.0.0-alpha.7 --preview` and open the printed address in a browser. Create a novel, write a few lines, refresh and reopen it from the shelf. Press Ctrl+C to stop.
 
 The preview uses port 48321 on this computer. Browser data is separate from installed apps. Export before clearing site data. The website is temporarily offline.
-
-## Four workspaces
-
-The desktop preview keeps each workspace separate. Here are four ways to explore the same reunion.
-
-| Workspace | Try it with this scene |
-| --- | --- |
-| **Novel** | Note the clue in chapter three, compare drafts with the manuscript and ask how different readers would interpret the student putting his sword away. |
-| **Fan fiction** | Keep the original read-only. Write a branch beside it and mark the line where the reunion takes a different turn. |
-| **Character chat** | Start without a book. Write either part, branch from a line of dialogue and see who breaks the silence first. |
-| **Create** | Build a plugin or Skill to check foreshadowing. Test supported JavaScript projects on samples in isolation, then try an installation or roll it back. |
 
 ## Download the public preview
 

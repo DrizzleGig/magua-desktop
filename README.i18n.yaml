@@ -3,14 +3,32 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /magua:
-  en: db8479b0fe28a166
-  zh: 4b8456eaa78ea24b
-/magua/ten-years-later-the-master-switches-hands-again:
-  en: b53cdf2646144cc2
-  zh: c42bf0178a7ce9a0
-/magua/four-workspaces:
-  en: 82114154aee06fd9
-  zh: e7ec7987e24d534f
+  en: ddbc0b094a31c750
+  zh: 2f1a94a599eabb25
+/magua/character-chat:
+  en: feafbca6a3269c04
+  zh: 243a6c02bddbed10
+/magua/everyday-agent:
+  en: c1018ff1f738b46e
+  zh: 336cf003dbdeb2e8
+/magua/cross-app-search:
+  en: a0c9b43e833202be
+  zh: cfea36ff475890d8
+/magua/clock-and-calendar:
+  en: 35a6d88581a8ed73
+  zh: 874375a5f795f30e
+/magua/writing-agent:
+  en: 33cf317c1156dbe9
+  zh: 5ea0faf4cbef0cec
+/magua/fan-fiction-and-create:
+  en: 8f2b6c4b91780a0d
+  zh: a0ec82571e227bf0
+/magua/novels:
+  en: 18b2a117c25eb026
+  zh: 8b53f850398a16ac
+/magua/try-writing-on-your-computer:
+  en: 97aa24338f5a2aa3
+  zh: 3eae90651f1392b3
 /magua/download-the-public-preview:
   en: f761bf2dcaea144a
   zh: e33ee5ad10eb6dcd
