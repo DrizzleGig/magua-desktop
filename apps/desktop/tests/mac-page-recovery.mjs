@@ -47,6 +47,7 @@ const renderer = `
   window.receipts=0
   ${section(read(join(desk,'Foundation.tsx')),'export function Dialog','export function NameForm')}
   ${section(source,'async function loadPage','export type Session')}
+  ${section(source,'const windowsDesktop =','const desktopEditor =')}
   ${section(source,'function PageReader','function ReviewColumns')}
   const {row,part,history}=window.fixture.head()
   const root='isolated-test'
