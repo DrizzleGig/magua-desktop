@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /magua:
-  en: 6aa0c08ab81ec91b
-  zh: b5e081c96ea725c8
+  en: aa95b1cc761aa813
+  zh: dfc157944a856827
 /magua/character-chat:
   en: feafbca6a3269c04
   zh: 243a6c02bddbed10
@@ -12,11 +12,11 @@
   en: c1018ff1f738b46e
   zh: 336cf003dbdeb2e8
 /magua/cross-app-search:
-  en: 13b76995c3bd037b
-  zh: d52757696a17457b
+  en: 4232f944140dccdf
+  zh: 583f7d071efbbd00
 /magua/clock-and-calendar:
-  en: 17f96ec40103faa1
-  zh: b8fed57d535d65af
+  en: d7f2b3da7ed2095c
+  zh: 198342e786476dbe
 /magua/writing-agent:
   en: 33cf317c1156dbe9
   zh: 5ea0faf4cbef0cec
@@ -27,17 +27,17 @@
   en: b879920bf7c8edcf
   zh: ea68d9cb029ae8e1
 /magua/try-writing-on-your-computer:
-  en: a90cb42589394d61
-  zh: c1af68f5ef87ce10
+  en: 63a647e672d1fc18
+  zh: e220a71abd39fe18
 /magua/downloads-and-checksums:
-  en: 515cdeac9103ccd4
-  zh: 0bd0b228a78ad205
+  en: b70d8e93d6a54107
+  zh: dfb11e86fccd7b04
 /magua/downloads-and-checksums/install-and-open-magua:
-  en: 30c7dd9eb0ea8527
-  zh: 122c294e591026a1
-/magua/downloads-and-checksums/sign-and-install-on-iphone-20018:
-  en: b3fad019c35aaf56
-  zh: f4ae15f827e177ef
+  en: 33978103f120236a
+  zh: 08e7efcc786a7357
+/magua/downloads-and-checksums/sign-and-install-on-iphone-20019:
+  en: a52a4c39ea034a48
+  zh: ff1ad79a4c57a000
 /magua/manuscripts-backups-and-models:
   en: 998997bb5ba85ebc
   zh: 79194e4253c14f35
@@ -45,5 +45,5 @@
   en: b818b76699117649
   zh: 3cfc9378d65a232d
 /magua/source-license-and-credits:
-  en: 3bef88ca11da497c
-  zh: c0a076fe27b7d596
+  en: a7c38caa0ec1eebd
+  zh: d2a568954f0585ed
