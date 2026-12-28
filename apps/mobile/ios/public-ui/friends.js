@@ -4200,8 +4200,49 @@
       }
       thread.scrollTop += row.getBoundingClientRect().top - thread.getBoundingClientRect().top - position.offset;
     }
+    function allowForLandscape(shortSide) {
+      app.style.setProperty("--rotated-draft", Math.max(116, Math.round(shortSide * 0.36)) + "px");
+      app.setAttribute("data-docked", "");
+    }
+    function clearLandscape() {
+      app.style.removeProperty("--rotated-draft");
+      app.removeAttribute("data-docked");
+    }
+    let stopWatchingDraft;
+    function watchDraftSize(input) {
+      if (stopWatchingDraft || innerWidth >= 480 || innerHeight <= innerWidth) return;
+      const width = innerWidth, full = innerHeight;
+      let timer;
+      const stop2 = () => {
+        clearTimeout(timer);
+        clearLandscape();
+        window.removeEventListener("resize", size);
+        input.removeEventListener("blur", stop2);
+        stopWatchingDraft = void 0;
+      };
+      const size = () => {
+        if (innerWidth === width) {
+          if (innerHeight >= full - 84) {
+            clearLandscape();
+            return;
+          }
+          allowForLandscape(width);
+        } else if (!app.hasAttribute("data-docked") || innerWidth < 480 || innerHeight < width * 0.7 || innerHeight > width + 16) {
+          stop2();
+        } else if (!timer) {
+          timer = setTimeout(stop2, 1500);
+        }
+      };
+      stopWatchingDraft = stop2;
+      window.addEventListener("resize", size);
+      input.addEventListener("blur", stop2);
+    }
+    if (compactChat) root.addEventListener("focusin", (event) => {
+      if (event.target.id === "draft" && typeof window.MaguaNative?.chatFrame === "function") watchDraftSize(event.target);
+    });
     let openingDraft, releaseSpace;
     function clearSpace() {
+      stopWatchingDraft?.();
       releaseSpace?.();
     }
     function withinDraft(input, request) {
@@ -4212,9 +4253,10 @@
     function stageDraft(pending, request) {
       if (!withinDraft(pending.input, request)) return;
       pending.focus = true;
-      if (pending.staged || innerHeight < innerWidth || innerHeight < 420) return;
-      pending.staged = true;
       const height = innerHeight, width = innerWidth;
+      const wide = width >= 480 && height >= 260 && height <= 496 && width > height;
+      if (pending.staged || !wide && (height < width || height < 420)) return;
+      pending.staged = true;
       const resized = () => {
         if (innerHeight !== height || innerWidth !== width) restore2();
       };
@@ -4226,8 +4268,10 @@
       const restore2 = () => {
         if (releaseSpace !== restore2) return;
         releaseSpace = void 0;
-        app.style.removeProperty("max-height");
+        if (wide) clearLandscape();
+        else app.style.removeProperty("max-height");
         window.removeEventListener("resize", resized);
+        window.removeEventListener("maguaDraftImeCancelled", restore2);
         root.host.removeEventListener("touchstart", protect, true);
         root.host.removeEventListener("mousedown", protect, true);
         pending.input.removeEventListener("blur", restore2);
@@ -4235,10 +4279,12 @@
       };
       releaseSpace = restore2;
       window.addEventListener("resize", resized);
+      window.addEventListener("maguaDraftImeCancelled", restore2);
       root.host.addEventListener("touchstart", protect, { capture: true, passive: false });
       root.host.addEventListener("mousedown", protect, true);
       pending.input.addEventListener("blur", restore2);
-      app.style.maxHeight = Math.round(height * 0.54) + "px";
+      if (wide) allowForLandscape(height);
+      else app.style.maxHeight = Math.round(height * 0.54) + "px";
       pending.restore = restore2;
       if (pending.submitting) {
         pending.paint = new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));

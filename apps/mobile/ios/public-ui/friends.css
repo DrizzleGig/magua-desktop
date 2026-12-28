@@ -455,3 +455,19 @@ button:disabled{opacity:.6}
 @media(min-height:380px) and (max-width:540px){
  :host(.handsetChat.compactPhone) #room .composer.androidDraft.longLine textarea{max-height:130px}
 }
+/* Match the short landscape layout while Android is still reporting the
+   unoccluded window. Only active during a docked turn or a direct landscape tap. */
+@media(min-width:480px) and (max-height:496px){
+ :host(.handsetChat.compactPhone) #app.read[data-docked]{max-height:var(--rotated-draft)}
+ :host(.handsetChat.compactPhone) #app.read[data-docked] #room .top{height:42px}
+ :host(.handsetChat.compactPhone) #app.read[data-docked] #room .thread{padding-block:0}
+ #app.read[data-docked] #room .composer{grid-template-columns:44px minmax(0,1fr) 44px auto;padding-block:1px}
+ #app.read[data-docked] #room .composer.quoting{grid-template-columns:44px minmax(98px,.72fr) minmax(110px,1fr) 44px auto}
+ #app.read[data-docked] #room .composer .draftQuote{grid-column:2}
+ #app.read[data-docked] #room .composer textarea{grid-row:1;grid-column:2;max-height:66px}
+ #app.read[data-docked] #room .composer.quoting textarea{grid-column:3}
+ #app.read[data-docked] #room .composer .row button{grid-row:1}
+ #app.read[data-docked] #room .composer .expandDraft{grid-column:-3}
+ #app.read[data-docked] #room .composer :is([data-act=send],[data-act=chatTools]){grid-column:-2}
+ #app.read[data-docked] #room .composer:not(.emptyDraft) [data-act=chatTools]{display:none}
+}
