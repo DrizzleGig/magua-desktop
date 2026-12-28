@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /magua:
-  en: ddbc0b094a31c750
-  zh: 2f1a94a599eabb25
+  en: c18741e3eece22ce
+  zh: 8aabcc3c29448581
 /magua/character-chat:
   en: feafbca6a3269c04
   zh: 243a6c02bddbed10
@@ -27,11 +27,14 @@
   en: 18b2a117c25eb026
   zh: 8b53f850398a16ac
 /magua/try-writing-on-your-computer:
-  en: 97aa24338f5a2aa3
-  zh: 3eae90651f1392b3
+  en: 96851fdefae34faf
+  zh: ce6fb30e8fcca247
 /magua/download-the-public-preview:
-  en: f761bf2dcaea144a
-  zh: e33ee5ad10eb6dcd
+  en: d85f96979bec2545
+  zh: 63bd62cdf7779255
+/magua/download-the-public-preview/sign-and-install-on-iphone-20018:
+  en: b3fad019c35aaf56
+  zh: f4ae15f827e177ef
 /magua/manuscripts-backups-and-models:
   en: 998997bb5ba85ebc
   zh: 79194e4253c14f35

@@ -10,10 +10,11 @@ English | [中文](README.zh.md)
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Mac M + Intel · 2.0.0-alpha.5" src="https://img.shields.io/badge/Mac_M_%2B_Intel-2.0.0--alpha.5-99561B?style=flat-square&amp;labelColor=412440"></a>
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img alt="Android · 2.0.0-alpha.7" src="https://img.shields.io/badge/Android-2.0.0--alpha.7-855181?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018"><img alt="iPhone · 20018 · unsigned" src="https://img.shields.io/badge/iPhone-20018%20unsigned-4D5C82?style=flat-square&amp;labelColor=412440"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-855181?style=flat-square&amp;labelColor=412440"></a>
 </p>
 
-<p align="center"><a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><b>Downloads and checksums</b></a> · <a href="https://www.npmjs.com/package/magua-desktop">Try locally</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">Feedback</a></p>
+<p align="center"><a href="#downloads"><b>Downloads and checksums</b></a> · <a href="#iphone-20018">iPhone setup</a> · <a href="https://www.npmjs.com/package/magua-desktop">Try locally</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">Feedback</a></p>
 
 [Character chat](#demo-chat) · [Everyday Agent](#demo-agent) · [Cross-app search](#demo-boat) · [Clock and Calendar](#demo-phone) · [Writing Agent](#demo-book) · [Fan fiction and Create](#demo-studio) · [Novels](#demo-novel)
 
@@ -99,6 +100,8 @@ To try the public preview locally with Node.js 20+, run `npx magua-desktop@2.0.0
 
 The preview uses port 48321 on this computer. Browser data is separate from installed apps. Export before clearing site data. The website is temporarily offline.
 
+<a id="downloads"></a>
+
 ## Download the public preview
 
 | Platform | Release | Before you install |
@@ -107,13 +110,35 @@ The preview uses port 48321 on this computer. Browser data is separate from inst
 | Mac · Apple Silicon | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | macOS 13+, unnotarized. |
 | Mac · Intel | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | macOS 13+, unnotarized. |
 | Android 8.0+ | [2.0.0-alpha.7](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk) | APK with a test signature. |
-| iPhone | No public installer | The web trial is offline. Keep your existing data. |
+| iPhone · iOS 16+ | [2.0.0 (20018) · IPA](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) | Unsigned. [Sign on a computer](#iphone-20018). [Release notes and checksums](https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018). |
 
 On Windows or Android, write a few lines, quit and reopen your work. Try private chat memories, custom stickers and groups. **Public account sync is unavailable.** Keep your previous installation and backups.
 
-Check SHA-256 using the [download instructions](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7). If your system blocks installation, keep its protections enabled and report the warning.
+For Windows, Mac and Android, check SHA-256 using the [download instructions](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7). If your system blocks installation, keep its protections enabled and report the warning.
 
-With Node.js 20+, run `npx magua-desktop@latest` to [download and verify the installer via npm](https://www.npmjs.com/package/magua-desktop). The command saves it in your current directory without running it.
+For desktop and Android installers, use Node.js 20+ and run `npx magua-desktop@latest` to [download and verify the installer via npm](https://www.npmjs.com/package/magua-desktop). The command saves it in your current directory without running it.
+
+<a id="iphone-20018"></a>
+
+### Sign and install on iPhone · 20018
+
+**iOS 16+ · Unsigned IPA for personal testing.** Build 20018 uses `sync-novel-24`. The README demos show `sync-novel-28`. Manuscripts stay on this device by default. Public account sync is unavailable.
+
+[Download Magua-20018.ipa](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) · Offline guides [中文](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018-zh.html) / [English](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018-en.html) · [Checksums](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/SHA256SUMS.txt)
+
+**Back up before updating.** Export your chapters, recovery drafts and character data. Check that the copies open. Keep the existing app, signing identity and signed bundle ID. Stop if uncertain or asked to uninstall, change the ID, revoke a certificate or install a second copy. Updates and renewal on physical iPhones remain unverified.
+
+1. Download the IPA on Windows and leave it intact. In the download folder, run `Get-FileHash .\Magua-20018.ipa -Algorithm SHA256` in PowerShell. Stop if it differs from the hash below.
+2. Follow the [iloader setup instructions](https://iloader.app/) for iTunes and [iloader desktop](https://github.com/nab138/iloader/releases). Connect the unlocked iPhone by USB, trust only your computer and select your device.
+3. Review this third-party tool before signing in with your own Apple Account. In iloader, choose **Quick Install → Import IPA** and select `Magua-20018.ipa`. Keep passwords, verification codes and pairing files private.
+4. If prompted, trust only your signing account under **Settings → General → VPN & Device Management**. If required, enable [Developer Mode](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device) under **Settings → Privacy & Security**. Restart and confirm. This reduces some protections, so use a test device.
+5. For a first install, write a sample chapter and reopen it after saving. After an update, check existing data first. [Free Personal Team profiles](https://developer.apple.com/help/account/basics/about-your-developer-account/) expire after seven days. Back up by day six and renew with the same account and signed bundle ID.
+
+SHA-256 · `Magua-20018.ipa`
+
+```text
+f6bae860f7d0137f555d203280d48ec85fb517405d6bf30788a0b157cda02dd2
+```
 
 ## Manuscripts, backups and models
 

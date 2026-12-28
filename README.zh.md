@@ -10,10 +10,11 @@
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Mac M + Intel · 2.0.0-alpha.5" src="https://img.shields.io/badge/Mac_M_%2B_Intel-2.0.0--alpha.5-99561B?style=flat-square&amp;labelColor=412440"></a>
   <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img alt="Android · 2.0.0-alpha.7" src="https://img.shields.io/badge/Android-2.0.0--alpha.7-855181?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018"><img alt="iPhone · 20018 · 未签名" src="https://img.shields.io/badge/iPhone-20018%20%E6%9C%AA%E7%AD%BE%E5%90%8D-4D5C82?style=flat-square&amp;labelColor=412440"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-855181?style=flat-square&amp;labelColor=412440"></a>
 </p>
 
-<p align="center"><a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><b>各平台下载与校验</b></a> · <a href="https://www.npmjs.com/package/magua-desktop">在电脑上试写</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">反馈</a></p>
+<p align="center"><a href="#downloads"><b>各平台下载与校验</b></a> · <a href="#iphone-20018">iPhone 安装教程</a> · <a href="https://www.npmjs.com/package/magua-desktop">在电脑上试写</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">反馈</a></p>
 
 [角色对话](#demo-chat) · [日常 Agent](#demo-agent) · [跨应用操作](#demo-boat) · [时钟和日历](#demo-phone) · [写作 Agent](#demo-book) · [同人和创造](#demo-studio) · [长篇小说](#demo-novel)
 
@@ -99,6 +100,8 @@ BoatLab 是独立的测试应用，班次为模拟数据。操作引导只支持
 
 试写使用本机 48321 端口。资料只保存在当前浏览器，和安装版分开。清理站点数据前先导出。官网暂时关闭。
 
+<a id="downloads"></a>
+
 ## 下载与安装 · 公开测试
 
 | 平台 | 版本 | 安装前请留意 |
@@ -107,13 +110,35 @@ BoatLab 是独立的测试应用，班次为模拟数据。操作引导只支持
 | Mac · Apple Silicon | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | macOS 13+，未公证。 |
 | Mac · Intel | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | macOS 13+，未公证。 |
 | Android 8.0+ | [2.0.0-alpha.7](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk) | APK，测试签名。 |
-| iPhone | 暂无公开安装包 | 网页试写暂停，保留已有资料。 |
+| iPhone · iOS 16+ | [2.0.0 (20018) · IPA](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) | 未签名，需电脑[个人签名安装](#iphone-20018)。[发行说明与校验](https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018)。 |
 
 在 Windows 或安卓写几句，退出再打开。也可以添加角色好友，试试私聊记忆、自制表情和群聊。**公开账号同步尚未开放**，请保留旧版和备份。
 
-安装前请按[发行说明](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7)核对 SHA-256。若系统拦截安装，请保留防护并反馈。
+Windows、Mac 和 Android 安装前请按[发行说明](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7)核对 SHA-256。若系统拦截安装，请保留防护并反馈。
 
-也可以用 [npm 下载工具](https://www.npmjs.com/package/magua-desktop)。在 Node.js 20 或更新版本上运行 `npx magua-desktop@latest`，将对应的安装包下载到当前目录并校验 SHA-256。工具不会自动安装。
+电脑和 Android 安装包也可以用 [npm 下载工具](https://www.npmjs.com/package/magua-desktop)。在 Node.js 20 或更新版本上运行 `npx magua-desktop@latest`，将对应的安装包下载到当前目录并校验 SHA-256。工具不会自动安装。
+
+<a id="iphone-20018"></a>
+
+### iPhone 个人签名安装 · 20018
+
+**iOS 16 及以上 · 未签名 IPA · 个人试用。** 20018 基于 `sync-novel-24`，与首页演示的 `sync-novel-28` 有差异。书稿默认保存在本机，公网账号同步未开放。
+
+[下载 Magua-20018.ipa](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) · 离线教程 [中文](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018-zh.html) / [English](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018-en.html) · [校验文件](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/SHA256SUMS.txt)
+
+**已有旧版先备份。** 导出并试读重要书稿、恢复稿和角色资料，保留原应用。沿用原签名身份和签名后的应用标识。若无法确认，或工具要求卸载、改标识、撤销证书或安装第二份，请取消。真机覆盖和续签尚未验证。
+
+1. 在 Windows 下载 IPA，保持原文件。在下载目录打开 PowerShell，运行 `Get-FileHash .\Magua-20018.ipa -Algorithm SHA256`，与下方校验值逐位比对。不一致就停止。
+2. 按 [iloader 官网](https://iloader.app/)说明准备 iTunes 和 [iloader 桌面版](https://github.com/nab138/iloader/releases)。用 USB 数据线连接并解锁 iPhone，只信任自己的电脑，在工具中核对设备。
+3. iloader 是第三方签名工具。确认愿意使用后，在本机用自己的 Apple 账户登录，点「快捷安装 → 导入 IPA」，选择 `Magua-20018.ipa`。不要分享密码、验证码或配对文件。
+4. 如有提示，在「设置 → 通用 → VPN 与设备管理」只信任自己的签名账户。按需在「设置 → 隐私与安全性」开启[开发者模式](https://developer.apple.com/documentation/xcode/enabling-developer-mode-on-a-device)，重启后确认。此模式会降低部分安全保护，仅在测试设备上使用。
+5. 首次安装用虚构章节试写，等到「已存本机」，退出再打开核对。升级先检查原有资料。[免费个人签名](https://developer.apple.com/help/account/basics/about-your-developer-account/)的描述文件自签发起有效 7 天，建议第 6 天备份，再用同一账户和应用标识续签。
+
+SHA-256 · `Magua-20018.ipa`
+
+```text
+f6bae860f7d0137f555d203280d48ec85fb517405d6bf30788a0b157cda02dd2
+```
 
 ## 书稿、备份与模型
 
