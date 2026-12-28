@@ -23,9 +23,11 @@ In chapter three, the master fought with his right hand and taught with his left
 
 **Sheathe the sword early.** “Teach someone else.”　**Switch hands too.** “After you, Master.”
 
-[![Web demo showing the two drafts, an edit and how to undo an accepted change.](assets/magua-en.gif)](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7)
+![The writer searches for “left hand” on desktop and finds the clue in chapter three. On Android the student switches hands too. On iPhone the writer restores the version where he sheathes his sword.](assets/magua-en.gif)
 
-The animation shows two ways to revise the same line. To try writing locally with Node.js 20+, run `npx magua-desktop@2.0.0-alpha.7 --preview` and open the printed address in a browser. Create a novel, write a few lines, refresh and reopen it from the shelf. Press Ctrl+C to stop.
+**Development preview · `sync-novel-28`**. The desktop, Android and iPhone interfaces run separately in a browser with the same sample chapter. Public downloads differ. The demo uses no live sync.
+
+To try the public preview locally with Node.js 20+, run `npx magua-desktop@2.0.0-alpha.7 --preview` and open the printed address in a browser. Create a novel, write a few lines, refresh and reopen it from the shelf. Press Ctrl+C to stop.
 
 The preview uses port 48321 on this computer. Browser data is separate from installed apps. Export before clearing site data. The website is temporarily offline.
 
