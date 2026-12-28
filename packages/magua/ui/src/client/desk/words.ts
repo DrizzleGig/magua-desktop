@@ -31,6 +31,8 @@ const words = {
   'nextPart':['下一段','Next'],
   'wholeChapter':['显示整章','Show full chapter'],
   'compareParts':['分段对照','Compare by section'],
+  'diskUnverified':['正在核实已保存版本。你可以先导出当前编辑稿。','Checking the saved version. You can export your edits now.'],
+  'checkProposal':['核对完整提案','Check full proposal'],
   'editPage':['编辑本段','Edit this section'],
   'savePage':['保存本段','Save section'],
   'restorePage':['恢复本段草稿','Recover section draft'],

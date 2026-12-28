@@ -649,9 +649,19 @@ async function encodePiece(text: string): Promise<string> {
 // History scans share decoded text only after comparing the actual encoded bytes.
 type DecodedPieces = Map<string, { encodedHash: string; text: string }>
 
-async function pieceCopy(file: string, piece: Piece, cache?: DecodedPieces): Promise<string | undefined> {
+// A second chapter may borrow compressed bytes, never another whole
+// decoded chapter. Only the segmented writer can populate this bounded map.
+type EditorBlocks = Map<string, { stamp: string; checked: number; encoded: string }>
+
+function recentBlock(entries: EditorBlocks | undefined, file: string, stamp: string | undefined) {
+  const item = stamp && entries?.get(file)
+  if (item && item.stamp === stamp && performance.now() - item.checked < 30000) return item
+  return undefined
+}
+
+async function pieceCopy(file: string, piece: Piece, cache?: DecodedPieces, encoded?: string): Promise<string | undefined> {
   try {
-    const value = await readJson(file)
+    const value = encoded ?? await readJson(file)
     if (typeof value !== 'string' || value.length > 4 * PIECE_SIZE) return
     const hit = cache?.get(piece.hash)
     const encodedHash = cache ? hashContent(value) : ''
@@ -674,7 +684,8 @@ async function pieceCopy(file: string, piece: Piece, cache?: DecodedPieces): Pro
 
 const openedPieces = new WeakMap<PackedText, EditHead['stamps']>()
 
-async function expandProse(value: unknown, directory: string, cache?: DecodedPieces, capture = false): Promise<unknown> {
+async function expandProse(value: unknown, directory: string, cache?: DecodedPieces, capture = false,
+  preview?: PagePrefix, editor?: EditorBlocks): Promise<unknown> {
   if (!isRecord(value) || typeof value.content === 'string') return value
   const packed = value.content
   if (!isPacked(packed)) throw damaged()
@@ -690,9 +701,15 @@ async function expandProse(value: unknown, directory: string, cache?: DecodedPie
       const path = join(directory, 'blocks', piece.hash)
       const checked = performance.now()
       const stamp = stamps && await pieceStamp(path + '.a').catch(() => undefined)
-      const first = await pieceCopy(path + '.a', piece, cache)
+      // Only a live editor may borrow a page writer's checked blocks.
+      // Verify every file and the assembled chapter. Recovery never uses it.
+      const recent = stamp && preview && checked - preview.checked < 30000 && preview.stamps.get(piece.hash) === stamp
+        ? preview.chunks.get(piece.hash) : undefined
+      const block = recentBlock(editor, path + '.a', stamp)
+      const first = recent ?? await pieceCopy(path + '.a', piece, cache, block?.encoded)
       if (first !== undefined) {
-        if (stamp) stamps?.set(piece.hash, { stamp, checked })
+        const verified = recent !== undefined && preview ? preview.checked : block?.checked ?? checked
+        if (stamp) stamps?.set(piece.hash, { stamp, checked: verified })
         return first
       }
       const second = await pieceCopy(path + '.b', piece, cache)
@@ -801,6 +818,176 @@ async function checkedEditHead(raw: unknown, directory: string, head: EditHead):
   return chapter
 }
 
+// The durable format still requires both whole-text hashes. Feed them verified
+// pieces, keeping a dangling high surrogate for UTF-8 across a physical cut.
+class ProseScan {
+  private units = createHash('sha256')
+  private utf8 = createHash('sha256')
+  private carry = ''
+  words = 0
+
+  push(text: string): void {
+    if (!text.length) return
+    this.units.update(text, 'utf16le')
+    this.words += countWords(text)
+    if (this.carry && (text.charCodeAt(0) & 0xfc00) === 0xdc00) this.words--
+    const chunk = this.carry + text
+    this.carry = (chunk.charCodeAt(chunk.length - 1) & 0xfc00) === 0xd800 ? chunk.slice(-1) : ''
+    this.utf8.update(this.carry ? chunk.slice(0, -1) : chunk, 'utf8')
+  }
+
+  fork(): ProseScan {
+    const copy = new ProseScan()
+    copy.units = this.units.copy()
+    copy.utf8 = this.utf8.copy()
+    copy.carry = this.carry
+    copy.words = this.words
+    return copy
+  }
+
+  finish() {
+    return { hash: this.units.digest('hex'), digest: this.utf8.update(this.carry, 'utf8').digest('hex'), words: this.words }
+  }
+}
+
+interface PagePrefix {
+  file: string
+  revision: number
+  layout: PackedText
+  end: number
+  checked: number
+  stamps: Map<string, string>
+  chunks: Map<string, string>
+  scan: ProseScan
+  verified: ReturnType<ProseScan['finish']>
+}
+
+// Newly converted pages reuse only primary files published by this writer.
+// Copy each slice so replacing a block cannot retain its whole former chapter.
+const publishedBlocks = new WeakMap<Piece, { stamp: string; checked: number }>()
+
+function conversionView(file: string, chapter: Chapter, layout: PackedText, digest: string): PagePrefix | undefined {
+  if (layout.length > 5 * 1024 * 1024 || layout.pieces.length > 64) return
+  const stamps = new Map<string, string>()
+  const chunks = new Map<string, string>()
+  let checked = performance.now(), start = 0
+  for (const piece of layout.pieces) {
+    const identity = publishedBlocks.get(piece)
+    if (identity) {
+      const text = chapter.content.slice(start, start + piece.size)
+      chunks.set(piece.hash, Buffer.from(text, 'utf16le').toString('utf16le'))
+      stamps.set(piece.hash, identity.stamp)
+      checked = Math.min(checked, identity.checked)
+    }
+    start += piece.size
+  }
+  if (!chunks.size) return
+  return { file, revision: chapter.revision, layout, end: 0, checked, stamps, chunks, scan: new ProseScan(),
+    verified: { hash: layout.hash, digest, words: chapter.wordCount } }
+}
+
+async function prefixIntact(directory: string, prefix: PagePrefix): Promise<boolean> {
+  if (performance.now() - prefix.checked >= 30000) return false
+  const entries = [...prefix.stamps]
+  for (let i = 0; i < entries.length; i += 8) {
+    const checks = await Promise.all(entries.slice(i, i + 8).map(async ([hash, expected]) =>
+      await pieceStamp(join(directory, 'blocks', hash + '.a')).catch(() => undefined) === expected))
+    if (checks.includes(false)) return false
+  }
+  return true
+}
+
+// A packed edit never installs a partial Chapter or expands the entire text.
+// Reuse a matching hash prefix and at most 5 Mi UTF-16 units of individually
+// verified blocks. Never join the cache into a chapter or use it on recovery.
+async function rewriteSection(directory: string, file: string, layout: PackedText, page: PageEdit, editor: EditorBlocks, previous?: PagePrefix) {
+  const { index, start, end, text } = page
+  const total = layout.length
+  if (layout.hash !== page.tag || !Number.isSafeInteger(index) || index < 0 || index * pageWidth >= total ||
+      typeof text !== 'string' || text.length > 65536) throw damaged()
+  const from = Math.max(0, index * pageWidth - pageEdge)
+  const until = Math.min(total, (index + 1) * pageWidth + pageEdge)
+  const pieces = layout.pieces
+  let left = 0, offset = 0
+  while (left < pieces.length && offset + pieces[left]!.size <= from) offset += pieces[left++]!.size
+  let right = left, limit = offset
+  while (limit < until) limit += pieces[right++]!.size
+  const warm = previous && previous.file === file && previous.revision === page.baseRevision &&
+    isDeepStrictEqual(previous.layout, layout) && await prefixIntact(directory, previous) ? previous : undefined
+  const reusable = warm && warm.end === left ? warm : undefined
+  let checked = warm?.checked ?? performance.now()
+  const small = total <= 5 * 1024 * 1024 && pieces.length <= 64
+  const stamps = new Map<string, string>()
+  const chunks = new Map<string, string>()
+  // Only retain entries still named by the current layout. The age is never
+  // extended across saves. A changed stamp discards the entire previous view.
+  if (warm) {
+    for (let i = 0; i < pieces.length; i++) {
+      const piece = pieces[i]!
+      const stamp = warm.stamps.get(piece.hash)
+      if (!stamp) continue
+      if (small || i < left) stamps.set(piece.hash, stamp)
+      const prior = small && warm.chunks.get(piece.hash)
+      if (prior && prior.length === piece.size) chunks.set(piece.hash, prior)
+    }
+  }
+  const read = async (piece: Piece, remember: boolean) => {
+    const path = join(directory, 'blocks', piece.hash)
+    const hit = chunks.get(piece.hash)
+    if (hit !== undefined && hit.length === piece.size) return hit
+    const stamp = (remember || small) && await pieceStamp(path + '.a').catch(() => undefined)
+    const block = recentBlock(editor, path + '.a', stamp || undefined)
+    if (block) checked = Math.min(checked, block.checked)
+    const value = await pieceCopy(path + '.a', piece, undefined, block?.encoded)
+    if (value !== undefined) {
+      if (stamp) {
+        stamps.set(piece.hash, stamp)
+        if (small) chunks.set(piece.hash, value)
+      }
+      return value
+    }
+    const other = await pieceCopy(path + '.b', piece)
+    if (other === undefined) throw damaged()
+    await writeJson(path + '.a', await encodePiece(other), true)
+    return other
+  }
+  const scan = async (begin: number, finish: number, old: ProseScan, next?: ProseScan, remember = false) => {
+    for (let i = begin; i < finish; i += 4) {
+      const group = pieces.slice(i, Math.min(finish, i + 4))
+      for (const value of await Promise.all(group.map(piece => read(piece, remember && left <= 128)))) {
+        old.push(value)
+        next?.push(value)
+      }
+    }
+  }
+  let middle = ''
+  for (const piece of pieces.slice(left, right)) middle += await read(piece, false)
+  if (start !== pageCut(middle, offset, total, index * pageWidth) ||
+      end !== pageCut(middle, offset, total, (index + 1) * pageWidth)) throw damaged()
+  const replacement = middle.slice(0, start - offset) + text + middle.slice(end - offset)
+  const prefix = reusable?.scan ?? new ProseScan()
+  if (!reusable) await scan(0, left, prefix, undefined, true)
+  // The last successful publish already calculated both old hashes. Skip the
+  // duplicate pass only on the identical verified layout. Every suffix block
+  // still has its stamp or contents verified while computing the new hashes.
+  const old = warm ? undefined : prefix.fork()
+  const next = prefix.fork()
+  old?.push(middle)
+  next.push(replacement)
+  if (old) await scan(right, pieces.length, old, next)
+  else await scan(right, pieces.length, next)
+  const before = warm?.verified ?? old!.finish(), after = next.finish()
+  if (before.hash !== layout.hash) throw damaged()
+  const local = { ...layout, hash: pieceHash(middle), length: middle.length, pieces: pieces.slice(left, right) }
+  const written = await persistProse(directory, replacement, local, middle, undefined, editor)
+  const packed = { ...layout, hash: after.hash, length: total + replacement.length - middle.length,
+    pieces: [...pieces.slice(0, left), ...written.pieces, ...pieces.slice(right)] }
+  if (!isPacked(packed)) throw damaged()
+  const cache = (left > 0 || small) && left <= 128 && pieces.slice(0, left).every(piece => stamps.has(piece.hash))
+    ? { file, revision: page.baseRevision, layout, end: left, checked, stamps, chunks, scan: prefix, verified: after } : undefined
+  return { packed, before, after, cache, echo: replacement.slice(start - offset, start - offset + text.length) }
+}
+
 interface ConversionPreparation {
   start?: () => void
   file: string
@@ -835,6 +1022,7 @@ async function persistProse(
   previous?: PackedText,
   prior?: string,
   prepared?: ReadonlyMap<string, string>,
+  editor?: EditorBlocks,
 ): Promise<PackedText> {
   const root = join(directory, 'blocks')
   const fresh = await mkdir(root, { recursive: true }) !== undefined
@@ -943,9 +1131,15 @@ async function persistProse(
     // The key was recomputed from the current on-disk base. Never use
     // offsets or revision alone to select speculative compressed bytes.
     const encoded = prepared?.get(piece.hash) ?? await encodePiece(text)
-    const copies = await Promise.allSettled(targets.map(file => writeJson(file, encoded, true)))
+    const copies = await Promise.allSettled(targets.map(file =>
+      writeJson(file, encoded, true, editor && file === files[0] ? piece : undefined)))
     for (const result of copies) if (result.status === 'rejected') throw result.reason
     if (targets.includes(files[0]!)) writtenPieces.set(piece, hashContent(encoded))
+    const identity = publishedBlocks.get(piece)
+    if (editor && identity && encoded.length <= 8192) {
+      if (editor.size >= 128) editor.delete(editor.keys().next().value!)
+      editor.set(files[0]!, { ...identity, encoded })
+    }
   }
   // Three workers, at most six durable writes. Drain every in-flight
   // operation before releasing the lock, even on a partial ENOSPC.
@@ -1013,7 +1207,7 @@ async function readJson(path: string, missing: unknown = null): Promise<unknown>
   }
 }
 
-async function writeJson(path: string, value: unknown, durable = false): Promise<void> {
+async function writeJson(path: string, value: unknown, durable = false, block?: Piece): Promise<void> {
   const temporary = `${path}.${randomUUID()}.tmp`
   const file = await openFile(temporary, 'wx')
   try {
@@ -1028,6 +1222,9 @@ async function writeJson(path: string, value: unknown, durable = false): Promise
     await rm(temporary, { force: true }).catch(() => undefined)
     throw error
   }
+  // Bind the primary to the fsynced temporary file. A rename can change
+  // ctime, but must not change device, inode, size, birth time or mtime.
+  const before = block && await pieceStamp(temporary).catch(() => undefined)
   // Windows readers that omit FILE_SHARE_DELETE can briefly block replacement.
   // Keep the same temporary file, journal, and writer lock throughout. Never
   // remove the destination, replay the edit, or report success before rename.
@@ -1035,14 +1232,130 @@ async function writeJson(path: string, value: unknown, durable = false): Promise
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(temporary, path)
+      if (block && before) {
+        const stamp = await pieceStamp(path).catch(() => undefined)
+        const stable = (key: string) => {
+          const [device, inode, size, birth, , modified] = key.split(':')
+          return [device, inode, size, birth, modified].join(':')
+        }
+        if (stamp && stable(before) === stable(stamp)) publishedBlocks.set(block, { stamp, checked: performance.now() })
+      }
       return
     } catch (error) {
+      // A failed directory update can run out of metadata space even
+      // after fsync. The destination and the recovery journal must survive.
+      if (isRecord(error) && (error.code === 'ENOSPC' || error.code === 'EDQUOT')) {
+        await rm(temporary, { force: true }).catch(() => undefined)
+        throw error
+      }
       const delay = backoff[attempt]
       if (process.platform !== 'win32' || delay === undefined || !isRecord(error) ||
           (error.code !== 'EPERM' && error.code !== 'EBUSY' && error.code !== 'EACCES')) throw error
       await new Promise<void>(resolve => setTimeout(resolve, delay))
     }
   }
+}
+
+// JSON remains the only authoritative draft for old clients, backup and adoption.
+// These byte ranges address the escaped text *in that file*, never a second copy.
+// A missing range table or an unreliable file identity costs a cold read only.
+type ProposalRange = { start: number; end: number; offset: number; bytes: number; hash: string }
+interface ProposalMap {
+  version: 1
+  stamp: string
+  bookId: string
+  chapterId: string
+  id: string
+  baseRevision: number
+  createdAt: string
+  status: string
+  size: number
+  tag: string
+  ranges: ProposalRange[]
+}
+
+function describeProposal(item: DraftFile) {
+  return { bookId: item.bookId, chapterId: item.chapterId, id: item.id,
+    baseRevision: item.baseRevision, status: item.status, createdAt: item.createdAt,
+    size: item.content.length, tag: pieceHash(item.content) }
+}
+
+async function indexProposal(file: string, item: DraftFile, stamp: string, source?: string) {
+  const total = item.content.length
+  if (total < pageWidth || total > pageWidth * 8192) return
+  // Nested evidence is indented more deeply. Match only the top-level JSON property.
+  const marker = '\n  "content": "'
+  const encoded = source ?? JSON.stringify({ ...item, content: '' }, null, 2)
+  const at = encoded.indexOf(marker)
+  if (at < 0) return
+  let cursor = at + marker.length
+  let offset = Buffer.byteLength(encoded.slice(0, cursor))
+  const ranges: ProposalRange[] = []
+  for (let start = 0, index = 1; start < total; index++) {
+    const end = pageCut(item.content, 0, total, index * pageWidth)
+    if (end <= start || end - start > pageWidth + pageEdge) return
+    const text = item.content.slice(start, end)
+    const part = JSON.stringify(text).slice(1, -1)
+    if (source && !source.startsWith(part, cursor)) return
+    const bytes = Buffer.byteLength(part)
+    ranges.push({ start, end, offset, bytes, hash: pieceHash(text) })
+    start = end
+    cursor += part.length
+    offset += bytes
+  }
+  if (source && source[cursor] !== '"') return
+  if (stamp !== await pieceStamp(file)) return
+  const data: ProposalMap = { version: 1, stamp, ...describeProposal(item), ranges }
+  await writeJson(file + '.ranges', { data, check: hashContent(JSON.stringify(data)) })
+}
+
+async function saveProposal(file: string, draft: DraftFile, durable = false) {
+  await writeJson(file, draft, durable)
+  if (draft.content.length < pageWidth) return
+  // A failed optional index cannot turn an already committed proposal into a failed save.
+  try {
+    const stamp = await pieceStamp(file)
+    if (stamp) await indexProposal(file, draft, stamp)
+  } catch { /* low space or unsupported volume: authoritative JSON is still complete */ }
+}
+
+async function cachedProposal(file: string, bookId: string, id: string): Promise<ProposalMap | undefined> {
+  try {
+    const meta = await lstat(file + '.ranges')
+    if (!meta.isFile() || meta.size > 3 * 1024 * 1024 || meta.nlink !== 1) return
+    const value = await readJson(file + '.ranges')
+    if (!isRecord(value) || !isRecord(value.data)) return
+    const data = value.data
+    if (data.version !== 1 || data.bookId !== bookId || data.id !== id ||
+        typeof data.stamp !== 'string' || !Array.isArray(data.ranges) ||
+        typeof data.size !== 'number' || !Number.isSafeInteger(data.size) || data.size < pageWidth ||
+        data.ranges.length !== Math.ceil(data.size / pageWidth) || typeof data.tag !== 'string' ||
+        !isDraft({ ...data, content: '' }) || value.check !== hashContent(JSON.stringify(data)) ||
+        data.stamp !== await pieceStamp(file)) return
+    return data as unknown as ProposalMap
+  } catch { return }
+}
+
+async function readProposalRange(file: string, info: ProposalMap, index: number) {
+  const range = info.ranges[index]
+  if (!range) throw damaged()
+  const { start, end, offset, bytes, hash } = range
+  if (![start, end, offset, bytes].every(Number.isSafeInteger) || offset < 0 || bytes <= 0 ||
+      bytes > 6 * (pageWidth + pageEdge) || start < 0 || end <= start || end > info.size ||
+      end - start > pageWidth + pageEdge || Math.abs(start - index * pageWidth) > pageEdge) throw damaged()
+  const fileHandle = await openFile(file, 'r')
+  try {
+    const raw = Buffer.allocUnsafe(bytes)
+    for (let n = 0; n < bytes;) {
+      const chunk = await fileHandle.read(raw, n, bytes - n, offset + n)
+      if (!chunk.bytesRead) throw damaged()
+      n += chunk.bytesRead
+    }
+    const text: unknown = JSON.parse('"' + raw.toString('utf8') + '"')
+    if (typeof text !== 'string' || text.length !== end - start || pieceHash(text) !== hash ||
+        info.stamp !== await pieceStamp(file)) throw damaged()
+    return { start, end, text }
+  } finally { await fileHandle.close() }
 }
 
 /** Compact local timestamp for a backup file name. */
@@ -1425,7 +1738,9 @@ export class NovelLibrary {
   private async inspectChapter(bookId: string, chapterId: string, history = false): Promise<Chapter> {
     const book = await this.requireBook(bookId)
     const file = this.chapterFile(bookId, chapterId)
-    const fresh = () => this.readBookChapter(book, chapterId, undefined, !history)
+    const preview = history ? undefined : this.pagePrefix
+    const fresh = () => this.readBookChapter(book, chapterId, undefined, !history, undefined, preview,
+      history ? undefined : this.editorBlocks)
     if (!book.chapterIds.includes(chapterId)) return fresh()
     const stamp = async () => {
       const s = await stat(file, { bigint: true }).catch(() => undefined)
@@ -1436,15 +1751,18 @@ export class NovelLibrary {
     const previous = this.inspection
     if (key && previous?.file === file && previous.stamp === key) {
       const chapter = await previous.result
-      // History, undo and redo may overlap on the same immutable head. A packed
+      // Simultaneous editors or history views can join one in-flight head. A packed
       // entry is removed as soon as it resolves. Only readers that already
       // joined this in-flight inspection can use it. Never reuse a finished
       // result for packed prose or trust the manifest stamp on a later call.
-      const joinedHistory = history && previous.history && layouts.has(chapter)
+      const layout = layouts.get(chapter)
+      const joined = previous.history === history && !!layout
       // A replacement during the first read invalidates its followers too.
-      if (key !== await stamp() || (!joinedHistory && previous !== this.inspection) ||
+      if (key !== await stamp() || (!joined && previous !== this.inspection) ||
           Object.values(chapter).some(value => value !== null && typeof value === 'object')) return fresh()
-      return { ...chapter }
+      const copy = { ...chapter }
+      if (layout) layouts.set(copy, layout)
+      return copy
     }
     clearTimeout(previous?.timer)
     this.inspection = undefined
@@ -1453,7 +1771,15 @@ export class NovelLibrary {
     this.inspection = entry
     try {
       const chapter = await entry.result
-      if (layouts.has(chapter) || Object.values(chapter).some(value => value !== null && typeof value === 'object') ||
+      const packed = layouts.get(chapter)
+      if (packed) {
+        // Never expose the promise's mutable result to a caller before a
+        // follower has copied it. Retain the write validator on both copies.
+        const copy = { ...chapter }
+        layouts.set(copy, packed)
+        return copy
+      }
+      if (Object.values(chapter).some(value => value !== null && typeof value === 'object') ||
           key !== await stamp() || this.inspection !== entry) return chapter
       entry.timer = setTimeout(() => {
         if (this.inspection === entry) this.inspection = undefined
@@ -1501,6 +1827,20 @@ export class NovelLibrary {
   }
 
   private editHead: EditHead | undefined
+  private readonly editorBlocks: EditorBlocks = new Map()
+  private pagePrefix: PagePrefix | undefined
+  private pageExpiry?: ReturnType<typeof setTimeout>
+
+  private rememberPage(view?: PagePrefix): void {
+    clearTimeout(this.pageExpiry)
+    this.pagePrefix = view
+    if (!view) return
+    const remaining = Math.max(0, 30000 - (performance.now() - view.checked))
+    this.pageExpiry = setTimeout(() => {
+      if (this.pagePrefix === view) this.pagePrefix = undefined
+    }, remaining)
+    this.pageExpiry.unref()
+  }
   private piecesUntil?: ReturnType<typeof setTimeout>
 
   private rememberEdit(head: EditHead): void {
@@ -1614,14 +1954,18 @@ export class NovelLibrary {
   }
 
   /** Reuse the same book snapshot for every member of a whole-book scan. */
-  private async readBookChapter(book: Book, chapterId: string, head?: EditHead, capture = false): Promise<Chapter> {
+  private async readBookChapter(book: Book, chapterId: string, head?: EditHead, capture = false,
+    locked?: { raw: unknown }, preview?: PagePrefix, editor?: EditorBlocks): Promise<Chapter> {
     const bookId = book.id
     const file = this.chapterFile(bookId, chapterId)
-    const raw = book.chapterIds.includes(chapterId) ? await readJson(file) : null
+    let raw: unknown = null
+    if (book.chapterIds.includes(chapterId)) raw = locked ? locked.raw : await readJson(file)
     const directory = this.snapshotsDir(bookId, chapterId)
     const warm = head && head.file === file
       ? await checkedEditHead(raw, directory, head) : undefined
-    const value = warm ?? await expandProse(raw, directory, undefined, capture)
+    const recent = preview && preview.file === file && isRecord(raw) && raw.revision === preview.revision &&
+      isDeepStrictEqual(preview.layout, raw.content) ? preview : undefined
+    const value = warm ?? await expandProse(raw, directory, undefined, capture, recent, editor)
     if (value === null || !isChapter(value) || value.bookId !== bookId || value.id !== chapterId) {
       throw new NovelNotFoundError('CHAPTER_NOT_FOUND', `Chapter ${chapterId} does not exist in book ${bookId}`)
     }
@@ -1714,7 +2058,7 @@ export class NovelLibrary {
   }
 
   private async publishDraft(draft: DraftFile): Promise<Draft> {
-    await writeJson(this.draftFile(draft.bookId, draft.id), draft)
+    await saveProposal(this.draftFile(draft.bookId, draft.id), draft)
     this.reviewsChanged(draft.bookId, draft.chapterId)
     return publicDraft(draft)
   }
@@ -2624,7 +2968,7 @@ export class NovelLibrary {
       })
     this.checkedDrafts(target, drafts, records)
     if (drafts.length) await mkdir(join(this.bookDir(bookId), 'drafts'), { recursive: true })
-    for (const draft of drafts) await writeJson(this.draftFile(bookId, draft.id), draft)
+    for (const draft of drafts) await saveProposal(this.draftFile(bookId, draft.id), draft)
     if (records.length > 0) {
       await mkdir(dirname(this.revisionFile(bookId, chapterId)), { recursive: true })
       await writeFile(
@@ -3033,6 +3377,7 @@ export class NovelLibrary {
       for (const draft of await this.readDraftFiles(bookId, chapterId)) {
         const file = this.draftFile(bookId, draft.id)
         if (await this.exists(file)) await rename(file, join(trash, 'drafts', `${draft.id}.json`))
+        await rm(file + '.ranges', { force: true }).catch(() => undefined)
       }
       await writeJson(join(trash, 'sidecar.json'), await this.collectChapterSidecar(bookId, chapterId))
       await this.pruneChapterEntries(this.commentsFile(bookId), chapterId)
@@ -3645,23 +3990,67 @@ export class NovelLibrary {
   /** Save one verified page through the regular author journal and undo path. */
   async writeChapterPage(bookId: string, chapterId: string, input: PageEdit) {
     const page = { ...input }
-    const saved = await this.writeProse(bookId, chapterId,
-      { source: 'author', baseRevision: page.baseRevision, page })
-    const { content, ...chapter } = saved
-    return { chapter, start: page.start, text: content.slice(page.start, page.start + page.text.length) }
+    assertSafeId(chapterId, 'chapterId')
+    return this.withSettledBook(bookId, async () => {
+      const book = await this.requireBook(bookId)
+      if (!book.chapterIds.includes(chapterId)) throw damaged()
+      const file = this.chapterFile(bookId, chapterId)
+      const plan = this.conversion
+      if (plan?.file === file && plan.revision === page.baseRevision) plan.start?.()
+      const raw = await readJson(file)
+      // Reuse only this lock's fresh disk image. A page preview is never a
+      // save baseline. Fragmented manifests still use the rebalancing path.
+      if (!isRecord(raw) || !isPacked(raw.content) || raw.content.pieces.length > MAX_PIECES - 6) {
+        this.rememberPage()
+        const saved = await this.writeProse(bookId, chapterId,
+          { source: 'author', baseRevision: page.baseRevision, page }, { book, raw })
+        const { content, ...chapter } = saved
+        return { chapter, start: page.start, text: content.slice(page.start, page.start + page.text.length) }
+      }
+      const { content, ...metadata } = raw
+      const head = { ...metadata, content: '' }
+      if (!isChapter(head) || head.bookId !== bookId || head.id !== chapterId) throw damaged()
+      if (head.revision !== page.baseRevision) throw new NovelConflictError('Reopen this page', head.revision)
+      const dir = this.snapshotsDir(bookId, chapterId)
+      const previous = this.pagePrefix
+      this.rememberPage()
+      this.editHead = undefined
+      const change = await rewriteSection(dir, file, content, page, this.editorBlocks, previous)
+      const revision = head.revision + 1
+      const at = nextTimestamp(book.updatedAt, head.updatedAt)
+      const { content: _, ...meta } = head
+      const chapter = { ...meta, revision, updatedAt: at, wordCount: change.after.words }
+      const record: RevisionRecord = { bookId, chapterId, revision, at, source: 'author',
+        previousContentHash: change.before.digest, contentHash: change.after.digest }
+      const nextBook = { ...book, updatedAt: at, wordCount: Math.max(0, book.wordCount - head.wordCount + chapter.wordCount) }
+      const published = { ...chapter, content: change.packed }
+      await writeJson(this.authorSnapshotFile(bookId, chapterId, revision), {
+        version: 1, bookId, chapterId, revision, at, content, contentHash: change.before.digest,
+      }, true)
+      await writeJson(this.journalFile(bookId), { version: 3, chapter: published, book: nextBook, revision: record }, true)
+      try {
+        await this.publishProse(nextBook, record, published, false)
+      } catch (failure) {
+        const result = await this.recoverJournal(bookId).catch(() => undefined)
+        if (result?.revision !== revision || result.id !== chapterId || pieceHash(result.content) !== change.packed.hash) throw failure
+      }
+      if (change.cache) this.rememberPage({ ...change.cache, layout: change.packed, revision })
+      return { chapter, start: page.start, text: change.echo }
+    })
   }
 
   private async writeProse(bookId: string, chapterId: string,
     input: WriteChapterInput | { source: 'author'; baseRevision: number; edit: AuthorEdit }
-      | { source: 'author'; baseRevision: number; page: PageEdit }): Promise<Chapter> {
+      | { source: 'author'; baseRevision: number; page: PageEdit },
+    locked?: { book: BookFile; raw: unknown }): Promise<Chapter> {
     // Capture primitives before waiting for the lock. The caller may reuse a
     // pending autosave request while compression or journal publication runs.
     const { source, baseRevision } = input
     const full = 'content' in input ? input.content : undefined
     const page = 'page' in input && !('content' in input) ? input.page : undefined
     const edits = 'edit' in input && !('content' in input) ? input.edit : undefined
-    return this.withSettledBook(bookId, async () => {
-      const book = await this.requireBook(bookId)
+    const save = async () => {
+      const book = locked?.book ?? await this.requireBook(bookId)
       const plan = this.conversion
       if (source === 'author' && plan?.file === this.chapterFile(bookId, chapterId) && plan.revision === baseRevision) {
         // Overlap an immediate save with the mandatory disk read. Never wait
@@ -3672,7 +4061,7 @@ export class NovelLibrary {
       this.editHead = undefined
       let chapter: Chapter
       try {
-        chapter = await this.readBookChapter(book, chapterId, head, source === 'author')
+        chapter = await this.readBookChapter(book, chapterId, head, source === 'author', locked)
       } finally {
         if (this.conversion === plan) this.stopConversion()
       }
@@ -3704,16 +4093,18 @@ export class NovelLibrary {
         if (packed || (chapter.content.length >= PACK_AT && requested.length >= PACK_AT)) {
           const prepared = plan?.file === this.chapterFile(bookId, chapterId) && plan.revision === chapter.revision
             ? plan.encoded : undefined
-          const content = packed ?? await persistProse(dirname(file), chapter.content, undefined, undefined, prepared)
+          const content = packed ?? await persistProse(dirname(file), chapter.content, undefined, undefined,
+            prepared, page ? this.editorBlocks : undefined)
           layouts.set(chapter, content)
           await writeJson(file, { ...snapshot, content }, true)
         } else {
           await writeJson(file, snapshot, compact)
         }
-        return this.commit(book, chapter, requested, source, { authorBase: snapshot, reused })
+        return this.commit(book, chapter, requested, source, { authorBase: snapshot, reused, pageEdit: !!page })
       }
       return this.commit(book, chapter, requested, source)
-    })
+    }
+    return locked ? save() : this.withSettledBook(bookId, save)
   }
 
   /** Commit prose and every derived record through one journaled, forward-recoverable write.
@@ -3735,6 +4126,7 @@ export class NovelLibrary {
     options: {
       draft?: DraftFile
       authorBase?: RevisionSnapshot
+      pageEdit?: boolean
       reused?: EditHead | undefined
       snapshot?: RevisionSnapshot
       undo?: {
@@ -3750,7 +4142,8 @@ export class NovelLibrary {
     const at = nextTimestamp(book.updatedAt, chapter.updatedAt)
     const previousWordCount = chapter.wordCount
     const layout = layouts.get(chapter)
-    const packed = layout && await persistProse(this.snapshotsDir(book.id, chapter.id), content, layout, chapter.content)
+    const packed = layout && await persistProse(this.snapshotsDir(book.id, chapter.id), content, layout, chapter.content,
+      undefined, options.pageEdit ? this.editorBlocks : undefined)
     const revision = chapter.revision + 1
     const next: Chapter = {
       ...chapter,
@@ -3806,7 +4199,15 @@ export class NovelLibrary {
     await writeJson(this.journalFile(book.id), pending, true)
     try {
       const saved = await this.publishCommit(journal, false)
-      if (options.authorBase && packed && content.length <= 8 * 1024 * 1024 && packed.pieces.length <= 128) {
+      if (options.pageEdit && packed) {
+        clearTimeout(this.piecesUntil)
+        // Creating a hint after publication must not turn success into a failed save.
+        try {
+          this.rememberPage(conversionView(this.chapterFile(book.id, chapter.id), saved, packed, record.contentHash))
+        } catch {
+          this.rememberPage()
+        }
+      } else if (options.authorBase && packed && content.length <= 8 * 1024 * 1024 && packed.pieces.length <= 128) {
         this.rememberEdit({
           file: this.chapterFile(book.id, chapter.id), revision, packed, text: content,
           digest: record.contentHash, stamps: options.reused?.stamps ?? (layout && openedPieces.get(layout)) ?? new Map(),
@@ -3875,8 +4276,8 @@ export class NovelLibrary {
     if (!isCommitJournal(journalValue)) {
       throw new NovelError('INVALID_INPUT', `Commit journal for book ${bookId} is invalid`)
     }
-    const recorded = await this.validateReplay(bookId, journalValue)
-    return this.publishCommit(journalValue, recorded)
+    const replay = await this.validateReplay(bookId, journalValue)
+    return this.publishCommit(journalValue, replay.recorded, replay)
   }
 
   /**
@@ -3885,7 +4286,7 @@ export class NovelLibrary {
    * the previous prose or the precise target, with unchanged book membership
    * and metadata. Keep both sides of a conflict for manual recovery.
    */
-  private async validateReplay(bookId: string, journal: CommitJournal): Promise<boolean> {
+  private async validateReplay(bookId: string, journal: CommitJournal) {
     const { chapter, book, revision, snapshot, draft } = journal
     const conflict = new NovelError('INVALID_INPUT', '提交日志与书库记录不一致。已保留日志和现有文件，请先核对作品与章节。')
     if (chapter.bookId !== bookId || book.id !== bookId || revision.bookId !== bookId
@@ -3899,7 +4300,14 @@ export class NovelLibrary {
     // A prose commit changes only these two fields of the book.
     if (!isDeepStrictEqual({ ...stored, wordCount: book.wordCount, updatedAt: book.updatedAt }, book)
       || stored.updatedAt > book.updatedAt) throw conflict
-    if (!isDeepStrictEqual(current, chapter)) {
+    const same = isDeepStrictEqual(current, chapter)
+    // Under disk pressure avoid replacing already durable targets. A
+    // matching revision alone cannot establish either content or layout.
+    const complete = {
+      chapter: same && isDeepStrictEqual(layouts.get(current), layouts.get(chapter)),
+      book: isDeepStrictEqual(stored, book),
+    }
+    if (!same) {
       const projected = {
         ...current, revision: current.revision + 1, content: chapter.content,
         wordCount: chapter.wordCount, updatedAt: chapter.updatedAt,
@@ -3944,27 +4352,32 @@ export class NovelLibrary {
       // A competing edit between validation and repair must never be truncated.
       if (!(await readFile(path)).equals(bytes)) throw conflict
       await appendFile(path, expected.subarray(fragment.length), { flush: true })
-      return true
+      return { ...complete, recorded: true }
     }
     if (tail.length > 1 || (tail.length === 1 && !isDeepStrictEqual(tail[0], revision))) throw conflict
-    return tail.length === 1
+    return { ...complete, recorded: tail.length === 1 }
   }
 
   /** The same ordered publication path serves a new commit and an interrupted one. */
-  private async publishCommit(journal: CommitJournal, recorded: boolean): Promise<Chapter> {
+  private async publishCommit(journal: CommitJournal, recorded: boolean, complete?: { chapter: boolean; book: boolean }): Promise<Chapter> {
     const { chapter, revision, book, snapshot, draft } = journal
     if (snapshot) {
       const file = this.snapshotFile(book.id, chapter.id, snapshot.revision)
       await mkdir(dirname(file), { recursive: true })
       await writeJson(file, storedSnapshot(snapshot), true)
     }
-    await writeJson(this.chapterFile(book.id, chapter.id), preserveLayout(chapter, chapter), true)
+    await this.publishProse(book, revision, preserveLayout(chapter, chapter), recorded, draft, complete)
+    return chapter
+  }
+
+  private async publishProse(book: BookFile, revision: RevisionRecord, chapter: ChapterMeta & { content: string | PackedText },
+    recorded: boolean, draft?: DraftFile, complete?: { chapter: boolean; book: boolean }): Promise<void> {
+    if (!complete?.chapter) await writeJson(this.chapterFile(book.id, chapter.id), chapter, true)
     if (!recorded) await this.appendRevision(revision)
-    await this.saveBook(book)
-    if (draft) await writeJson(this.draftFile(book.id, draft.id), draft, true)
+    if (!complete?.book) await this.saveBook(book)
+    if (draft) await saveProposal(this.draftFile(book.id, draft.id), draft, true)
     await rm(this.journalFile(book.id), { force: true })
     this.reviewsChanged(book.id, chapter.id)
-    return chapter
   }
 
   /**
@@ -4615,6 +5028,69 @@ export class NovelLibrary {
    */
   async listDrafts(bookId: string, chapterId?: string): Promise<Draft[]> {
     return (await this.readDraftFiles(bookId, chapterId)).map(publicDraft)
+  }
+
+  private async checkProposalHead(bookId: string, chapterId: string, revision: number) {
+    assertSafeId(chapterId, 'chapterId')
+    const book = await this.requireBook(bookId)
+    const value = book.chapterIds.includes(chapterId) && await readJson(this.chapterFile(bookId, chapterId))
+    if (!isRecord(value) || value.bookId !== bookId || value.id !== chapterId || value.revision !== revision ||
+        !Number.isSafeInteger(revision) || !isChapter({ ...value, content: '' })) throw damaged()
+  }
+
+  /** A preview is not an authorization to edit. Keep only descriptors between reads. */
+  async proposalIndex(bookId: string, chapterId: string, revision: number) {
+    return this.withPublishedBook(bookId, async () => {
+      await this.checkProposalHead(bookId, chapterId, revision)
+      const folder = join(this.bookDir(bookId), 'drafts')
+      const entries = await readdir(folder).catch((error: unknown) => {
+        if (isRecord(error) && error.code === 'ENOENT') return []
+        throw error
+      })
+      const rows = []
+      for (const name of entries) {
+        if (!name.endsWith('.json')) continue
+        const file = join(folder, name)
+        const cached = await cachedProposal(file, bookId, name.slice(0, -5))
+        if (cached) {
+          if (cached.chapterId === chapterId) {
+            const { id, baseRevision, createdAt, status, size, tag } = cached
+            rows.push({ bookId, chapterId, id, revision, baseRevision, createdAt, status, size, tag })
+          }
+          continue
+        }
+        const stamp = await pieceStamp(file).catch(() => undefined)
+        const source = await readFile(file, 'utf8')
+        const item: unknown = JSON.parse(source)
+        if (!isDraft(item) || item.chapterId !== chapterId) continue
+        if (item.bookId !== bookId || name !== item.id + '.json') throw damaged()
+        if (stamp) await indexProposal(file, item, stamp, source).catch(() => undefined)
+        rows.push({ ...describeProposal(item), revision })
+      }
+      return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    })
+  }
+
+  /** Pin the draft as well as the chapter so two pages cannot contain different versions. */
+  async readProposalPage(bookId: string, chapterId: string, id: string, revision: number, index: number, tag: string) {
+    return this.withPublishedBook(bookId, async () => {
+      await this.checkProposalHead(bookId, chapterId, revision)
+      const file = this.draftFile(bookId, id)
+      if (!Number.isSafeInteger(index) || index < 0) throw damaged()
+      const cached = await cachedProposal(file, bookId, id)
+      if (cached) {
+        if (cached.chapterId !== chapterId || cached.tag !== tag || index * pageWidth >= cached.size) throw damaged()
+        const section = await readProposalRange(file, cached, index).catch(() => undefined)
+        if (section) return { bookId, chapterId, id, revision, index, total: cached.size, tag, ...section }
+      }
+      const item = await this.requireDraft(bookId, id)
+      const total = item.content.length
+      if (item.chapterId !== chapterId || !Number.isSafeInteger(index) || index < 0 ||
+          (index > 0 && index * pageWidth >= total) || pieceHash(item.content) !== tag) throw damaged()
+      const start = pageCut(item.content, 0, total, index * pageWidth)
+      const end = pageCut(item.content, 0, total, (index + 1) * pageWidth)
+      return { bookId, chapterId, id, revision, index, start, end, total, tag, text: item.content.slice(start, end) }
+    })
   }
 
   private async readDraftFiles(bookId: string, chapterId?: string): Promise<DraftFile[]> {

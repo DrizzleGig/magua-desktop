@@ -28,9 +28,49 @@ export async function branchDraft(b:FanficBranch,c:Chapter,edit?:Edit){
   return draft('magua-fanfic-recovery',[b.bookId,b.id,c.id],c,edit)
 }
 
+type PageState={page:HeldPage|undefined;full:boolean}
+type Owner={current:string|undefined}
+interface Pending {
+  tail:Promise<unknown>
+  full?:{revision:number;createdAt:string;text:string;done:Promise<Held|undefined>}
+  page?:{owner:Owner;root:string;createdAt:string;value:HeldPage;done:Promise<PageState>}
+}
+
+// Per manuscript in this workspace. Reads and conditional clears are fences.
+// Never delay the first write or report a queued edit as durable until its
+// strict transaction completes. Other chapters do not wait for this one.
+const writes=new Map<string,Pending>()
+function order<T>(key:string,action:()=>Promise<T>):{entry:Pending;done:Promise<T>}{
+  const before=writes.get(key)
+  const done=before?before.tail.then(action,action):action()
+  const entry:Pending={tail:done}
+  writes.set(key,entry)
+  const release=()=>{if(writes.get(key)===entry)writes.delete(key)}
+  void done.then(release,release)
+  return {entry,done}
+}
+
 /** Each published chapter has its own temporary record in the long-form partition. */
 export function manuscriptDraft(c:Chapter,edit?:Edit){
-  return draft('magua-manuscript-recovery',[c.bookId,c.id],c,edit)
+  const key=[c.bookId,c.id]
+  const id=JSON.stringify(key)
+  const pending=writes.get(id)
+  const write=(value?:Edit)=>draft('magua-manuscript-recovery',key,c,value)
+  if(!pending||!edit||!('put' in edit)||edit.put.length<1_000_000){
+    return order(id,()=>write(edit)).done
+  }
+  const batch=pending.full
+  if(batch&&batch.revision===c.revision&&batch.createdAt===c.createdAt){
+    batch.text=edit.put
+    return batch.done
+  }
+  const {entry,done}=order<Held|undefined>(id,():Promise<Held|undefined>=>{
+    const text:string=entry.full!.text
+    delete entry.full
+    return write({put:text})
+  })
+  entry.full={revision:c.revision,createdAt:c.createdAt,text:edit.put,done}
+  return done
 }
 
 async function draft(name:string,key:string[],c:Chapter,edit?:Edit){
@@ -78,7 +118,33 @@ type Target = Pick<Chapter, 'bookId'|'id'|'createdAt'>
 
 /** A strict transaction serializes page changes and refuses competing tabs.
  * A full-editor recovery always takes precedence over a new page edit. */
-export async function pageJournal(root:string,c:Target,change?:{prior?:string|undefined;next?:HeldPage}){
+export function pageJournal(root:string,c:Target,change?:{prior?:string|undefined;next?:HeldPage},owner?:Owner):Promise<PageState>{
+  const id=JSON.stringify([c.bookId,c.id])
+  const pending=writes.get(id)
+  const next=change?.next
+  if(!owner||!change)return order(id,()=>pageTransaction(root,c,change)).done
+  const batch=pending?.page
+  if(next&&batch&&batch.owner===owner&&batch.root===root&&batch.createdAt===c.createdAt&&
+      batch.value.index===next.index&&batch.value.revision===next.revision&&batch.value.tag===next.tag){
+    batch.value=next
+    return batch.done
+  }
+  const save=async(value:HeldPage|undefined)=>{
+    const result=await pageTransaction(root,c,{prior:owner.current,...(value?{next:value}:{})},true)
+    owner.current=result.page?.token
+    return result
+  }
+  if(!pending||!next)return order(id,()=>save(next)).done
+  const {entry,done}=order<PageState>(id,():Promise<PageState>=>{
+    const value:HeldPage=entry.page!.value
+    delete entry.page
+    return save(value)
+  })
+  entry.page={owner,root,createdAt:c.createdAt,value:next,done}
+  return done
+}
+
+async function pageTransaction(root:string,c:Target,change?:{prior?:string|undefined;next?:HeldPage},reuse=false){
   const db=await journal('magua-manuscript-recovery')
   const key=[c.bookId,c.id,'page',root,c.createdAt]
   return new Promise<{page:HeldPage|undefined;full:boolean}>((resolve,reject)=>{
@@ -101,7 +167,13 @@ export async function pageJournal(root:string,c:Target,change?:{prior?:string|un
         tx.abort()
         return
       }
-      page=change.next
+      // A save after typing often confirms the exact page that is already
+      // durable. Validate ownership and full-draft precedence in this same
+      // transaction, then return the original token for the conditional clear.
+      const next=change.next
+      if(reuse&&page&&next&&page.index===next.index&&page.revision===next.revision&&
+          page.tag===next.tag&&page.text===next.text)return
+      page=next
       if(page)store.put(page,key)
       else store.delete(key)
     }

@@ -16,11 +16,15 @@ const draft = { ...target, baseRevision: 2, content: '灯火', status: 'proposed
 const noop = () => {}
 afterEach(() => { cleanup(); vi.useRealTimers(); localStorage.clear() })
 
-function setup(threshold=3,legacy=false,hasChapterDrafts?:()=>Promise<boolean>) {
+function setup(threshold=3,legacy=false,hasChapterDrafts?:()=>Promise<boolean>,
+  index?: import('../src/client/writing/useChapterSession.ts').ChapterSessionServices['proposalIndex']) {
   const empty = async () => []
   const snapshot = { drafts: [draft], chapter, originals: [] }
   const services = {
     hasChapterDrafts,
+    proposalPages: () => !!index,
+    proposalIndex: index,
+    readProposalPage: vi.fn(),
     t: (name: string) => name,
     listDrafts: vi.fn<() => Promise<unknown[]>>(empty),
     listWritingTasks: empty, listChapters: empty, listBooks: empty,
@@ -251,5 +255,27 @@ it('binds compact decisions to the exact reviewed text and the new revision', as
     }))
     expect(result.chapter).toBeUndefined()
     expect(result.draft.content === text).toBe(true)
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('shows headers alone, waits for a complete review and refuses a substituted proposal', async () => {
+  vi.stubGlobal('crypto', webcrypto)
+  try {
+    const tag = createHash('sha256').update(draft.content, 'utf16le').digest('hex')
+    const { content, ...metadata } = draft
+    const descriptor = { ...metadata, revision: chapter.revision, tag, size: content.length }
+    const h = setup(3, false, undefined, async () => [descriptor])
+    await h.load()
+    expect(h.result.current.previews).toEqual([descriptor])
+    expect(h.result.current.drafts).toEqual([])
+    expect(h.draftReviews.read).not.toHaveBeenCalled()
+    expect(h.listDrafts).not.toHaveBeenCalled()
+    h.draftReviews.read.mockResolvedValueOnce({ drafts: [{...draft, content:'别稿'}], chapter, originals: [] })
+    await act(async () => h.result.current.openProposal(descriptor))
+    await vi.waitFor(() => expect(h.result.current.chapterParts.drafts).toBe('failed'))
+    expect(h.result.current.drafts).toEqual([])
+    await act(async () => h.result.current.openProposal(descriptor))
+    await vi.waitFor(() => expect(h.result.current.drafts).toEqual([draft]))
+    expect(h.result.current.previews).toEqual([])
   } finally { vi.unstubAllGlobals() }
 })

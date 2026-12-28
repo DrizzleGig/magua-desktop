@@ -180,6 +180,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'novel/writeChapter': 'owner-only', // owner commits prose
   'novel/decideDraftProof': 'owner-only', // owner decides a verified draft
   'novel/hasChapterDrafts': 'owner-only', // even draft presence is private
+  'novel/proposalIndex': 'owner-only', // includes private draft metadata
+  'novel/readProposalPage': 'owner-only', // contains unpublished prose
   'novel/inspectPage': 'owner-only', // current or historical prose and edit tag
   'novel/readChapterPage': 'owner-only', // owner reads a section of prose
   'novel/writeChapterEdit': 'owner-only', // owner commits changes to a chapter
