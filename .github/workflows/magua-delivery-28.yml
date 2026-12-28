@@ -1,0 +1,67 @@
+name: Stage verified Magua 28 installers
+on:
+  push:
+    branches: [build/magua-delivery-28-20261228]
+permissions: {}
+jobs:
+  stage:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.actor == 'DrizzleGig'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: DrizzleGig/magua-desktop
+    steps:
+      - name: Verify source builds and stage only missing files on draft 500417414
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          cat > check.py <<'PY'
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+          repo = 'DrizzleGig/magua-desktop'
+          tag = 'v2.0.0-alpha.8'
+          def gh(*a):
+              return subprocess.check_output(['gh',*a], text=True, timeout=480)
+          def api(path):
+              return json.loads(gh('api','repos/'+repo+'/'+path))
+          def assets():
+              release=api('releases/500417414')
+              assert release['draft'] and release['tag_name']==tag and release['id']==500417414
+              return {a['name']:a for a in release['assets']}
+          def stage(run,commit,job,artifact,name):
+              info=api('actions/runs/'+str(run))
+              assert info['head_sha']==commit and info['head_repository']['full_name']==repo
+              assert info['event']=='push' and info['head_branch']=='build/magua-'+('windows' if name.endswith('.exe') else 'mac')+'-28-20261228'
+              current=api('actions/jobs/'+str(job))
+              assert current['run_id']==run and current['head_sha']==commit and current['conclusion']=='success'
+              art,=[v for v in api('actions/runs/'+str(run)+'/artifacts')['artifacts'] if v['name']==artifact]
+              assert not art['expired'] and art['workflow_run']['head_sha']==commit
+              folder=Path(artifact)
+              gh('run','download',str(run),'--repo',repo,'--name',artifact,'--dir',str(folder))
+              pkg=folder/name
+              assert {f.name for f in folder.iterdir()}=={name,'BUILD.txt','SHA256SUMS.txt'}
+              assert all(f.is_file() and not f.is_symlink() for f in folder.iterdir())
+              assert commit in (folder/'BUILD.txt').read_text().splitlines()[0:1] or 'Source '+commit in (folder/'BUILD.txt').read_text().splitlines()
+              assert 100*2**20<pkg.stat().st_size<1024*2**20
+              with pkg.open('rb') as stream:
+                  if name.endswith('.exe'):
+                      assert stream.read(2)==b'MZ'
+                  else:
+                      stream.seek(-512,2)
+                      assert stream.read(4)==b'koly'
+                  stream.seek(0)
+                  sha=hashlib.file_digest(stream,'sha256').hexdigest()
+              assert (folder/'SHA256SUMS.txt').read_text().strip().split()==[sha,name]
+              if name not in assets():
+                  gh('release','upload',tag,'--repo',repo,str(pkg))
+              item=assets()[name]
+              assert item['state']=='uploaded' and item['digest']=='sha256:'+sha and item['size']==pkg.stat().st_size
+              print('DRAFT_VERIFIED',name,item['size'],sha,flush=True)
+          stage(52235901029,'cada044325077331ef1ed9c27c81158500892043',161534016219,'Magua-28-windows-x64-1','magua-2.0.0-alpha.8-win-x64-unsigned.exe')
+          PY
+          python3 -I -B check.py
