@@ -7,11 +7,11 @@ import { detect, download, installers } from './installer.mjs'
 const { version } = createRequire(import.meta.url)('./package.json')
 const help = [
   '麻瓜 Magua Preview ' + version,
-  'magua-desktop [--platform windows-x64|mac-arm64|mac-x64|android] [--output DIR]',
+  'magua-desktop [--platform ' + Object.keys(installers).join('|') + '] [--output DIR]',
   'magua-desktop --list | --version | --help',
   '默认下载到当前目录，校验 SHA-256，不会自动安装或覆盖已有文件。',
   'magua-desktop --preview  在本机浏览器试写，无需下载安装包。',
-  '公开账号同步尚未开放。Windows alpha.6，Mac alpha.5，Android alpha.7。',
+  'Android 20038 · iPhone 20019（未签名 IPA，需个人签名）。公开账号同步尚未开放。',
 ].join('\n')
 
 async function main() {
@@ -36,13 +36,21 @@ async function main() {
     console.log('请使用虚构片段。数据仅在这个浏览器中，清理站点数据前请导出。模型调用可能收费。按 Ctrl+C 停止。')
     return
   }
-  const key = values.platform ?? detect(process.platform, process.arch)
+  const key = values.platform === 'ios' ? 'iphone' : values.platform ?? detect(process.platform, process.arch)
   if (!Object.hasOwn(installers, key)) throw new Error('请指定可用平台。\n' + help)
   const asset = installers[key]
   console.log('麻瓜测试版 · 下载并校验', asset.url)
   const path = await download(asset, resolve(values.output ?? '.'))
   console.log('SHA-256 校验通过', asset.sha256, '\n', path)
-  console.log('请先备份。Windows 未签名，Mac 未公证，安卓使用测试签名。若系统拦截请停止安装。')
+  console.log('请先导出并试读备份。如遇签名冲突或系统拦截，请停止安装并保留原应用。')
+  if (key === 'iphone') {
+    console.log('iPhone 20019 · 未签名 IPA。请先在电脑上个人签名。教程见')
+    console.log('https://github.com/DrizzleGig/magua-desktop/blob/main/README.zh.md#iphone-20019')
+  } else if (key === 'android') {
+    console.log('Android 20038 使用公开测试签名。跨应用操作需要单独开启操作引导并确认任务。')
+  } else {
+    console.log(key === 'windows-x64' ? 'Windows 测试包未签名。' : 'Mac 测试包未使用 Developer ID 签名，也未公证。')
+  }
 }
 
 main().catch(error => {

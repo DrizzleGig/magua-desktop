@@ -5,6 +5,8 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { detect, download, installers } from './installer.mjs'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 const asset = {
   url: 'https://example.org/sample.apk', bytes: 3,
@@ -30,6 +32,25 @@ test('select only supported builds', () => {
     assert.match(item.sha256, /^[0-9a-f]{64}$/)
     assert.ok(Number.isSafeInteger(item.bytes) && item.bytes > 0)
   }
+})
+
+test('the CLI lists one release for both Mac builds, Windows, Android and iPhone', async () => {
+  const { version } = JSON.parse(await readFile(new URL('./package.json', import.meta.url), 'utf8'))
+  const cli = fileURLToPath(new URL('./cli.mjs', import.meta.url))
+  const run = flag => execFileSync(process.execPath, [cli, flag], { encoding: 'utf8' }).trim()
+  const keys = ['windows-x64', 'mac-arm64', 'mac-x64', 'android', 'iphone']
+  assert.deepEqual(Object.keys(installers), keys)
+  assert.equal(run('--version'), version)
+  assert.ok(run('--help').includes(keys.join('|')))
+  const rows = run('--list').split(/\r?\n/)
+  assert.equal(rows.length, keys.length)
+  for (const [i, key] of keys.entries()) {
+    const { url, bytes, sha256 } = installers[key]
+    assert.equal(new URL(url).pathname.split('/').at(-2), 'v' + version)
+    assert.equal(rows[i], [key, url, bytes, sha256].join(' '))
+  }
+  assert.match(installers.iphone.url, /-20019-iPhone-unsigned\.ipa$/)
+  assert.match(installers.android.url, /-Android-public\.apk$/)
 })
 
 test('verify new file and reuse it offline', async t => {

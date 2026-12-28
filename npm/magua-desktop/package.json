@@ -1,10 +1,10 @@
 {
   "name": "magua-desktop",
-  "version": "2.0.0-alpha.7",
-  "description": "麻瓜 Magua · 本机试写、角色聊天及 Windows、Mac、Android 测试版下载与校验",
+  "version": "2.0.0-alpha.8",
+  "description": "麻瓜 Magua · 本机试写与角色对话，下载并校验 Windows、macOS、Android 和 iPhone 四端公开测试版",
   "license": "MIT",
   "author": "DrizzleGig",
-  "homepage": "https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7",
+  "homepage": "https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.8",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/DrizzleGig/magua-desktop.git",
@@ -18,7 +18,13 @@
     "novel",
     "writing",
     "fiction",
-    "character-chat"
+    "character-chat",
+    "fanfiction",
+    "ai-agent",
+    "windows",
+    "macos",
+    "android",
+    "ios"
   ],
   "bin": {
     "magua-desktop": "cli.mjs"

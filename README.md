@@ -117,10 +117,10 @@ Each interface uses its own copy of the same sample chapter. The demo uses no li
 
 ## Try writing on your computer
 
-Use Node.js 20 or newer for the earlier npm browser preview. For the alpha.8 apps, use the [download table](#downloads).
+Use Node.js 20 or later to try [Magua on npm](https://www.npmjs.com/package/magua-desktop) in your browser. For native apps, see [downloads](#downloads).
 
 ```sh
-npx magua-desktop@2.0.0-alpha.7 --preview
+npx magua-desktop@2.0.0-alpha.8 --preview
 ```
 
 Open the local URL printed in the terminal. Create a novel, write a few lines, refresh and reopen it from the shelf. Press Ctrl+C to stop.
@@ -155,7 +155,7 @@ Get-FileHash .\magua-2.0.0-alpha.8-win-x64-unsigned.exe -Algorithm SHA256
 shasum -a 256 magua-2.0.0-alpha.8-mac-arm64-unsigned.dmg
 ```
 
-The older npm download tool points to previous builds. Use the table above for this release.
+Run `npx magua-desktop@2.0.0-alpha.8 --list` to list all five files. Replace `--list` with `--platform iphone` to download and verify the unsigned IPA.
 
 <a id="install"></a>
 

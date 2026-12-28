@@ -1,22 +1,27 @@
 {
   "windows-x64": {
-    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe",
-    "bytes": 343636216,
-    "sha256": "a34fbab788e5b2a401ca214d2054142f600682be417d7e5e62d6694684d09c33"
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.8/magua-2.0.0-alpha.8-win-x64-unsigned.exe",
+    "bytes": 369126677,
+    "sha256": "bd03e3303679a2ca23343ecd5acbbcd35a60979cee2353e98bb5cced8bf996b8"
   },
   "mac-arm64": {
-    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg",
-    "bytes": 313981902,
-    "sha256": "829a55b6a92be144746cb768e192531dc5d223ddaeca234e6a234a840d423b41"
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.8/magua-2.0.0-alpha.8-mac-arm64-unsigned.dmg",
+    "bytes": 319906517,
+    "sha256": "3137db383717e516a7d54a8248b0ed3973b845b05d6bbec31c5ed55a517546ea"
   },
   "mac-x64": {
-    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg",
-    "bytes": 337368734,
-    "sha256": "a15a4898072076cb210ce3492dc168462cf57c2c32cc332308dc780f61cffd41"
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.8/magua-2.0.0-alpha.8-mac-x64-unsigned.dmg",
+    "bytes": 343422053,
+    "sha256": "d68fcd87ce5103242b66bbe57fb62e66404a1eb785533467c408270a7ac7c4d2"
   },
   "android": {
-    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk",
-    "bytes": 9901294,
-    "sha256": "d5bcdf90558d01652b365b6a6435a1eedfddc6903a177e2b7e9687ad8b3dd412"
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.8/Magua-2.0.0-alpha.8-Android-public.apk",
+    "bytes": 2127351,
+    "sha256": "2cebe9b29827d164bb349956f4ae00aa3e1b34bc059bdac22cb2bb34634befeb"
+  },
+  "iphone": {
+    "url": "https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.8/Magua-2.0.0-20019-iPhone-unsigned.ipa",
+    "bytes": 10667497,
+    "sha256": "cdbf32ec0f5c055585fa346083f62d2b5cea148f8678e96fb026508fcc7d2c13"
   }
 }

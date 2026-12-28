@@ -117,10 +117,10 @@
 
 ## 在电脑上试写
 
-电脑上有 Node.js 20 或更新版本即可试写。下面是旧版 npm 浏览器预览，安装本轮 alpha.8 请用[下方下载表](#downloads)。
+在电脑上安装 Node.js 20 或更新版本，即可用 [npm 版麻瓜](https://www.npmjs.com/package/magua-desktop) 本机试写。原生应用见[四端下载](#downloads)。
 
 ```sh
-npx magua-desktop@2.0.0-alpha.7 --preview
+npx magua-desktop@2.0.0-alpha.8 --preview
 ```
 
 用浏览器打开终端显示的本机地址。新建一本长篇，写两句再刷新，从书架重开。按 Ctrl+C 结束试写。
@@ -155,7 +155,7 @@ Get-FileHash .\magua-2.0.0-alpha.8-win-x64-unsigned.exe -Algorithm SHA256
 shasum -a 256 magua-2.0.0-alpha.8-mac-arm64-unsigned.dmg
 ```
 
-旧版 npm 下载工具固定指向之前的安装包。请从上表获取这次的版本。
+也可以运行 `npx magua-desktop@2.0.0-alpha.8 --list` 查看这五个文件。把 `--list` 换成 `--platform iphone` 即可下载并校验未签名 IPA。
 
 <a id="install"></a>
 
