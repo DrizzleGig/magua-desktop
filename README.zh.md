@@ -2,23 +2,24 @@
 
 [English](README.md) | 中文
 
-<p align="center"><a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img src="packages/magua/widget/icon.png" width="96" alt="Magua"></a></p>
+<p align="center"><a href="#downloads"><img src="packages/magua/widget/icon.png" width="96" alt="Magua"></a></p>
 
-<p align="center"><b>陪你写故事、和角色聊天、操作手机的开源 Agent</b><br>把两本书里的人拉进同一个群，试写两个结局。还可以让麻瓜在 Android 上跨应用查找、开始计时、准备日程。</p>
+<p align="center"><b>陪你写故事、和角色聊天、操作手机的开源 Agent</b><br>把两本书里的人请进同一个群，给同一场重逢写两个结局。也可以让麻瓜列清单、在 Android 上开计时器。</p>
 
 <p align="center">
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Mac M + Intel · 2.0.0-alpha.5" src="https://img.shields.io/badge/Mac_M_%2B_Intel-2.0.0--alpha.5-99561B?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img alt="Android · 2.0.0-alpha.7" src="https://img.shields.io/badge/Android-2.0.0--alpha.7-855181?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018"><img alt="iPhone · 20018 · 未签名" src="https://img.shields.io/badge/iPhone-20018%20%E6%9C%AA%E7%AD%BE%E5%90%8D-4D5C82?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/windows-2.0.0-alpha.6"><img alt="Windows · alpha.6" src="https://img.shields.io/badge/Windows-alpha.6-78527F?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-arm64"><img alt="Mac M · alpha.5" src="https://img.shields.io/badge/Mac%20M-alpha.5-955428?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-x64"><img alt="Mac Intel · alpha.5" src="https://img.shields.io/badge/Mac%20Intel-alpha.5-955428?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img alt="Android · alpha.7" src="https://img.shields.io/badge/Android-alpha.7-286558?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018"><img alt="iPhone · 20018 IPA" src="https://img.shields.io/badge/iPhone-20018%20IPA-4D5C82?style=flat-square&amp;labelColor=412440"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-855181?style=flat-square&amp;labelColor=412440"></a>
 </p>
 
-<p align="center"><a href="#downloads"><b>各平台下载与校验</b></a> · <a href="#iphone-20018">iPhone 安装教程</a> · <a href="https://www.npmjs.com/package/magua-desktop">在电脑上试写</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">反馈</a></p>
+<p align="center"><a href="#downloads"><b>下载与校验</b></a> · <a href="#install">安装指南</a> · <a href="#iphone-20018">iPhone 签名</a> · <a href="#try-local">电脑试写</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml">安装反馈</a></p>
 
-[角色对话](#demo-chat) · [日常 Agent](#demo-agent) · [跨应用操作](#demo-boat) · [时钟和日历](#demo-phone) · [写作 Agent](#demo-book) · [同人和创造](#demo-studio) · [长篇小说](#demo-novel)
+**先看演示**　[角色对话](#demo-chat) · [日常 Agent](#demo-agent) · [跨应用操作](#demo-boat) · [时钟和日历](#demo-phone) · [写作 Agent](#demo-book) · [同人和创造](#demo-studio) · [长篇小说](#demo-novel)
 
-**开发版演示 · `sync-novel-28`**　公开下载版与下方演示有差异。跨应用查找、时钟和日历录自 Android 20037 测试版模拟器。其余界面在隔离浏览器里运行，使用虚构资料和预写回复，没有调用在线模型。
+下方动图来自开发版 `sync-novel-28`。跨应用查找、时钟和日历录自 Android 20037 测试版模拟器。其他界面在隔离浏览器里运行。书稿和回复是离线样例，未调用在线模型。
 
 <a id="demo-chat"></a>
 
@@ -45,15 +46,17 @@
 
 ## 跨应用操作
 
+> **仅限 Android 测试版。** 公开 APK（alpha.7，版本码 20007）没有注册这项无障碍服务。下图使用独立测试应用 BoatLab 的模拟班次。
+
 **北岸渡口，下一班几点？** 在 Android 开启「麻瓜 · 操作引导」无障碍服务，核对这次允许的操作，点「同意并开始查找」。麻瓜在另一个应用里填写岸名、翻页、打开匹配的站点，再把核对过的时间带回来。过程中可以暂停或停止。
 
 ![麻瓜在 BoatLab 自动输入北岸，翻页找到北岸渡口，打开详情。返回麻瓜后也显示下一班 18:40。](assets/magua-boat-zh.gif)
 
-BoatLab 是独立的测试应用，班次为模拟数据。操作引导只支持指定应用和任务。这段演示没有查询真实交通信息或购票。
-
 <a id="demo-phone"></a>
 
 ## 时钟和日历
+
+公开 Android 版可以把计时交给系统时钟。下图展示开发版如何把计时和日历串在一起。
 
 选「写作计时 · 约改稿」，先确认 25 分钟，交给系统时钟。回到麻瓜，再核对明晚 8 点的日程。每一步都可以停下来。
 
@@ -94,29 +97,64 @@ BoatLab 是独立的测试应用，班次为模拟数据。操作引导只支持
 
 三个界面各用一份相同的示例书稿，演示未使用跨设备同步。
 
+<a id="try-local"></a>
+
 ## 在电脑上试写
 
-要体验公开试写版，在装有 Node.js 20 或更新版本的电脑上运行 `npx magua-desktop@2.0.0-alpha.7 --preview`，用浏览器打开终端显示的本机地址。进入长篇，新建一本书，写两句再刷新，从书架重开。按 Ctrl+C 结束试写。
+电脑上有 Node.js 20 或更新版本即可试写。
 
-试写使用本机 48321 端口。资料只保存在当前浏览器，和安装版分开。清理站点数据前先导出。官网暂时关闭。
+```sh
+npx magua-desktop@2.0.0-alpha.7 --preview
+```
+
+用浏览器打开终端显示的本机地址。新建一本长篇，写两句再刷新，从书架重开。按 Ctrl+C 结束试写。
+
+试写使用本机 48321 端口。资料只保存在当前浏览器，和安装版分开。清理站点数据前先导出。官网暂停期间仍可在本机试写。
 
 <a id="downloads"></a>
 
-## 下载与安装 · 公开测试
+## 下载与校验
 
-| 平台 | 版本 | 安装前请留意 |
-| --- | --- | --- |
-| Windows 10/11 x64 | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe) | 完整桌面版，未签名。 |
-| Mac · Apple Silicon | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | macOS 13+，未公证。 |
-| Mac · Intel | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | macOS 13+，未公证。 |
-| Android 8.0+ | [2.0.0-alpha.7](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk) | APK，测试签名。 |
-| iPhone · iOS 16+ | [2.0.0 (20018) · IPA](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) | 未签名，需电脑[个人签名安装](#iphone-20018)。[发行说明与校验](https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018)。 |
+**按设备选包。** 各平台独立发布。Windows、Mac 和 Android 的版本号不同。iPhone 提供未签名 IPA，需要用电脑签名。升级前先导出并试读备份。
 
-在 Windows 或安卓写几句，退出再打开。也可以添加角色好友，试试私聊记忆、自制表情和群聊。**公开账号同步尚未开放**，请保留旧版和备份。
+| 设备 | 下载 | 版本与说明 | 校验 |
+| --- | --- | --- | --- |
+| Windows 10/11 x64 | [EXE · 327.7 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe) | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/tag/windows-2.0.0-alpha.6) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/SHA256SUMS.txt) |
+| Mac · Apple Silicon | [DMG · 299.4 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-arm64) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/SHA256SUMS.txt) |
+| Mac · Intel | [DMG · 321.7 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-x64) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/SHA256SUMS.txt) |
+| Android 8.0+ | [APK · 9.4 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk) | [2.0.0-alpha.7](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/SHA256SUMS.txt) |
+| iPhone · iOS 16+ | [IPA · 10.2 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) | [2.0.0 (20018)](https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/SHA256SUMS.txt) |
 
-Windows、Mac 和 Android 安装前请按[发行说明](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7)核对 SHA-256。若系统拦截安装，请保留防护并反馈。
+**Mac 选哪一个？** 点苹果菜单 → 关于本机。看到 Apple M 系列芯片就选 Apple Silicon，看到 Intel 处理器就选 Intel。两种都需要 macOS 13 或更新版本。
 
-电脑和 Android 安装包也可以用 [npm 下载工具](https://www.npmjs.com/package/magua-desktop)。在 Node.js 20 或更新版本上运行 `npx magua-desktop@latest`，将对应的安装包下载到当前目录并校验 SHA-256。工具不会自动安装。
+点表格中同一行的 SHA-256，找到与下载文件同名的一行。对比完整的 64 位校验值，任何一位不同都先停下。
+
+在下载目录中，Windows 用 PowerShell，Mac 用终端。把示例文件名换成你下载的文件名。
+
+```powershell
+Get-FileHash .\magua-2.0.0-alpha.6-win-x64-unsigned.exe -Algorithm SHA256
+```
+
+```sh
+shasum -a 256 magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg
+```
+
+也可以用 [npm 下载工具](https://www.npmjs.com/package/magua-desktop)。运行 `npx magua-desktop@2.0.0-alpha.7 --list` 查看支持的平台。下例在电脑上下载并校验 Android 包。iPhone 请用上表中的 IPA。
+
+```sh
+npx magua-desktop@2.0.0-alpha.7 --platform android --output ./downloads
+```
+
+<a id="install"></a>
+
+### 安装与首次打开
+
+- **Windows**　核对文件后，打开 EXE，按向导安装。这个测试包未签名。
+- **Mac**　打开 DMG，把麻瓜拖到「应用程序」。测试版未使用 Apple Developer ID 签名，也未公证。
+- **Android**　用手机打开 APK，核对应用名称和来源后按系统提示安装。公开版使用测试证书。若提示签名冲突，保留旧应用和数据。
+- **iPhone**　按[下方教程](#iphone-20018)在电脑上签名，不能在手机浏览器里直接点开安装。
+
+系统拦截时请保留防护，先[反馈安装问题](https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml)。首次试用时，新建一本虚构作品，写两句，等待保存，完全退出再打开。**公开账号同步尚未开放。**
 
 <a id="iphone-20018"></a>
 
@@ -147,7 +185,7 @@ f6bae860f7d0137f555d203280d48ec85fb517405d6bf30788a0b157cda02dd2
 
 ## 反馈与参与
 
-请到 [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues) 说明遇到问题的步骤，附一段虚构示例。请勿公开私人书稿、聊天记录或密钥。参与开发请看[贡献指南](CONTRIBUTING.zh.md)。
+下载、安装或续签时遇到问题，请用[安装反馈表](https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml)。其他问题请到 [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues) 说明遇到问题的步骤，附一段虚构示例。请勿公开私人书稿、聊天记录或密钥。参与开发请看[贡献指南](CONTRIBUTING.zh.md)。
 
 ## 源码、许可与致谢
 

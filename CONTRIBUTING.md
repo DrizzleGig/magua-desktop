@@ -6,7 +6,7 @@ A short example of a scene that went wrong is often enough to start. You can hel
 
 ## Report a problem or suggest a change
 
-Use [website feedback](https://maguanovel.com/#feedback) for a quick note. For a reproducible bug or a feature proposal, search [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues) first. Add evidence to an existing issue or [open a new one](https://github.com/DrizzleGig/magua-desktop/issues/new/choose).
+For download, checksum, installation or signing issues, use the [installation form](https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml). For other problems, search [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues) first. Add details to an existing issue or [open a new one](https://github.com/DrizzleGig/magua-desktop/issues/new/choose).
 
 - **Identify the build.** Include the app version, download source, device, OS and workspace. For the web demo, include the browser and say whether you refreshed the page.
 - **Describe the writing task.** What did you want to keep, and what did you expect to change? Give the shortest steps, expected result and actual result. For a feature, explain how you handle the task today.

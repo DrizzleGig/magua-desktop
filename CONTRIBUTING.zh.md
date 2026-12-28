@@ -6,7 +6,7 @@
 
 ## 报告问题或提出建议
 
-想随手说说体验，可以用[官网反馈](https://maguanovel.com/#feedback)。能复现的问题或具体的功能建议，请先搜索 [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues)。有相同问题就补充线索，也可以[新建 Issue](https://github.com/DrizzleGig/magua-desktop/issues/new/choose)。
+下载、校验、安装和续签问题可以使用[安装反馈表](https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml)。其他问题请先搜索 [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues)。有相同问题就补充线索，也可以[新建 Issue](https://github.com/DrizzleGig/magua-desktop/issues/new/choose)。
 
 - **说明用的版本。** 写下版本号、安装来源、设备、操作系统和工作区。如果用的是网页演示，请注明浏览器和是否刷新过页面。
 - **说清当时想做什么。** 哪些文字应该保留，哪些应该改变？列出最短操作步骤、预期结果和实际结果。提功能建议时，也请说说你现在怎么解决。

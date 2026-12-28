@@ -1,0 +1,59 @@
+name: 下载安装与升级 / Installation
+description: 下载失败、校验不一致、安装受阻或升级后打不开。Download, checksum, installation or update problems.
+title: "[安装 / Install] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先看[下载与校验](https://github.com/DrizzleGig/magua-desktop/blob/main/README.zh.md#downloads)。已有资料请保留原应用和备份，遇到冲突先停下。不要关闭安全防护。
+        公开反馈请勿上传正文、聊天、账号、密钥、证书、签名文件、完整日志或含个人信息的截图。
+
+        Check [downloads and checksums](https://github.com/DrizzleGig/magua-desktop#downloads) first. Keep your old app and backups. Leave security protections on.
+        This issue is public. Omit manuscripts, chats, account details, keys, signing files, full logs and personal screenshots.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台 / Platform
+      options:
+        - Windows x64
+        - macOS Apple Silicon
+        - macOS Intel
+        - Android
+        - iPhone
+        - npm / Browser preview
+        - 其他或不确定 / Other or unsure
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 系统和麻瓜版本 / OS and Magua version
+      placeholder: "Windows 11 · 2.0.0-alpha.6"
+    validations:
+      required: true
+  - type: dropdown
+    id: stage
+    attributes:
+      label: 出问题的步骤 / Where did it fail?
+      options:
+        - 找不到下载 / Finding the download
+        - 下载失败 / Download
+        - 文件校验 / Checksum
+        - 首次安装或签名 / First install or signing
+        - 升级或续签 / Update or renewal
+        - 打开应用 / Opening the app
+    validations:
+      required: true
+  - type: input
+    id: package
+    attributes:
+      label: 下载文件名或公开发行页 / Filename or public release page
+      description: 只填文件名或 GitHub Releases 页面地址。Omit local paths and temporary download links.
+      placeholder: Magua-20018.ipa
+  - type: textarea
+    id: details
+    attributes:
+      label: 操作和结果 / Steps and result
+      description: 请写明点了什么、预期结果和脱敏后的报错。升级时加上旧版本号。Describe the steps, expected result and redacted error. For updates, include your previous version.
+    validations:
+      required: true

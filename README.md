@@ -2,23 +2,24 @@
 
 English | [中文](README.zh.md)
 
-<p align="center"><a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img src="packages/magua/widget/icon.png" width="96" alt="Magua"></a></p>
+<p align="center"><a href="#downloads"><img src="packages/magua/widget/icon.png" width="96" alt="Magua"></a></p>
 
-<p align="center"><b>An open-source agent for stories, character chat and phone tasks</b><br>Bring characters from two books into one chat, try alternate endings and use Android apps with Magua.</p>
+<p align="center"><b>An open-source agent for fiction, character chat and phone tasks</b><br>Bring characters from two books into one chat. Write two endings to the same reunion. Ask Magua for a checklist or start a timer on Android.</p>
 
 <p align="center">
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Windows · 2.0.0-alpha.6" src="https://img.shields.io/badge/Windows-2.0.0--alpha.6-855181?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/latest"><img alt="Mac M + Intel · 2.0.0-alpha.5" src="https://img.shields.io/badge/Mac_M_%2B_Intel-2.0.0--alpha.5-99561B?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img alt="Android · 2.0.0-alpha.7" src="https://img.shields.io/badge/Android-2.0.0--alpha.7-855181?style=flat-square&amp;labelColor=412440"></a>
-  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018"><img alt="iPhone · 20018 · unsigned" src="https://img.shields.io/badge/iPhone-20018%20unsigned-4D5C82?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/windows-2.0.0-alpha.6"><img alt="Windows · alpha.6" src="https://img.shields.io/badge/Windows-alpha.6-78527F?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-arm64"><img alt="Mac M · alpha.5" src="https://img.shields.io/badge/Mac%20M-alpha.5-955428?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-x64"><img alt="Mac Intel · alpha.5" src="https://img.shields.io/badge/Mac%20Intel-alpha.5-955428?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7"><img alt="Android · alpha.7" src="https://img.shields.io/badge/Android-alpha.7-286558?style=flat-square&amp;labelColor=412440"></a>
+  <a href="https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018"><img alt="iPhone · 20018 IPA" src="https://img.shields.io/badge/iPhone-20018%20IPA-4D5C82?style=flat-square&amp;labelColor=412440"></a>
   <a href="LICENSE"><img alt="MIT" src="https://img.shields.io/badge/License-MIT-855181?style=flat-square&amp;labelColor=412440"></a>
 </p>
 
-<p align="center"><a href="#downloads"><b>Downloads and checksums</b></a> · <a href="#iphone-20018">iPhone setup</a> · <a href="https://www.npmjs.com/package/magua-desktop">Try locally</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues">Feedback</a></p>
+<p align="center"><a href="#downloads"><b>Downloads and checksums</b></a> · <a href="#install">Installation</a> · <a href="#iphone-20018">iPhone signing</a> · <a href="#try-local">Try locally</a> · <a href="https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml">Get install help</a></p>
 
-[Character chat](#demo-chat) · [Everyday Agent](#demo-agent) · [Cross-app search](#demo-boat) · [Clock and Calendar](#demo-phone) · [Writing Agent](#demo-book) · [Fan fiction and Create](#demo-studio) · [Novels](#demo-novel)
+**Watch a demo** · [Character chat](#demo-chat) · [Everyday Agent](#demo-agent) · [Cross-app search](#demo-boat) · [Clock and Calendar](#demo-phone) · [Writing Agent](#demo-book) · [Fan fiction and Create](#demo-studio) · [Novels](#demo-novel)
 
-**Development demos · `sync-novel-28`**. Public downloads differ. The cross-app search, clock and calendar demos run on an Android emulator with test build 20037. The other interfaces run in isolated browser sessions. All examples use fictional data and scripted replies. No online model was called.
+The demos show development build `sync-novel-28`. The cross-app search, clock and calendar run on an Android emulator with test build 20037. Other screens run in isolated browsers. All manuscripts and replies are offline samples. No online model was called.
 
 <a id="demo-chat"></a>
 
@@ -45,15 +46,17 @@ Ask Magua for a packing list. Reopen the conversation and pick one thing to reme
 
 ## Cross-app search
 
+> **Android test build only.** The public APK (alpha.7, build 20007) does not register this accessibility service. BoatLab is a separate test app with a simulated timetable.
+
 **When is the next ferry from North Bank Pier?** Enable Magua’s accessibility service on Android, review the steps and confirm this lookup. Magua fills in the search field in another app, scrolls through the results, opens the matching stop and brings the departure time back. You can pause or stop the search.
 
 ![Magua enters North Bank in BoatLab, scrolls to the matching pier and opens its details. Back in Magua, the next departure is also shown as 18:40.](assets/magua-boat-en.gif)
 
-BoatLab is a separate test app with a simulated timetable. Guided actions only support specific apps and tasks. This demo neither checks live transit data nor buys a ticket.
-
 <a id="demo-phone"></a>
 
 ## Clock and Calendar
+
+The public Android app can hand a timer to the system clock. This development demo combines a timer and a calendar draft.
 
 Choose the writing preset and confirm a 25-minute timer. Watch the countdown start in Android’s Clock app. Return to Magua, check the time for tomorrow’s edit and open the calendar draft. You can stop between steps.
 
@@ -94,29 +97,64 @@ Ten years later, the master switches hands again. Search for “left hand” on 
 
 Each interface uses its own copy of the same sample chapter. The demo uses no live sync.
 
+<a id="try-local"></a>
+
 ## Try writing on your computer
 
-To try the public preview locally with Node.js 20+, run `npx magua-desktop@2.0.0-alpha.7 --preview` and open the printed address in a browser. Create a novel, write a few lines, refresh and reopen it from the shelf. Press Ctrl+C to stop.
+Use Node.js 20 or newer on your computer.
 
-The preview uses port 48321 on this computer. Browser data is separate from installed apps. Export before clearing site data. The website is temporarily offline.
+```sh
+npx magua-desktop@2.0.0-alpha.7 --preview
+```
+
+Open the local URL printed in the terminal. Create a novel, write a few lines, refresh and reopen it from the shelf. Press Ctrl+C to stop.
+
+The preview uses port 48321 on this computer. Browser data is separate from installed apps. Export before clearing site data. Local preview works while the website is offline.
 
 <a id="downloads"></a>
 
-## Download the public preview
+## Downloads and checksums
 
-| Platform | Release | Before you install |
-| --- | --- | --- |
-| Windows 10/11 x64 | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe) | Full desktop app, unsigned. |
-| Mac · Apple Silicon | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | macOS 13+, unnotarized. |
-| Mac · Intel | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | macOS 13+, unnotarized. |
-| Android 8.0+ | [2.0.0-alpha.7](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk) | APK with a test signature. |
-| iPhone · iOS 16+ | [2.0.0 (20018) · IPA](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) | Unsigned. [Sign on a computer](#iphone-20018). [Release notes and checksums](https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018). |
+**Choose your device.** Windows, Mac and Android ship on separate schedules. The unsigned iPhone IPA requires a computer for signing. Export your work and check that your backup opens before updating.
 
-On Windows or Android, write a few lines, quit and reopen your work. Try private chat memories, custom stickers and groups. **Public account sync is unavailable.** Keep your previous installation and backups.
+| Device | Download | Release notes | Verify |
+| --- | --- | --- | --- |
+| Windows 10/11 x64 | [EXE · 327.7 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/magua-2.0.0-alpha.6-win-x64-unsigned.exe) | [2.0.0-alpha.6](https://github.com/DrizzleGig/magua-desktop/releases/tag/windows-2.0.0-alpha.6) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/windows-2.0.0-alpha.6/SHA256SUMS.txt) |
+| Mac · Apple Silicon | [DMG · 299.4 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg) | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-arm64) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-arm64/SHA256SUMS.txt) |
+| Mac · Intel | [DMG · 321.7 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/magua-2.0.0-alpha.5-mac-x64-unsigned.dmg) | [2.0.0-alpha.5](https://github.com/DrizzleGig/magua-desktop/releases/tag/macos-2.0.0-alpha.5-x64) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/macos-2.0.0-alpha.5-x64/SHA256SUMS.txt) |
+| Android 8.0+ | [APK · 9.4 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/Magua-2.0.0-alpha.7-Android-public.apk) | [2.0.0-alpha.7](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/v2.0.0-alpha.7/SHA256SUMS.txt) |
+| iPhone · iOS 16+ | [IPA · 10.2 MiB](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/Magua-20018.ipa) | [2.0.0 (20018)](https://github.com/DrizzleGig/magua-desktop/releases/tag/iphone-2.0.0-20018) | [SHA-256](https://github.com/DrizzleGig/magua-desktop/releases/download/iphone-2.0.0-20018/SHA256SUMS.txt) |
 
-For Windows, Mac and Android, check SHA-256 using the [download instructions](https://github.com/DrizzleGig/magua-desktop/releases/tag/v2.0.0-alpha.7). If your system blocks installation, keep its protections enabled and report the warning.
+**Which Mac?** Open the Apple menu → About This Mac. Choose Apple Silicon for an Apple M-series chip or Intel for an Intel processor. Both require macOS 13 or newer.
 
-For desktop and Android installers, use Node.js 20+ and run `npx magua-desktop@latest` to [download and verify the installer via npm](https://www.npmjs.com/package/magua-desktop). The command saves it in your current directory without running it.
+Open SHA-256 in the same row and find the matching filename. Compare all 64 characters. Stop if any differ.
+
+Open PowerShell on Windows or Terminal on Mac in your download folder. Substitute your actual filename in the example.
+
+```powershell
+Get-FileHash .\magua-2.0.0-alpha.6-win-x64-unsigned.exe -Algorithm SHA256
+```
+
+```sh
+shasum -a 256 magua-2.0.0-alpha.5-mac-arm64-unsigned.dmg
+```
+
+The [npm downloader](https://www.npmjs.com/package/magua-desktop) lists supported targets with `npx magua-desktop@2.0.0-alpha.7 --list`. The command below downloads and verifies the Android package on your computer. For iPhone, use the IPA above.
+
+```sh
+npx magua-desktop@2.0.0-alpha.7 --platform android --output ./downloads
+```
+
+<a id="install"></a>
+
+### Install and open Magua
+
+- **Windows** — Verify the EXE, open it and follow the installer. This preview is unsigned.
+- **Mac** — Open the DMG and drag Magua to Applications. This preview has no Apple Developer ID signature or notarization.
+- **Android** — Open the APK on your phone. Confirm the app name and source, then follow the system prompts. It uses a test certificate. If signatures conflict, keep the old app and its data.
+- **iPhone** — Follow the [personal signing guide](#iphone-20018) on a computer. The IPA cannot be installed directly from the phone browser.
+
+If the system blocks installation, leave protections on and [report the problem](https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml). For a first test, create a fictional story, write two lines, wait for the save and reopen the app. **Public account sync is unavailable.**
 
 <a id="iphone-20018"></a>
 
@@ -147,7 +185,7 @@ f6bae860f7d0137f555d203280d48ec85fb517405d6bf30788a0b157cda02dd2
 
 ## Feedback and contributions
 
-Describe the steps and share a fictional example in [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues). Keep manuscripts, private chats and keys out of reports. See the [contributing guide](CONTRIBUTING.md).
+For downloads, installation or renewal, use the [installation form](https://github.com/DrizzleGig/magua-desktop/issues/new?template=install.yml). For other issues, describe the steps and share a fictional example in [GitHub Issues](https://github.com/DrizzleGig/magua-desktop/issues). Keep manuscripts, private chats and keys out of reports. See the [contributing guide](CONTRIBUTING.md).
 
 ## Source, license and credits
 
