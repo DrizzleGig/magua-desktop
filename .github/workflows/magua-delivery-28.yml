@@ -62,6 +62,6 @@ jobs:
               item=assets()[name]
               assert item['state']=='uploaded' and item['digest']=='sha256:'+sha and item['size']==pkg.stat().st_size
               print('DRAFT_VERIFIED',name,item['size'],sha,flush=True)
-          stage(52236458579,'3f0d9558c3a195c4f75622105656ffe5b763a0ea',161553579221,'Magua-28-mac-arm64-4','magua-2.0.0-alpha.8-mac-arm64-unsigned.dmg')
+          stage(52236458579,'3f0d9558c3a195c4f75622105656ffe5b763a0ea',161571697214,'Magua-28-mac-x64-4','magua-2.0.0-alpha.8-mac-x64-unsigned.dmg')
           PY
           python3 -I -B check.py
