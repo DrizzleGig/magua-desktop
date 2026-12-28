@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { chmod, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -52,7 +53,14 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
 
-function unsignedWindowsConfig(appId: string, source: string) {
+// Exercise the actual Windows packaging hook for the product under test.
+const { maguaProduct } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { maguaProduct: string }
+
+it('keeps the Windows release identity check active for the unsigned fixture', () => {
+  expect(() => unsignedWindowsConfig('/fixture/dsh', 'com.example.wrong')).toThrow(/desktop release identity required/)
+})
+
+function unsignedWindowsConfig(source: string, appId = maguaProduct) {
   return createElectronBuilderConfig({
     DSH_DESKTOP_APP_ID: appId, DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
     DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
@@ -143,7 +151,7 @@ it('includes the diagnostic worker in the archive selected by the shipping file 
   const excluded = join(appDir, 'lib', 'not-shipped.js')
   await writeFile(worker, 'export {}')
   await writeFile(excluded, 'export {}')
-  const config = unsignedWindowsConfig('com.example.diagnostics', join(root, 'dsh'))
+  const config = unsignedWindowsConfig(join(root, 'dsh'))
   const filesConfig = config.files.map(entry => typeof entry === 'string' ? entry : { ...entry, filter: [...entry.filter] })
   const matchers = getFileMatchers({ files: filesConfig }, 'files', destination, {
     defaultSrc: appDir, globalOutDir: root, customBuildOptions: {}, macroExpander: value => value,
@@ -228,7 +236,7 @@ it.each([true, false])('validates the real builder hook for unsigned=%s', async 
   const certificate = join(input.root, 'certificate.cer')
   await writeFile(certificate, 'fixture public certificate')
   const config = createElectronBuilderConfig({
-    DSH_DESKTOP_APP_ID: 'com.example.unpack', DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
+    DSH_DESKTOP_APP_ID: maguaProduct, DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
     DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
     DSH_DESKTOP_TARGET_PLATFORM: 'win32', DSH_DESKTOP_TARGET_ARCH: 'x64', DSH_DESKTOP_UNSIGNED: unsigned ? '1' : '0',
     DSH_DESKTOP_WINDOWS_CER_FILE: certificate, DOWNLOAD_TEST_ORIGIN: 'https://updates.example.com', DOWNLOAD_TEST_RELEASE_ID: '0123456789abcdef0123456789abcdef',
@@ -257,7 +265,7 @@ it.each([false, true])('unpacks platform ripgrep executables with external sourc
     await mkdir(dirname(path), { recursive: true })
     await writeFile(path, 'ripgrep fixture')
   }
-  const config = unsignedWindowsConfig('com.example.ripgrep', input.source)
+  const config = unsignedWindowsConfig(input.source)
   input.config.asarUnpack = [...config.asarUnpack]
   await packageFixture(input)
   const archive = await readAsar(join(input.resources, 'app.asar'))
@@ -281,7 +289,7 @@ it.each([false, true])('keeps the complete Office engine outside ASAR with exter
   const wasm = join(input.source, 'node_modules/@deepseek-ai/libreoffice-kit-wasm/package.json')
   await mkdir(dirname(wasm), { recursive: true })
   await writeFile(wasm, '{}')
-  const config = unsignedWindowsConfig('com.example.office', input.source)
+  const config = unsignedWindowsConfig(input.source)
   input.config.asarUnpack = [...config.asarUnpack]
   await config.beforePack(input.context)
   await packageFixture(input)
@@ -307,7 +315,7 @@ it.each([false, true])('keeps the complete Windows Computer Use helper outside A
     await mkdir(dirname(path), { recursive: true })
     await writeFile(path, 'helper fixture')
   }
-  const config = unsignedWindowsConfig('com.example.cua', input.source)
+  const config = unsignedWindowsConfig(input.source)
   input.config.asarUnpack = [...config.asarUnpack]
   await packageFixture(input)
   const archive = await readAsar(join(input.resources, 'app.asar'))
@@ -409,7 +417,7 @@ it('ships the Windows texture addons unpacked, where application code signing en
   const resources = join(root, 'resources')
   const destination = join(resources, 'app')
   await mkdir(resources, { recursive: true })
-  const config = unsignedWindowsConfig('com.example.texture', '/fixture/dsh')
+  const config = unsignedWindowsConfig('/fixture/dsh')
   const paths = ['shared-texture-hop', 'shared-texture-ingress'].map(name => `lib/native/win32-x64/${name}.node`)
   expect(config.files).toEqual(expect.arrayContaining(paths))
   const builder: Configuration = {

@@ -9,6 +9,7 @@ import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
 import { syncWindowsAppearance } from './preload-windows.ts'
+import { reportWindowsStartup } from './windows-startup.ts'
 import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@deepseek-ai/dsh-util-file-drag'
@@ -129,15 +130,7 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     window.addEventListener('compositionend', () => { marked = null }, true)
     window.addEventListener('blur', () => { marked = null }, true)
     window.addEventListener('keydown', e => {
-      if (e.isComposing || e.keyCode === 229 || (marked !== null && marked === e.target)) {
-        // The editor cannot cancel the browser action once propagation stops here.
-        if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey &&
-            (e.key.toLowerCase() === 's' || e.key.toLowerCase() === 'f') &&
-            e.target instanceof HTMLTextAreaElement && e.target.matches('[data-space="novel"] :is(.m-sheet textarea, textarea[data-magua-page-editor])')) {
-          e.preventDefault()
-        }
-        e.stopImmediatePropagation()
-      }
+      if (e.isComposing || e.keyCode === 229 || (marked !== null && marked === e.target)) e.stopImmediatePropagation()
     }, true)
   }
   syncWindowsAppearance()
@@ -152,7 +145,10 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
     pathFor: (file: File) => webUtils.getPathForFile(file),
   })
   contextBridge.exposeInMainWorld('dshDesktopBoot', {
-    ready: () => ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>,
+    ready: () => {
+      const ready = ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>
+      return process.platform === 'win32' && process.isMainFrame ? reportWindowsStartup(ready) : ready
+    },
     failed: (message: string) => ipcRenderer.invoke(DESKTOP_IPC.bootFailed, message) as Promise<void>,
   })
   const versionArg = (key: string) => process.argv.find(arg => arg.startsWith(key))?.slice(key.length)

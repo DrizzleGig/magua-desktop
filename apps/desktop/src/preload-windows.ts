@@ -1,3 +1,4 @@
+import { watchWritingPosition, WINDOWS_WRITING_POSITION } from './windows-writing-position.ts'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 /** Synchronizes Windows context menus and caption colors with the application document. */
 import { ipcRenderer } from 'electron'
@@ -18,6 +19,10 @@ export function syncWindowsAppearance(): void {
     mark()
     const root = document.documentElement
     const menu = installWindowsMenu()
+    if (process.isMainFrame && location.protocol === 'dsh-app:' && location.hostname === 'app') {
+      const dispose = watchWritingPosition(window, () => ipcRenderer.invoke(WINDOWS_WRITING_POSITION))
+      window.addEventListener('pagehide', dispose, { once: true })
+    }
     const probe = document.createElement('span')
     probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-primary)'
     document.body.append(probe)

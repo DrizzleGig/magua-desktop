@@ -268,16 +268,21 @@ export function fenceRendererStorage(
     fenceSids,
     { repair: true, ...options.verifyOptions },
   )
+  // Chromium can create and remove successive SQLite journals during startup.
+  // Retry only a vanishing file, always starting from a complete root audit.
+  // Limit the extra work even when Chromium keeps rotating the journal.
+  const started = performance.now()
   let verification: WorkspaceFenceVerification
-  try {
-    verification = audit()
-  } catch (error) {
-    // Chromium may unlink a SQLite journal between enumeration and the ACL read.
-    // Repeat the entire audit once. Never skip an object or accept partial coverage.
-    if (!(error instanceof Error) || !('api' in error) || error.api !== 'GetNamedSecurityInfoW'
-      || !('win32Code' in error) || error.win32Code !== 2
-      || realpathSync.native(canonicalRoot) !== canonicalRoot) throw error
-    verification = audit()
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      verification = audit()
+      break
+    } catch (error) {
+      if (!(error instanceof Error) || !('api' in error) || error.api !== 'GetNamedSecurityInfoW'
+        || !('win32Code' in error) || error.win32Code !== 2
+        || attempt >= 4 || (attempt >= 2 && performance.now() - started > 250)
+        || realpathSync.native(canonicalRoot) !== canonicalRoot) throw error
+    }
   }
   assertCompleteFenceAudit(verification, `renderer storage fence ${canonicalRoot}`)
   return { root: canonicalRoot, applied, migrations, verification }

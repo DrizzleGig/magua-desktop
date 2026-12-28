@@ -173,14 +173,21 @@ describe('desktop workspace read fence', () => {
   })
 
   it.each([
-    { code: 2, persistent: false, expected: 2 },
-    { code: 2, persistent: true, expected: 2 },
-    { code: 5, persistent: false, expected: 1 },
-  ])('rechecks disappearing renderer files once and fails closed on persistent or denied reads ($code, $persistent)',
-    ({ code, persistent, expected }) => {
+    { errors: [], expected: 1, success: true },
+    { errors: [2], expected: 2, success: true },
+    { errors: [2, 2], expected: 3, success: true },
+    { errors: [2, 2, 2], expected: 4, success: true },
+    { errors: [2, 2, 2, 2], expected: 4, success: false },
+    { errors: [5], expected: 1, success: false },
+    { errors: [2, 5], expected: 2, success: false },
+    { errors: [3], expected: 1, success: false },
+    { errors: [2, 2], expected: 2, success: false, slow: true },
+    { errors: [2, 2], expected: 3, success: false, partial: true },
+  ])('requires a full renderer audit after temporary journal loss %#',
+    ({ errors, expected, success, slow = false, partial = false }) => {
       const root = mkdtempSync(join(tmpdir(), 'magua-renderer-race-'))
       const calls: string[] = []
-      const failure = Object.assign(new Error('DIPS-journal'), { api: 'GetNamedSecurityInfoW', win32Code: code })
+      const clock = vi.spyOn(performance, 'now').mockImplementation(() => slow && calls.length >= 2 ? 300 : 0)
       try {
         const verify = () => fenceRendererStorage([manifest('ws-novel', 'novel', root)], root, {
           platform: 'win32',
@@ -189,17 +196,22 @@ describe('desktop workspace read fence', () => {
             applyWorkspaceFence: () => 1,
             verifyWorkspaceFence: () => VERIFIED,
             verifyWorkspaceDeniedForAll: storageRoot => {
+              const code = errors[calls.length]
               calls.push(storageRoot)
-              if (persistent || calls.length === 1) throw failure
-              return VERIFIED
+              if (code !== undefined) {
+                throw Object.assign(new Error('DIPS-journal'), { api: 'GetNamedSecurityInfoW', win32Code: code })
+              }
+              return partial ? { ...VERIFIED, coverage: 'bounded' } : VERIFIED
             },
           },
         })
-        if (persistent || code === 5) expect(verify).toThrow(failure)
-        else expect(verify()?.verification).toBe(VERIFIED)
+        if (success) expect(verify()?.verification).toBe(VERIFIED)
+        else if (partial) expect(verify).toThrow(/bounded/)
+        else expect(verify).toThrow('DIPS-journal')
         expect(calls).toHaveLength(expected)
         expect(new Set(calls).size).toBe(1)
       } finally {
+        clock.mockRestore()
         rmSync(root, { recursive: true, force: true })
       }
     })

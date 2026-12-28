@@ -7,6 +7,14 @@ import { RemoteCallError } from '../remote-error.ts'
 import { matchesReview, reviewEligibility, type DraftReviews, type DraftTarget } from './draftReviews.ts'
 import { RevisionOperations, useWritingPersistence, type WritingPersistence } from './useWritingPersistence.ts'
 
+import { matchesPreview } from './chapterReceipt.ts'
+
+/** This descriptor cannot be used as a Draft or passed to an adoption command. */
+export interface ProposalPreview {
+  bookId: string; chapterId: string; id: string; revision: number; baseRevision: number
+  createdAt: string; status: string; size: number; tag: string
+}
+
 /** Chapter reads and writes injected by the active workspace. */
 export interface ChapterSessionServices {
   /** Workspace-owned commands survive navigation and editor remounts. */
@@ -31,6 +39,12 @@ export interface ChapterSessionServices {
   /** Optional desktop transport. Preview data cannot be installed as a Chapter. */
   chapterPages?(): boolean
   pageWriter?(): boolean
+  proposalPages?(): boolean
+  proposalIndex?(bookId: string, id: string, revision: number): Promise<ProposalPreview[]>
+  readProposalPage?(row: ProposalPreview, index: number): Promise<{
+    bookId: string; chapterId: string; id: string; revision: number; index: number
+    start: number; end: number; total: number; text: string; tag: string
+  }>
   hasChapterDrafts?(bookId: string, chapterId: string): Promise<boolean>
   writeChapterPage?(bookId: string, chapterId: string, input: {
     baseRevision: number; index: number; start: number; end: number; tag: string; text: string
@@ -116,6 +130,8 @@ interface ChapterSession extends Pick<WritingPersistence, 'acceptReview' | 'save
   selectionToken: { readonly current: number }
   chapterParts: ChapterParts
   drafts: Draft[]
+  previews: ProposalPreview[]
+  openProposal(row: ProposalPreview): void
   revisions: RevisionRecord[]
   writingTasks: WritingTaskRecord[]
   review: DraftTarget | null
@@ -175,6 +191,7 @@ export function useChapterSession(
   const [content, setContent] = useState('')
   const [chapterParts, setChapterParts] = useState<ChapterParts>({})
   const [drafts, setDrafts] = useState<Draft[]>([])
+  const [previews, setPreviews] = useState<ProposalPreview[]>([])
   const [projection, setProjection] = useState<DraftReviewSnapshot | null>(null)
   const {
     draftReviews, generateDraft, applyDraft, discardDraft, restoreRevision,
@@ -363,6 +380,7 @@ export function useChapterSession(
     updateChapter(next)
     updateContent(next?.content ?? '')
     setDrafts([])
+    setPreviews([])
     setRevisions([])
     setWritingTasks([])
     if (typeof localStorage !== 'undefined') {
@@ -387,7 +405,9 @@ export function useChapterSession(
   }
 
   const hasDrafts = props.hasChapterDrafts
-  const readCandidates = useCallback(async (bookId: string, chapterId: string, target?: DraftTarget) => {
+  const { proposalPages, proposalIndex, readProposalPage } = props
+  const readCandidates = useCallback(async (bookId: string, chapterId: string, target?: DraftTarget,
+    complete?: ProposalPreview | true) => {
     const request = ++reviewRequest.current
     const token = selectionToken.current
     const current = (): boolean => request === reviewRequest.current && token === selectionToken.current
@@ -398,14 +418,33 @@ export function useChapterSession(
       // A review snapshot includes the whole chapter. Never use the light list
       // to authorize draft actions. A target or any candidate still needs a verified snapshot.
       const probe = draftReviews && !target && (chapterRef.current?.content.length ?? 0) >= threshold
-      const empty = probe && (hasDrafts ? !await hasDrafts(bookId, chapterId)
-        : (await listDrafts(bookId, chapterId)).length === 0)
+      const head = chapterRef.current
+      let descriptors: ProposalPreview[] | undefined
+      if (!target && !complete && head && Number.isFinite(threshold) && draftReviews && proposalPages?.() &&
+          proposalIndex && readProposalPage && globalThis.crypto?.subtle) {
+        const titles = await proposalIndex(bookId, chapterId, head.revision)
+        if (!current() || head.revision !== chapterRef.current?.revision) return
+        if (titles.some(row => row.bookId !== bookId || row.chapterId !== chapterId || row.revision !== head.revision ||
+            !Number.isSafeInteger(row.size) || row.size < 0 || !/^[0-9a-f]{64}$/.test(row.tag))) throw Error(t('draftReadFailed'))
+        if (probe || titles.some(row => row.size >= threshold)) descriptors = titles
+      }
+      const empty = descriptors !== undefined || (probe && !complete && (hasDrafts ? !await hasDrafts(bookId, chapterId)
+        : (await listDrafts(bookId, chapterId)).length === 0))
       if (!current()) return
       const snapshot = draftReviews && !empty ? await draftReviews.read(bookId, chapterId) : null
       const rows = (empty ? [] : snapshot?.drafts ?? await listDrafts(bookId, chapterId))
         .filter(row => row.bookId === bookId && row.chapterId === chapterId)
       if (!current()) return
       if (target && !rows.some(row => row.id === target.id)) throw new Error(t('draftReadFailed'))
+      if (complete && complete !== true) {
+        const chosen = rows.find(row => row.id === complete.id)
+        if (!chosen || !snapshot || snapshot.chapter.revision !== complete.revision ||
+            chosen.baseRevision !== complete.baseRevision || chosen.status !== complete.status ||
+            chosen.createdAt !== complete.createdAt || chosen.content.length !== complete.size ||
+            !await matchesPreview(chosen.content, complete.tag)) throw Error(t('draftReadFailed'))
+        if (!current() || chapterRef.current?.revision !== complete.revision) return
+      }
+      setPreviews(descriptors ?? [])
       setProjection(snapshot)
       setDrafts(rows)
       setChapterParts(previous => {
@@ -418,7 +457,13 @@ export function useChapterSession(
       if (current()) setChapterParts(previous => ({ ...previous, drafts: 'failed' }))
       return undefined
     }
-  }, [draftReviews, hasDrafts, listDrafts, t, threshold])
+  }, [draftReviews, hasDrafts, listDrafts, proposalIndex, proposalPages, readProposalPage, t, threshold])
+
+  const openProposal = (row: ProposalPreview) => {
+    if (previews.includes(row) && row.revision === chapterRef.current?.revision && !busy) {
+      void readCandidates(row.bookId, row.chapterId, undefined, row)
+    }
+  }
 
   useEffect(() => {
     if (!draftReviews || !selectedBookId || !selectedChapterId) return
@@ -622,7 +667,7 @@ export function useChapterSession(
           const latest = checked.result
           headVerified = true
           const published = publish(latest)
-          const records = await readCandidates(bookId, chapterId)
+          const records = await readCandidates(bookId, chapterId, undefined, true)
           if (!current()) return
           if (!published) {
             setError(t('chapterTargetChanged'))
@@ -714,7 +759,7 @@ export function useChapterSession(
 
   return {
     selectedBookId, switchBook, chapter, selectedChapterId, content, busy, error, setError, run,
-    bookRef, chapterRef, selectionToken, chapterParts, drafts, revisions, writingTasks,
+    bookRef, chapterRef, selectionToken, chapterParts, drafts, previews, openProposal, revisions, writingTasks,
     review, setReview, projection, unverified, onGenerateDraft, decideDraft,
     updateChapter, updateContent, select, installChapter, showChapter, loadChapterParts, refreshAfterSave,
     saveReview, acceptReview, hasRevision, saveState, lastSavedAt, flushCurrent, drainCurrent,

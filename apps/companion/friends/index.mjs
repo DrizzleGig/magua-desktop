@@ -477,6 +477,7 @@ function stageDraft(pending,request){
    if(wide)clearLandscape()
    else app.style.removeProperty('max-height')
    window.removeEventListener('resize',resized)
+   window.removeEventListener('maguaDraftImeCancelled',restore)
    root.host.removeEventListener('touchstart',protect,true)
    root.host.removeEventListener('mousedown',protect,true)
    pending.input.removeEventListener('blur',restore)
@@ -484,6 +485,7 @@ function stageDraft(pending,request){
  }
  releaseSpace=restore
  window.addEventListener('resize',resized)
+ window.addEventListener('maguaDraftImeCancelled',restore)
  root.host.addEventListener('touchstart',protect,{capture:true,passive:false})
  root.host.addEventListener('mousedown',protect,true)
  pending.input.addEventListener('blur',restore)

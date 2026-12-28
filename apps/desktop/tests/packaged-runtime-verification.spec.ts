@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 const { verifyDesktopRuntime } = vi.hoisted(() => ({
@@ -10,8 +11,13 @@ vi.mock('../scripts/windows-asar-unpack.mjs', async importOriginal => ({
   verifyWindowsAsarUnpack: async () => undefined,
 }))
 
+const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+  version: string
+  maguaProduct: string
+  maguaRuntimeVersion: string
+}
 const ENVIRONMENT = {
-  DSH_DESKTOP_APP_ID: 'com.example.installer',
+  DSH_DESKTOP_APP_ID: manifest.maguaProduct,
   DSH_DESKTOP_MANDATORY_UPDATE_TEST_ORIGIN: 'https://policy.example.com',
   DSH_DESKTOP_MANDATORY_UPDATE_CONFIG: JSON.stringify({ allowedAuthOrigins: ['https://login.example.com'] }),
   DSH_DESKTOP_TARGET_PLATFORM: 'win32',
@@ -36,23 +42,17 @@ async function requiredRuntimeVersion(): Promise<unknown> {
 }
 
 describe('packaged runtime verification', () => {
-  it('requires the product version when the target tree supplies the runtime', async () => {
-    const productVersion = (JSON.parse(
-      await import('node:fs/promises').then(async fs => fs.readFile(new URL('../package.json', import.meta.url), 'utf8')),
-    ) as { version: string }).version
-    expect(await requiredRuntimeVersion()).toBe(productVersion)
+  it('requires the embedded runtime version even when the application ships a different version', async () => {
+    expect(await requiredRuntimeVersion()).toBe(manifest.maguaRuntimeVersion)
   })
 
   it('does not let a build version change what the bundled runtime must declare', async () => {
-    const productVersion = (JSON.parse(
-      await import('node:fs/promises').then(async fs => fs.readFile(new URL('../package.json', import.meta.url), 'utf8')),
-    ) as { version: string }).version
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     verifyDesktopRuntime.mockClear()
     const config = createElectronBuilderConfig(
-      { ...ENVIRONMENT, DSH_DESKTOP_BUILD_VERSION: `${productVersion}.20260921.1` }, 'win32', 'x64')
-    expect(config.extraMetadata).toMatchObject({ version: `${productVersion}.20260921.1` })
+      { ...ENVIRONMENT, DSH_DESKTOP_BUILD_VERSION: `${manifest.version}.20260921.1` }, 'win32', 'x64')
+    expect(config.extraMetadata).toMatchObject({ version: `${manifest.version}.20260921.1` })
     await config.afterPack(CONTEXT as never)
-    expect(verifyDesktopRuntime.mock.calls[0]?.[1]).toBe(productVersion)
+    expect(verifyDesktopRuntime.mock.calls[0]?.[1]).toBe(manifest.maguaRuntimeVersion)
   })
 })

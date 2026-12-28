@@ -112,6 +112,43 @@ afterEach(async () => {
 })
 
 describe('desktop host process', () => {
+  it.runIf(process.platform === 'win32').each([false, true])('handles stalled diagnostic reads, strict=%s', async (strict) => {
+    const host = hostProcess(projectWithHost(`
+      process.send({ type: 'starting', runId: 'c254ab28-97c9-4382-95e6-2db9c66f98c8' })
+      process.on('message', message => {
+        if (message.type === 'desktop-auth') process.send({ type: 'ready', url: 'http://127.0.0.1:3080/' })
+        if (message.type === 'shutdown') process.stderr.write('fixture', () => {
+          process.send({ type: 'shutdown-complete' }, () => process.exit(0))
+        })
+      })
+    `))
+    await host.start()
+    const child = vi.mocked(childProcess.spawn).mock.results.at(-1)!.value as childProcess.ChildProcess
+    const diagnostics = child.stderr!
+    diagnostics.pause()
+    const resume = vi.spyOn(diagnostics, 'resume').mockImplementation(() => diagnostics)
+    let exitedAt = 0
+    let released = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const release = () => {
+      released = true
+      resume.mockRestore()
+      diagnostics.resume()
+    }
+    child.once('exit', () => {
+      exitedAt = Date.now()
+      timer = setTimeout(release, 3200)
+    })
+    try {
+      await host.stop(strict)
+      expect(exitedAt).toBeGreaterThan(0)
+      expect(released).toBe(strict)
+    } finally {
+      clearTimeout(timer)
+      if (!released) release()
+    }
+  }, 30_000)
+
   it('launches the Workspace Host through the restricted-token launcher when isolated', async () => {
     const runtime = projectWithHost()
     const launcherEntry = join(runtime, 'host-launcher.js')

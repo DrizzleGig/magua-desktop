@@ -1,7 +1,7 @@
 /** Installed launcher scripts preserve terminal invocation through a minimal runtime fixture. */
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, relative } from 'node:path'
@@ -25,7 +25,12 @@ function fixture() {
   const resources = join(application, ...platform === 'darwin' ? ['Contents', 'Resources'] : ['resources'])
   const cli = join(resources, 'runtime', 'cli')
   prepareDesktopCli(cli, platform)
-  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'Magua'] : ['Magua.exe'])
+  let executable = 'Magua.exe'
+  if (platform === 'win32') {
+    const { maguaProduct } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as { maguaProduct: string }
+    executable = maguaProduct === 'magua.windows.desktop' ? 'Magua Desktop.exe' : 'Magua Preview.exe'
+  }
+  const electron = join(application, ...platform === 'darwin' ? ['Contents', 'MacOS', 'Magua'] : [executable])
   mkdirSync(dirname(electron), { recursive: true })
   if (platform === 'win32') copyFileSync(process.execPath, electron)
   else symlinkSync(process.execPath, electron)

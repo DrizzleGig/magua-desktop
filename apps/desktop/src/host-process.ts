@@ -472,6 +472,20 @@ export class DesktopHostProcess {
     this.options.onPlatformSession?.(null)
     if (child.connected) child.send({ type: 'shutdown' }, (error) => { if (error !== null) this.fail(error) })
     const exited = this.exitPromise ?? Promise.resolve()
+    // Windows descendants can inherit the Host's diagnostic pipes. Only reap
+    // those handles once the Host itself has acknowledged and exited cleanly.
+    // Installer handoff still requires the original, unassisted close.
+    if (process.platform === 'win32' && !requireGraceful) {
+      child.once('exit', (code, signal) => {
+        if (code !== 0 || signal !== null || !this.shutdownCompleted) return
+        void exitsWithin(exited, 500).then((closed) => {
+          if (closed) return
+          child.stdout?.unpipe(process.stdout)
+          child.stdout?.destroy()
+          child.stderr?.destroy()
+        })
+      })
+    }
     const graceful = await exitsWithin(exited, 10_000)
     if (!graceful) child.kill('SIGTERM')
     if (!await exitsWithin(exited, 5_000)) {

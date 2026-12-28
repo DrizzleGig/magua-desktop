@@ -37,7 +37,6 @@ import { desktopTargetPlatform, preparedElectronExecutable, resolveDesktopBuildT
 import { desktopRuntimeFileExclusion } from './runtime-file-policy.ts'
 import { verifyAppCastHelper } from './verify-app-cast-helper.ts'
 import { buildCuaAnimator } from './build-cua-animator.ts'
-import { prepareMacComputerUse } from './mac-computer-use.ts'
 import { verifyWindowsCuaHelper } from './verify-windows-cua-helper.ts'
 import { downloadRuntimeNpmPackage } from '../../../scripts/primary-runtime/prepare.ts'
 import { selectOfficeEngine } from '../../../scripts/libreoffice-packages.mjs'
@@ -172,12 +171,13 @@ async function main(): Promise<void> {
     if (!existsSync(join(DSH_OUTPUT_ROOT, 'node_modules', '@deepseek-ai', `libreoffice-kit-${officeEngine}`, 'prebuilds.json'))) {
       throw new Error(`desktop runtime: missing required LibreOffice engine ${officeEngine}`)
     }
-    if (target.platform === 'darwin') {
-      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:mac-computer-use', async () => {
-        prepareMacComputerUse(DSH_OUTPUT_ROOT, BUILD_ROOT, target.arch, process.env.DSH_DESKTOP_UNSIGNED === '1')
-      })
-    }
     if (target.platform === 'win32') {
+      // Only touch the newly copied Windows tree. Inventory and smoke checks must see the final bytes.
+      await packagingStep(process.env.DSH_DESKTOP_PACKAGING_RUN_DIR, 'runtime:windows-startup-bundles', async () => {
+        const { bundleWindowsStartup } = await import('./windows-startup-bundles.mjs')
+        const prepared = await bundleWindowsStartup(DSH_OUTPUT_ROOT)
+        console.log(`desktop runtime: grouped ${String(prepared.length)} Windows startup entries`)
+      })
       verifyWindowsCuaHelper(DSH_OUTPUT_ROOT, target.arch)
       verifyAppCastHelper(DSH_OUTPUT_ROOT, target.arch,
         manifestVersion(join(DSH_OUTPUT_ROOT, 'node_modules/@deepseek-ai/libreoffice-kit/package.json'), 'LibreOffice Kit'))

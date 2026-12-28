@@ -1,3 +1,4 @@
+import { createWritingCheckpoint, WINDOWS_WRITING_POSITION } from './windows-writing-position.ts'
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
 import { MacAccountTransition, openMacProfile, switchFromMacChat, type MacOpenIssue } from './mac-account-lifecycle.ts'
@@ -796,6 +797,14 @@ async function main(): Promise<void> {
   const macAccountChange = new MacAccountTransition()
   let inFriends = false
   let friendQuitGuard: FriendQuitGuard | undefined
+  if (process.platform === 'win32') {
+    const checkpoint = createWritingCheckpoint()
+    ipcMain.handle(WINDOWS_WRITING_POSITION, event => {
+      const owner = assertProductSender(event)
+      if (inFriends || workspaceSwitchInFlight || shuttingDown || quitting) return false
+      return checkpoint(activeWorkspace?.modeId, owner.webContents.session)
+    })
+  }
   ipcMain.handle('magua:account', async (event, action:unknown, payload:unknown) => {
     const window = assertProductSender(event)
     const workspace = activeWorkspace

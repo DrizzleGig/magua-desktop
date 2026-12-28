@@ -343,7 +343,10 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
         s.chapterParts.revisions==='failed'?w.snapshotChanging:w.empty)}{error}
     </Dialog>}
     {modal==='drafts' && chapter && <Dialog title={w.candidates} close={close} wide>
-      {!s.drafts.length && <small>{s.busy?w.thinking:w.empty}</small>}
+      {!s.drafts.length&&!s.previews.length&&<small>{s.chapterParts.drafts==='loading'?w.loading:s.busy?w.thinking:w.empty}</small>}
+      {s.chapterParts.drafts==='failed'&&<p role="alert">{w.snapshotChanging}</p>}
+      {s.previews.length>0&&api.books.readProposalPage&&<ProposalPages current={s.content} rows={s.previews}
+        read={api.books.readProposalPage} full={s.openProposal} pending={!!s.busy||s.chapterParts.drafts==='loading'}/>}
       {s.drafts.map((d)=>{
         const allowed = reviewEligibility(chapter,d)
         const editable = allowed.apply && !s.unverified.has(d.id) && d.revisionScope!=='source' && !s.saveReview &&
@@ -357,7 +360,9 @@ export function Manuscript({ syncStatus='' }:{ syncStatus?:string }={}) {
       })}{error}
     </Dialog>}
     {s.saveReview && modal==='conflict' && <Dialog title={w.conflict} close={close} wide>
-      <ReviewColumns current={s.content} other={s.saveReview.latest?.content} label={w.disk}/>
+      {s.saveReview.latest
+        ? <ReviewColumns current={s.content} other={s.saveReview.latest.content} label={w.disk}/>
+        : <p role="status">{document.documentElement.dataset.platform==='darwin'?w.macReviewPending:w.diskUnverified}</p>}
       <button className="m-outline" onClick={()=>download((chapter?.title ?? w.current)+'.md',s.content)}>{w.export}</button>
       {s.saveReview.latest && <button onClick={() => {
         const check=s.saveReview
@@ -387,18 +392,21 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
   const [message,report]=useState('')
   const busy=useRef(false)
   const composing=useRef(false)
+  const previous=useRef<string|undefined>(undefined)
+  const mounted=useRef(true)
+  const dirty=useRef(false)
   const editing=draft!==undefined
   const mac=document.documentElement.dataset.platform==='darwin'
   const [marked,preview]=useState<string|null>(null)
   const deferred=useRef<number|undefined>(undefined)
   const discardMarked=()=>{
-    if(!mac||!composing.current)return
+    if(!composing.current)return
     window.clearTimeout(deferred.current)
     composing.current=false
     preview(null)
   }
   useLayoutEffect(()=>{
-    if(!mac||!editing)return
+    if(!editing)return
     const hide=()=>{if(document.hidden)discardMarked()}
     window.addEventListener('blur',discardMarked)
     window.addEventListener('pagehide',discardMarked)
@@ -411,11 +419,7 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
       document.removeEventListener('visibilitychange',hide)
       discardMarked()
     }
-  },[mac,editing,row.id,row.revision,index])
-  const queue=useRef(Promise.resolve())
-  const previous=useRef<string|undefined>(undefined)
-  const mounted=useRef(true)
-  const dirty=useRef(false)
+  },[editing,row.id,row.revision,index])
   const journal=!!save&&!history
   useEffect(()=>{
     mounted.current=true
@@ -435,27 +439,37 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
     },()=>{if(active)report(w.pageRisk)})
     return ()=>{active=false}
   },[journal,root,row,w.pageRisk,initial])
+  // Recover a known section before requesting the default opening page.
+  // An unavailable journal must never prevent a read-only preview.
+  const [allowPreview,resumePreview]=useState(false)
+  const locate=windowsDesktop()&&journal&&!initial&&!readyToEdit&&!message&&!allowPreview
   useEffect(()=>{
+    if(!locate)return
+    // Keep the normal one-read resume, but bound the blank wait if IndexedDB
+    // is stalled. Editing still requires the journal and its ownership token.
+    const fallback=window.setTimeout(()=>resumePreview(true),32)
+    return ()=>window.clearTimeout(fallback)
+  },[locate])
+  useEffect(()=>{
+    if(locate)return
+    fail(false)
     if(part?.index===index&&part.revision===row.revision)return
     let current=true
     void loadPage(read,row,index,history).then(page=>{
       if(current)show(page.part)
     },()=>{if(current)fail(true)})
     return ()=>{current=false}
-  },[row,index,read,retry,part,history])
+  },[row,index,read,retry,part,history,locate])
   const ready=part?.index===index&&part.revision===row.revision
   const matching=!!part&&!!recovery&&recovery.revision===row.revision&&
     recovery.index===part.index&&recovery.tag===part.tag
   const enqueue=(next?:HeldPage)=>{
-    const task=queue.current.then(async()=>{
-      const result=await pageJournal(root,row,{prior:previous.current,...(next?{next}:{})})
-      previous.current=result.page?.token
-    })
-    queue.current=task.catch(()=>{if(mounted.current)report(w.pageRisk)})
+    const task=pageJournal(root,row,next?{next}:{},previous)
+    void task.catch(()=>{if(mounted.current)report(w.pageRisk)})
     return task
   }
   const change=(text:string)=>{
-    if(!part?.tag||busy.current||(mac&&text===draft))return
+    if(!part?.tag||busy.current||text===draft)return
     edit(text)
     dirty.current=true
     void enqueue({token:crypto.randomUUID(),revision:row.revision,index,tag:part.tag,text})
@@ -511,7 +525,8 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
         {editing?<textarea className="m-paper" rows={12} aria-label={w.editPage} value={marked??chapterField(draft).value}
           data-magua-page-editor={mac?'':undefined} readOnly={saving} onBlur={discardMarked}
           onKeyDownCapture={e=>{
-            if(!mac||!e.metaKey||e.altKey||e.shiftKey||e.ctrlKey||e.defaultPrevented)return
+            if(e.altKey||e.shiftKey||e.defaultPrevented)return
+            if(mac?(!e.metaKey||e.ctrlKey):(!e.ctrlKey||e.metaKey))return
             const key=e.key.toLowerCase()
             const pending=composing.current||e.nativeEvent.isComposing||e.keyCode===229
             if(key!=='s'&&!(key==='f'&&pending))return
@@ -524,7 +539,6 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
             composing.current=true
           }}
           onCompositionEnd={e=>{
-            if(!mac){composing.current=false;return}
             if(!composing.current)return
             const field=e.currentTarget
             if(e.data===''||document.hidden||document.activeElement!==field){discardMarked();return}
@@ -534,12 +548,12 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
                 change(chapterField(draft).change(field.value))
             }
             // Chromium may end a marked range synchronously just before blur.
-            if(field.value===marked)deferred.current=window.setTimeout(confirm,0)
+            if(mac&&field.value===marked)deferred.current=window.setTimeout(confirm,0)
             else confirm()
           }}
           onChange={e=>{
-            if(mac&&composing.current){preview(e.currentTarget.value);return}
-            if(mac&&(e.nativeEvent as InputEvent).isComposing)return
+            if(composing.current){preview(e.currentTarget.value);return}
+            if((e.nativeEvent as InputEvent).isComposing)return
             change(chapterField(draft).change(e.currentTarget.value))
           }}/>:
           <p className="m-paper" key={index} style={{whiteSpace:'pre-wrap',maxHeight:'55vh',overflow:'auto'}}>{part.text}</p>}
@@ -563,10 +577,68 @@ function PageReader({ row, read, initial, open, close, error, history=0, save, r
   </Dialog>
 }
 
+type ProposalRead = NonNullable<import('../writing/useChapterSession.ts').ChapterSessionServices['readProposalPage']>
+type Preview = Parameters<ProposalRead>[0]
+
+function ProposalPages({current,rows,read,full,pending}:{
+  current:string;rows:Preview[];read:ProposalRead;full(row:Preview):void;pending:boolean
+}){
+  const {w}=useDesk()
+  const [selected,pick]=useState('')
+  const row=rows.find(r=>r.id===selected)??rows.find(r=>r.status==='proposed')??rows[0]!
+  const [position,go]=useState(0)
+  const last=Math.max(0,Math.ceil(Math.max(current.length,row.size)/32768)-1)
+  const page=Math.min(position,last)
+  const [view,show]=useState<{row:Preview;page:number;data?:Awaited<ReturnType<ProposalRead>>}>()
+  const [attempt,retry]=useState(0)
+  const left=useMemo(()=>reviewPage(current,'',page).left,[current,page])
+  useEffect(()=>{
+    let live=true
+    show(undefined)
+    if(page*32768>=row.size&&page>0){
+      show({row,page,data:{...row,total:row.size,index:page,start:row.size,end:row.size,text:''}})
+      return
+    }
+    void read(row,page).then(data=>{
+      if(!live)return
+      const valid=data.bookId===row.bookId&&data.chapterId===row.chapterId&&data.id===row.id&&
+        data.tag===row.tag&&data.revision===row.revision&&data.index===page&&data.total===row.size&&
+        data.start>=0&&data.end<=row.size&&data.end-data.start===data.text.length&&data.text.length<=36864
+      show(valid?{row,page,data}:{row,page})
+    },()=>{if(live)show({row,page})})
+    return ()=>{live=false}
+  },[read,row,page,attempt])
+  const ready=view?.row===row&&view.page===page
+  const part=ready?view.data:undefined
+  return <section className="m-stack">
+    <div className="m-row">
+      <select aria-label={w.candidates} value={row.id} onChange={e=>{pick(e.target.value);go(0)}}>
+        {rows.map((item,i)=><option key={item.id} value={item.id}>{i+1} · {item.createdAt}</option>)}
+      </select>
+      <button disabled={pending||!part} onClick={()=>full(row)}>{w.checkProposal}</button>
+    </div>
+    <div className="m-row" data-review-page={page}>
+      <small>{w.compareParts} · {page+1} / {last+1}</small>
+      <button disabled={!page} onClick={()=>go(0)}>{w.chapterStart}</button>
+      <button disabled={!page} onClick={()=>go(page-1)}>{w.prevPart}</button>
+      <input type="range" min={0} max={last} aria-label={w.compareParts} value={page}
+        onChange={e=>go(e.currentTarget.valueAsNumber)} className="m-fill"/>
+      <button disabled={page===last} onClick={()=>go(page+1)}>{w.nextPart}</button>
+      <button disabled={page===last} onClick={()=>go(last)}>{w.chapterEnd}</button>
+    </div>
+    {!ready?<small>{w.loading}</small>:!part?<p role="alert">{w.snapshotChanging}
+      <button onClick={()=>retry(n=>n+1)}>{w.retry}</button></p>:
+      <div className="m-duo" key={row.id+':'+page}>
+        <article><small>{w.current} · {current.length<=page*32768?current.length:left.start} / {current.length}</small>
+          <p>{current.length>page*32768?left.visible:''}</p></article>
+        <article><small>{w.review} · {part.start}–{part.end} / {part.total}</small><p>{part.text}</p></article>
+      </div>}
+  </section>
+}
+
 function ReviewColumns({ current, other: compared, label }:{ current:string; other:string | undefined; label:string }) {
   const { w } = useDesk()
   const other = compared ?? ''
-  const mac = document.documentElement.dataset.platform === 'darwin'
   const [page,go] = useState(0)
   const sliced = Math.max(current.length,other.length)>=largeChapter
   useEffect(()=>go(0),[current,other])
@@ -574,9 +646,9 @@ function ReviewColumns({ current, other: compared, label }:{ current:string; oth
   const column = (title:string, text:string, part?:ReturnType<typeof reviewPage>['left'], missing=false) => {
     const visible = part ? part.visible : text
     // An unread version is not an empty manuscript. Keep status outside the prose.
-    const hint = mac && !visible && (missing ? w.macReviewPending : text ? w.chapterEnd : w.noText)
+    const hint = !visible && (missing ? w.macReviewPending : text ? w.chapterEnd : w.noText)
     return <article>
-      <small>{title}{part && !(mac&&missing) && <> · {part.start}–{part.end} / {text.length}</>}</small>
+      <small>{title}{part && !missing && <> · {part.start}–{part.end} / {text.length}</>}</small>
       {hint ? <small role="status">{hint}</small> : <p>{visible}</p>}
     </article>
   }
@@ -934,7 +1006,7 @@ function NovelRoom(room: BookRoom & {
   const send=(q:string)=>{if(room.landing){room.openPage(room.landing.row,{question:q});return}trial.back();seed(q);discuss(true);hide(false);resume()}
   const first = book?.title ?? w.emptyBook
   const latest = chapter?.title ?? room.landing?.row.title ?? (book ? w.newChapter : w.emptySub)
-  const marked = s.drafts.filter(d=>d.status==='proposed').length
+  const marked = s.drafts.filter(d=>d.status==='proposed').length + s.previews.filter(d=>d.status==='proposed').length
   const dirty=!!chapter && chapter.content!==content
   const chars=useMemo(()=>{
     if(!writing)return 0
