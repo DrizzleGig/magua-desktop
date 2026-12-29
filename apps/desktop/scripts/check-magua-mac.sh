@@ -216,11 +216,13 @@ lipo "$helperApp/Contents/MacOS/dsh-cua-native" -verify_arch "$cpu"
 lipo "$helperApp/Contents/Helpers/dsh-app-cast-helper" -verify_arch "$cpu"
 echo "Opening the packaged desktop from the read-only image"
 node apps/desktop/tests/mac-mounted-smoke.mjs "$exe" "$registry"
-# Check copying without writing to /Applications or launching a previous installation.
+node apps/desktop/tests/mac-mounted-smoke.mjs "$exe" "$registry" reopen
+# Reopen the verified copy with the same disposable registry, outside /Applications.
 copy="$RUNNER_TEMP/Magua.app"
 test ! -e "$copy"
 ditto "$mount/Magua.app" "$copy"
 codesign --verify --strict --deep "$copy"
+node apps/desktop/tests/mac-mounted-smoke.mjs "$copy/Contents/MacOS/Magua" "$registry" copy
 dest="$RUNNER_TEMP/mac-test"
 mkdir "$dest"
 (cd "$output" && shasum -a 256 "$(basename "$image")") | tee "$dest/SHA256SUMS.txt"

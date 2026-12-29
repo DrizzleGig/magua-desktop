@@ -2,19 +2,31 @@
 // Run on a disposable public macOS Actions runner with no author profiles.
 import {spawn} from 'node:child_process'
 import {join} from 'node:path'
-import {existsSync,readFileSync,readdirSync} from 'node:fs'
+import {existsSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
 import {once} from 'node:events'
 import {setTimeout as pause} from 'node:timers/promises'
 import assert from 'node:assert/strict'
 assert.equal(process.env.GITHUB_ACTIONS,'true')
 assert.equal(process.env.GITHUB_REPOSITORY,'DrizzleGig/magua-desktop')
 assert.equal(process.platform,'darwin')
-const [, , exe, registry]=process.argv
-assert(!existsSync(registry))
-assert(!existsSync(join(registry,'../../Magua Mac 2 Preview Accounts')))
+const [, , exe, registry,launch='first']=process.argv
+const port=({first:19381,reopen:19382,copy:19383})[launch]
+assert(Number.isInteger(port))
+const accounts=join(registry,'../../Magua Mac 2 Preview Accounts')
+const marker=join(process.env.RUNNER_TEMP,'magua-mounted-'+process.env.GITHUB_SHA)
+if(launch==='first'){
+ assert(!existsSync(registry))
+ assert(!existsSync(accounts))
+ assert(!existsSync(marker))
+}else{
+ assert.equal(readFileSync(marker,'utf8'),registry)
+ assert(!existsSync(join(accounts,'active.json')))
+ assert(existsSync(join(registry,'workspaces/ws-novel/library')))
+}
 assert(!process.env.MAGUA_PANEL_SMOKE)
 const start=performance.now()
-const app=spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port=19381'],{stdio:['ignore','pipe','pipe'],env:{...process.env,ELECTRON_ENABLE_LOGGING:'1'}})
+const epoch=Date.now()
+const app=spawn(exe,['--remote-debugging-address=127.0.0.1','--remote-debugging-port='+port],{stdio:['ignore','pipe','pipe'],env:{...process.env,ELECTRON_ENABLE_LOGGING:'1',MAGUA_MAC_STARTUP_TRACE:'1'}})
 let trace=''
 for(const output of [app.stdout,app.stderr])output.on('data',b=>{trace+=b})
 const running=()=>{if(app.exitCode!==null||app.signalCode)throw Error('Application exited early')}
@@ -27,7 +39,7 @@ async function until(check,label,limit=125){
  }
  throw Error(label)
 }
-const pages=async()=>{try{return await(await fetch('http://127.0.0.1:19381/json/list',{signal:AbortSignal.timeout(2500)})).json()}catch{return []}}
+const pages=async()=>{try{return await(await fetch('http://127.0.0.1:'+port+'/json/list',{signal:AbortSignal.timeout(2500)})).json()}catch{return []}}
 async function inspect(target,expression){
  const socket=new WebSocket(target.webSocketDebuggerUrl)
  try{
@@ -48,9 +60,9 @@ async function page(expression,child=false){
  return false
 }
 try{
- for(const mode of ['novel','roleplay','fanfic','creative'])await until(()=>existsSync(join(registry,'workspaces','ws-'+mode)),mode)
+ if(launch==='first')for(const mode of ['novel','roleplay','fanfic','creative'])await until(()=>existsSync(join(registry,'workspaces','ws-'+mode)),mode)
  await until(()=>existsSync(join(registry,'workspaces/ws-novel/library')),'library')
- console.log('MAC_LIBRARY_READY_MS',Math.round(performance.now()-start))
+ if(launch==='first')console.log('MAC_LIBRARY_READY_MS',Math.round(performance.now()-start))
  running()
  console.log('Normal launch and book library OK')
  const report=await until(()=>page(`(async()=>{
@@ -58,7 +70,9 @@ try{
  if(modes.length!==4||modes.some(x=>x.disabled||x.closest('[inert]')))return null
  const bridge=window.dshDesktopWorkspace
  if(typeof bridge?.account!=='function')return null
- return {version:bridge?.productVersion,account:typeof bridge?.account==='function'&&(await bridge.account('state'))?.name==='',modes:modes.map(x=>x.dataset.mode).sort(),images:modes.reduce((n,x)=>n+x.querySelectorAll('img,picture').length,0)}
+ const cards=Date.now()
+ const account=(await bridge.account('state'))?.name===''
+ return {cards,checked:Date.now(),version:bridge.productVersion,account,modes:modes.map(x=>x.dataset.mode).sort(),images:modes.reduce((n,x)=>n+x.querySelectorAll('img,picture').length,0)}
  })()`),'main card screen')
  console.log('HOME',report)
  assert.deepEqual(report.modes,['creative','fanfic','novel','roleplay'])
@@ -66,7 +80,21 @@ try{
  assert.equal(report.account,true)
  assert.equal(report.version,JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version)
  assert(!/uncaught exception|error in main process|failed to start host/i.test(trace))
- console.log('DESKTOP_HOME_OK', 'launch_to_home_ms', Math.round(performance.now()-start))
+ const elapsed=Math.round(performance.now()-start)
+ console.log('DESKTOP_HOME_OK', 'launch_to_home_ms',elapsed)
+ const phases={}
+ for(const [,name,stamp] of trace.matchAll(/MAGUA_START (module|ready|profile|registry|window|release|prepared|host|connected|shown) (\d{13})/g)){
+   phases[name]??=Number(stamp)-epoch
+ }
+ console.log('MAC_STARTUP_MS',launch,JSON.stringify({...phases,cards:report.cards-epoch,
+   accountMs:report.checked-report.cards,probeMs:Date.now()-report.checked,total:elapsed}))
+ if(launch!=='first'){
+   const dir=join(registry,'workspaces/ws-novel/library')
+   assert(readdirSync(dir,{recursive:true}).some(f=>f.split('/').at(-2)==='chapters'&&f.endsWith('.json')&&JSON.parse(readFileSync(join(dir,f),'utf8')).content==='雾里传来一声汽笛。'))
+   const saved=JSON.parse(readFileSync(join(registry,'workspaces/ws-roleplay/friends/friends.json'),'utf8')).friends
+   assert(Object.values(saved.drafts).includes('云端试写。\n\n等船靠岸再见。'))
+   console.log('MAC_EXISTING_PROFILE_OK',launch)
+ }else{
  const click = async (selector)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled)return false;el.click();return true})()`),selector,45)
  const enter = async (selector,content)=>until(()=>page(`(()=>{const el=document.querySelector(${JSON.stringify(selector)});if(!el||!el.offsetWidth||el.disabled||el.readOnly)return false;el.focus();Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el),'value').set.call(el,${JSON.stringify(content)});el.dispatchEvent(new Event('input',{bubbles:true}));return true})()`),selector,45)
  await click('button[data-mode="novel"]')
@@ -230,6 +258,8 @@ try{
    assert(readdirSync(root,{recursive:true}).some(f=>f.split('/').at(-2)==='chapters'&&f.endsWith('.json')&&JSON.parse(readFileSync(join(root,f),'utf8')).content==='雾里传来一声汽笛。'))
  }
  console.log('MAC_PACKAGED_SNAPSHOT_AND_SEPARATE_COPY_OK')
+ writeFileSync(marker,registry,{flag:'wx',mode:0o600})
+ }
 }catch(e){
  console.log('Targets',(await pages()).map(x=>x.type+' '+x.url.split(/[?#]/)[0].split('/').at(-1).slice(0,50)))
  console.log(trace.split('\n').filter(l=>/failed|error|workspace|unknown/i.test(l)&&!/token|key=|passwor|Authorization/i.test(l)).slice(-10).map(l=>l.slice(0,165)))
@@ -238,6 +268,10 @@ try{
  if(app.exitCode===null&&!app.signalCode){
   app.kill('SIGTERM')
   await Promise.race([once(app,'exit'),pause(5000)])
-  if(app.exitCode===null&&!app.signalCode)app.kill('SIGKILL')
+  if(app.exitCode===null&&!app.signalCode){
+   const exited=once(app,'exit')
+   app.kill('SIGKILL')
+   await exited
+  }
  }
 }

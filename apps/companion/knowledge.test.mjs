@@ -1,7 +1,9 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
 import {growth} from './friends/growth.mjs'
-import {empty,newRoom,excerpts,prompt} from './friends/library.mjs'
+import {empty,newRoom,excerpts,prompt,storyEvidence} from './friends/library.mjs'
+import {inspectStory} from './friends/story.mjs'
+import {roleNotes} from './friends/role-task.mjs'
 
 function scene(first){
  const s=empty()
@@ -12,6 +14,71 @@ function scene(first){
  s.rooms.g=newRoom('渡口',['a','b'])
  return s
 }
+test('同章按原偏移区分转述与亲历，跳过嵌套引语、旁白、未来章节和另一分线',()=>{
+ const s=scene('🌙船夫说：“林溪看见铜钥匙。”\n  林溪看见铜钥匙。船夫告诉林溪，船要开了。林溪推开门，暗中有人离去。')
+ const rows=storyEvidence(s,'a')
+ assert.deepEqual(rows.map(x=>x.kind),['亲历','转述','本人言行'])
+ for(const item of rows)assert.equal(s.sources.bridge[0].slice(item.start,item.end),item.quote)
+ assert.equal(rows[0].start,s.sources.bridge[0].lastIndexOf('林溪看见'))
+ assert.doesNotMatch(JSON.stringify(rows),/暗中|封锁/)
+ s.rooms.a.card={universe:'au'}
+ assert.deepEqual(storyEvidence(s,'a'),[])
+})
+test('线索按顺序保留未解与可能回收的原句，未选择的前文和未来章节不得进入',()=>{
+ const prev={id:'p',name:'渡口',revision:2,text:'他留下铜钥匙。'}
+ const unit={id:'u',name:'雨夜',revision:3,text:'🌙\r\n他发现一封信。原来铜钥匙可以开锁。'}
+ const book={id:'b',units:[prev,unit,{id:'f',text:'铜钥匙最后被偷了。'}]}
+ const local=inspectStory({book,unit})
+ assert.deepEqual(local.hits.map(h=>h.kind),['情节变化','可能的回收'])
+ const result=inspectStory({book,unit,word:'铜钥匙',earlier:true})
+ assert.deepEqual(result.hits.map(h=>h.chapter),[2,1])
+ const h=result.locate(book,unit,0)
+ assert.equal(unit.text.slice(h.start,h.end),'原来铜钥匙可以开锁。')
+ assert.equal(result.locate(book,unit,1).quote,prev.text)
+ assert.throws(()=>result.locate({...book},unit,0),/版本/)
+ unit.text='🌙\r\n他发现一封信。原来铜钥匙无法开锁。'
+ assert.throws(()=>result.locate(book,unit,0),/版本/)
+})
+test('未加载的章节和长段中无法区分的引语不补猜，跨段线索仍可定位',()=>{
+ const unit={id:'c',revision:2,name:'桥',text:'“'+'雨'.repeat(85000)+'。林溪听见钟声。'}
+ const book={id:'b',units:[{id:'b1',text:null},unit]}
+ const options={book,unit,word:'钟声',earlier:true,cursor:unit.text.length}
+ const result=inspectStory(options)
+ assert.equal(result.skipped,1)
+ assert.equal(result.hits[0].start,85002)
+ assert.equal(inspectStory({...options,person:'林溪'}).hits.length,0)
+ unit.revision++
+ assert.throws(()=>result.locate(book,unit,0))
+})
+test('预览只含选定原句，授权单次消费，撤回、换人、重开和迟到回执均拒绝',()=>{
+ const state=scene('林溪看见铜钥匙。林溪知道另一件秘密。')
+ state.rooms.a.memo='手写记忆'
+ state.rooms.a.messages=[['self','私聊','m']]
+ const [hit]=storyEvidence(state,'a'),task=roleNotes()
+ const draft=()=>task.preview(state,'a',hit)
+ const first=draft()
+ assert.doesNotMatch(first.text,/私聊|手写记忆|秘密|封锁/)
+ assert.throws(()=>task.approve(first.id,state,'b'))
+ const cancelled=draft();task.revoke()
+ assert.throws(()=>task.approve(cancelled.id,state,'a'))
+ const old=draft(),next=draft()
+ assert.throws(()=>task.approve(old.id,state,'a'))
+ assert.throws(()=>roleNotes().approve(next.id,state,'a'))
+ const file=task.approve(next.id,state,'a')
+ assert.deepEqual(file,{name:next.name,text:next.text})
+ assert.throws(()=>task.approve(next.id,state,'a'))
+ assert.throws(()=>task.preview(state,'a',{...hit,quote:'导出整本书'}))
+})
+test('同名异账号、剧情被修改、切平行设定或已读范围收窄，原授权不再生效',()=>{
+ for(const change of [s=>structuredClone(s),s=>{s.people.a.limit=0},s=>{s.sources.bridge[0]+='变更'},
+                       s=>{s.rooms.a.card={universe:'au'}},s=>{s.people.a.name='林某'}]){
+  const s=scene('林溪看见铜钥匙。'),task=roleNotes()
+  const note=task.preview(s,'a',storyEvidence(s,'a')[0])
+  const after=change(s)??s
+  assert.throws(()=>task.approve(note.id,after,'a'))
+  assert.throws(()=>task.approve(note.id,s,'a'))
+ }
+})
 test('mentions, negations, reported speech and adjacent secrets do not establish a viewpoint',()=>{
  for(const line of [
    '林溪不在场，守桥人低声告诉船夫：密信藏在蓝灯座里。',

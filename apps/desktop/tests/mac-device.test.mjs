@@ -6,7 +6,43 @@ import {join} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {macCredentials} from '../resources/companion/mac-credentials.mjs'
 import {desktopSession} from '../resources/companion/account/session.mjs'
-import {modelStore,readSelectedFile} from '../resources/companion/device-files.mjs'
+import {modelStore,readSelectedFile,saveMacStoryNote} from '../resources/companion/device-files.mjs'
+import {empty,newRoom,storyEvidence} from '../../companion/friends/library.mjs'
+import {roleNotes} from '../../companion/friends/role-task.mjs'
+
+test('Mac story export uses the approved name and quote once, even across cancellation and a workspace switch',async()=>{
+  const state=empty(),task=roleNotes(),quote='林溪看见铜钥匙'
+  state.people.a={name:'林溪',book:'渡口',chapter:1,limit:1,sourceId:'bridge'}
+  state.sources.bridge=['第一章\n'+quote+'。守卫藏起暗号。','第二章\n林溪看见密室。']
+  state.rooms.a=newRoom('林溪',['a'])
+  const hit=storyEvidence(state,'a').find(x=>x.quote===quote)
+  assert(hit)
+  const issue=()=>{
+    const note=task.preview(state,'a',hit)
+    const approved=task.approve(note.id,state,'a')
+    assert.throws(()=>task.approve(note.id,state,'a'))
+    return approved
+  }
+  const filePath=join(temp(),'Magua-story-1.txt')
+  let active=true
+  const save=choose=>saveMacStoryNote(issue(),choose,()=>active)
+  assert.equal(await save(async()=>({canceled:true,filePath})),null)
+  await assert.rejects(save(async()=>{throw Error('denied')}),/denied/)
+  await assert.rejects(save(async()=>{active=false;return {filePath}}))
+  active=true
+  await assert.rejects(saveMacStoryNote({...issue(),name:'Magua-story-../note.txt'},async()=>({filePath}),()=>true))
+  assert(!existsSync(filePath))
+  const choose=async options=>{
+    assert.equal(options.defaultPath,'Magua-story-1.txt')
+    assert.deepEqual(options.filters[0].extensions,['txt'])
+    return {filePath}
+  }
+  assert.equal(await save(choose),'ok')
+  await assert.rejects(save(choose),{code:'EEXIST'})
+  const body=readFileSync(filePath,'utf8')
+  assert.equal(body,issue().text)
+  assert(body.includes(quote)&&!body.includes('暗号')&&!body.includes('密室'))
+})
 
 const temp=()=>mkdtempSync(join(tmpdir(),'magua-mac-'))
 function fakeSafe(){

@@ -333,6 +333,8 @@ function sheet(title,body){
   modal.scrollTop=0
 }
 function closeSheet(){
+  storyReview=undefined
+  inspection=undefined
   agent?.leaving()
   agent?.release()
   modal.classList.remove('talkPage','bookDiscussion')
@@ -1603,7 +1605,56 @@ function createForm(){
       mode==='roleplay'?field('source','人物设定与边界','',true):'')+button('create','开始','primary'))
 }
 // Only jump to a finding while the inspected revision is still open.
-let inspection
+let inspection,storyReview
+function checkStory(scan=false){
+  const page=$('#page')
+  if(mode!=='novel'||!page||!current||preedit===page||typeof window.MaguaStory!=='function')throw Error('请打开本章并完成输入')
+  const person=scan?$('#storyPerson').value.trim():''
+  const word=scan?$('#storyWord').value.trim():''
+  const earlier=scan&&$('#storyEarlier').checked
+  const result=window.MaguaStory({book:project,unit:current,cursor:mapCursor(page),person,word,earlier})
+  storyReview={result,db,session}
+  const scope=result.limited?'超长章只检查光标附近最多 8 万字，窗口不含章首时不推断人物知情。':'默认只读本章。'
+  const hint=person?'只列出可能亲历、听说或本人言行的原句。未找到不代表不知道。':'根据原句提示可能的剧情变化、埋线与回收。相同词再次出现不能证明已经回收。'
+  sheet('剧情与伏笔','<small>'+esc(current.name)+' · 本机检查，不发给模型。'+scope+'</small>'+
+    '<label>人物姓名（选填）<input id="storyPerson" maxlength="24" autocomplete="off"></label>'+
+    '<label>线索词（选填）<input id="storyWord" maxlength="48" autocomplete="off" placeholder="例如，铜钥匙"></label>'+
+    '<label class="row"><input type="checkbox" id="storyEarlier">按线索词同时查前三章已加载的正文</label>'+
+    button('scanStory','核对原句','primary')+'<small>'+hint+'每章最多列 24 条。'+
+    (result.skipped?'有 '+result.skipped+' 章超出检查范围或未载入。':'')+'</small>'+
+    (result.hits.map((h,i)=>listing('storySource',(h.here?'本章':h.title)+' · '+h.kind,h.quote,i)).join('')||
+      '<p>没有找到符合条件的原句。可以换一个物件、地名或人物姓名。</p>')+
+    button('partner','回到讨论','flat'))
+  $('#storyPerson').value=person
+  $('#storyWord').value=word
+  $('#storyEarlier').checked=earlier
+}
+function locateStory(i){
+  if(!storyReview||storyReview.db!==db||storyReview.session!==session||mode!=='novel')throw Error('请在原来的书中重新检查')
+  const hit=storyReview.result.locate(project,current,i)
+  if(!hit.here){
+    const item=project.units[hit.chapter-1]
+    const quote=item.text.slice(hit.start,hit.end)
+    const detail=document.createElement('div')
+    detail.className='block'
+    const focus=document.createElement('mark')
+    focus.textContent=quote
+    detail.append(item.text.slice(Math.max(0,hit.start-56),hit.start),focus,item.text.slice(hit.end,hit.end+56))
+    const row=modal.querySelector('[data-do="storySource"][data-index="'+i+'"]')
+    modal.querySelector('#storyExcerpt')?.remove()
+    detail.id='storyExcerpt'
+    row.after(detail)
+    detail.scrollIntoView({block:'nearest'})
+    return
+  }
+  const page=$('#page')
+  if(!page||preedit===page||page.value!==(segments.get(page)?.value??current.text))throw Error('编辑内容已改变，请重新检查')
+  closeSheet()
+  page.focus({preventScroll:true})
+  selectWriting(page,hit.start,hit.end)
+  revealPosition(page)
+  rememberWritingPosition()
+}
 function inspectWriting(){
   const hits=[],seen=new Set()
   for(const line of current.text.matchAll(/[^\r\n]+/gu)){
@@ -1616,9 +1667,10 @@ function inspectWriting(){
     if(reason)hits.push({offset:line.index,length:line[0].length,reason,excerpt:text.slice(0,60)})
     if(hits.length>=20)break
   }
-  inspection={id:current.id,revision:current.revision,hits}
+  inspection={id:current.id,revision:current.revision,book:project,unit:current,text:current.text,hits}
   sheet('本机检查','<p>'+esc(current.name)+' · '+hits.length+' 处可核对</p><small>检查待补标记和逐字重复的段落，最多列出 20 处。点一处回到原文，不联网，不改稿。</small>'+
     hits.map((h,i)=>listing('locateWriting',h.reason,h.excerpt,i)).join('')+
+    (mode==='novel'&&window.MaguaStory?button('story','剧情与伏笔','flat'):'')+
     (mode==='creative'?button('trial','试跑当前指令','primary'):button('partner','和麻瓜讨论','primary')))
 }
 const toolbar=()=>'<div class="row foot">'+button('partner','和麻瓜讨论')+button('proposal',current.proposal?'查看候选':'写候选稿')+button('history','历史','flat')+'</div>'
@@ -1836,19 +1888,22 @@ function connection(){
     button('setKey','本次使用','primary')+(key?button('forget','清除密钥'):''))
 }
 function chat(){
+  storyReview=undefined
+  inspection=undefined
+  const story=mode==='novel'&&window.MaguaStory?button('story','剧情与伏笔','flat'):''
   if(phone){
     const lines=current.messages.map(([who,text])=>who==='我'||who==='Magua'||who==='麻瓜'?agent.say(who,text):
       '<div class="block"><small>'+esc(who)+'</small><div>'+esc(text)+'</div></div>').join('')
     sheet(mode==='fanfic'?'讨论这条分支':'和麻瓜讨论','<small class="talkHint">'+esc(project.title)+' · '+esc(current.name)+'</small>'+
       '<div class="talkLog">'+(lines||'<div class="talkBlank"><b>想怎么往下写？</b><p>可以讨论剧情，也可以试写一段。候选稿需你确认后才会写进正文。</p></div>')+'</div>'+
-      '<div class="talkActions">'+button('note','记下想法','flat')+button('phone:discuss','手机助手','flat')+button('suggest','试写候选','flat')+'</div>'+
+      '<div class="talkActions">'+story+button('note','记下想法','flat')+button('phone:discuss','手机助手','flat')+button('suggest','试写候选','flat')+'</div>'+
       '<div class="agentBar"><textarea rows="1" id="input" enterkeyhint="enter" aria-label="输入讨论内容" placeholder="问问麻瓜…">'+esc(current.input)+'</textarea><button data-do="ask" class="primary talkSend" aria-label="发送">'+icon('arrow')+'</button></div>')
     modal.classList.add('talkPage','bookDiscussion')
     $('.talkLog').scrollTop=$('.talkLog').scrollHeight
     return
   }
   sheet('和麻瓜讨论',current.messages.map(([who,text])=>'<div class="bubble"><small>'+esc(who)+'</small>'+esc(text)+'</div>').join('')+
-    field('input','想问什么？',current.input,true)+(phone?button('phone:discuss',icon('phone')+'用手机助手预览操作','flat'):'')+'<div class="row">'+button('note','记下想法')+button('ask','讨论')+button('suggest','试写候选','primary')+'</div>')
+    story+field('input','想问什么？',current.input,true)+(phone?button('phone:discuss',icon('phone')+'用手机助手预览操作','flat'):'')+'<div class="row">'+button('note','记下想法')+button('ask','讨论')+button('suggest','试写候选','primary')+'</div>')
   modal.scrollTop=modal.scrollHeight
 }
 let review,incoming
@@ -1972,9 +2027,13 @@ async function dispatch(action,i){
       return
     }
     case 'choosePart':case 'firstPart':case 'lastPart':case 'nextPart':case 'previousPart':case 'toPart':return movePart(action)
+    case 'story':return checkStory()
+    case 'scanStory':return checkStory(true)
+    case 'storySource':return locateStory(i)
     case 'locateWriting':{
       const hit=inspection?.hits[i]
-      if(!hit||inspection.id!==current.id||current.revision!==inspection.revision)throw Error('内容有变化，请重新检查')
+      if(!hit||inspection.book!==project||inspection.unit!==current||inspection.id!==current.id||
+        current.revision!==inspection.revision||inspection.text!==current.text)throw Error('内容有变化，请重新检查')
       closeSheet()
       const el=$('#page')
       el.focus()

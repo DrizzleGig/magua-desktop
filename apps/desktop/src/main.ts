@@ -85,6 +85,13 @@ import { installDesktopFileDrag } from './file-drag.ts'
 // Electron reads productName from the packaged manifest before creating any session.
 const packagedWindows = app.isPackaged && process.platform === 'win32'
 const packagedMac = app.isPackaged && process.platform === 'darwin'
+
+// Emit only fixed phase names and clock readings on disposable Mac CI runs.
+const traceMacStart = packagedMac && process.env.GITHUB_ACTIONS === 'true' && process.env.MAGUA_MAC_STARTUP_TRACE === '1'
+function markMacStart(phase: string): void {
+  if (traceMacStart) console.log('MAGUA_START', phase, Date.now())
+}
+markMacStart('module')
 const dataName = packagedMac ? 'Magua Mac 2 Preview' : packagedWindows ? (app.getName?.() === 'Magua Desktop' ? 'Magua Desktop' : 'Magua Preview') : 'Magua'
 const maguaProtocol = packagedMac ? 'magua-mac-preview' : process.platform !== 'win32' ? 'magua' : dataName === 'Magua Desktop' ? 'magua-desktop' : 'magua-preview'
 const defaultUserData = join(app.getPath('appData'), dataName, 'desktop')
@@ -519,6 +526,7 @@ function createWindow(
 }
 
 async function main(): Promise<void> {
+  markMacStart('ready')
   let account: AccountCall | undefined
   let friendsView: FriendView | undefined
   if (previewAccount) {
@@ -568,8 +576,12 @@ async function main(): Promise<void> {
       return
     }
     account = opened
-    friendsView = (await import(pathToFileURL(join(base,'host.mjs')).href) as { open:FriendView }).open
+    const loadFriends = async (): Promise<FriendView> =>
+      (await import(pathToFileURL(join(base, 'host.mjs')).href) as { open: FriendView }).open
+    // The Mac home screen does not open the isolated chat view.
+    friendsView = packagedMac ? async (...args) => (await loadFriends())(...args) : await loadFriends()
   }
+  markMacStart('profile')
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
   const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
@@ -592,6 +604,7 @@ async function main(): Promise<void> {
   assertWorkspaceDataRootCoverage(workspaceBoot.manifests, workspaceRoot)
   // The next full boot validates isolation for newly restored copies before they enter the menu.
   // Archive affects selection only. All copies remain in the ACL and active-task checks.
+  markMacStart('registry')
   const bootMenus = new Map(workspaceBoot.manifests.map(m=>[m.workspaceId,m] as const))
   const selectable = () => [...bootMenus.values()].filter(m=>m.status !== 'disabled')
   let activeWorkspace = workspaceBoot.active
@@ -1069,6 +1082,7 @@ async function main(): Promise<void> {
     if (packagedMac || hostLauncherEntry !== undefined) await prepareWorkspaceHostTemp(targetPaths)
     const project = new DesktopProjectManager({ profile: targetPaths.profile, lock: join(targetPaths.profile, 'lock') }, resources)
     await project.applyRelease()
+    markMacStart('release')
     assertCreativeWorkspacePluginsDisabled(manifest.modeId, targetPaths.profile)
     await prepareHostEnvironment()
     await ensureWorkspaceDocumentsDirectory(targetPaths.profile, targetPaths.documentsDirectory)
@@ -1086,6 +1100,7 @@ async function main(): Promise<void> {
       presetForMode(manifest.modeId),
     )
     await ensureWorkspaceHostIdentity(targetPaths.profile, manifest.workspaceId, manifest.modeId)
+    markMacStart('prepared')
     return targetPaths
   }
   const activateWorkspaceState = (workspaceId: string): void => {
@@ -1199,6 +1214,7 @@ async function main(): Promise<void> {
       hostFor: workspaceId => workspaceHosts.get(workspaceId),
       prepare: async (workspaceId) => { await prepareWorkspaceProfile(workspaceId) },
       activate: async (workspaceId, ready, host) => {
+        markMacStart('host')
         await bindHostConnection(ready)
         activateWorkspaceState(workspaceId)
         host?.sharedTexture?.activate()
@@ -1341,7 +1357,9 @@ async function main(): Promise<void> {
         }
       })
       await Promise.all([opening,starting])
+      markMacStart('connected')
       if (backend.host !== undefined) await openInitialWindow()
+      markMacStart('shown')
       if (backend.host !== undefined) updateJournal?.action('workspace-ready')
       // The existing Web document resumes through the boot IPC response.
     })().catch((error: unknown) => {
@@ -3103,6 +3121,7 @@ if (process.platform === 'win32') {
   })
 
   mainWindow = createMainWindow(activeWorkspace?.workspaceId)
+  markMacStart('window')
   // Destroying the sole window before the app installs its lifecycle handlers
   // can make Electron quit on a successful CI panel check.
   if (previewAccount && process.env.GITHUB_ACTIONS === 'true' && process.env.MAGUA_PANEL_SMOKE === '1' && account && friendsView) {

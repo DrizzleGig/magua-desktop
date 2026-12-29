@@ -1,12 +1,37 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { priceFor, timePriced, estimateUsage, localModelCall } from './agent-usage.mjs'
+import { priceFor, timePriced, estimateUsage, localModelCall, splitModelUsage } from './agent-usage.mjs'
 
 const table = { miss: [2, 4], hit: [1, 2], out: [5, 10] }
 const builtin = { id: 'official', tables: { sample: table } }
 const model = 'sample'
 const card = { id: 'flat', provider: 'custom', matchIds: [model], price: { miss: 2, hit: 1, out: 3, write: 4 } }
 const price = (provider, models = [card], name = model) => priceFor({ model: name, provider }, models, builtin)
+function receipt(seq,task,provider='custom',peak){
+ const source={kind:'model',provider,model}
+ return {session:{id:'local',isOwnSeq:n=>n>1},event:{type:'assistant/message',seq,data:{turn:3,step:1,message:{source},usage}},task,peak}
+}
+test('正文、记忆和标题分账，重放不再计费，外来或继承事件不能混入',()=>{
+ const foreign=receipt(8,'title');foreign.event.origin='other'
+ const replay=receipt(9,'chat');replay.event.sourceEventSeqs=[2]
+ const items=[receipt(2,'writing'),receipt(3,'memory'),receipt(4,'title','no-price'),receipt(2,'writing'),foreign,replay,receipt(1,'chat')]
+ const result=splitModelUsage(items,[card],builtin)
+ assert.deepEqual(result.rows.map(r=>[r.task,r.calls,r.pricedCost,r.unpriced,r.period]),[
+  ['writing',1,2.7,0,null],['memory',1,2.7,0,null],['title',1,null,1,null]])
+ assert.equal(result.duplicates,1);assert.equal(result.ignored,3)
+ assert.deepEqual(splitModelUsage([...items,...items],[card],builtin).rows,result.rows)
+})
+test('费率时段未知不能猜谷价，冲突回执隔离，同一模型的实际重试按独立序号记录',()=>{
+ const samples=[receipt(2,'summary'),receipt(2,'review'),receipt(3,'summary'),receipt(4,'summary')]
+ for(const peak of [true,false,undefined]){
+  const item=receipt(samples.length+10,'title','deepseek',peak)
+  item.event.data.usage={inputTokens:1000000,outputTokens:0}
+  samples.push(item)
+ }
+ const result=splitModelUsage(samples,[card],builtin)
+ assert.equal(result.conflicts,1)
+ assert.deepEqual(result.rows.map(r=>[r.calls,r.period,r.pricedCost]),[[2,null,5.4],[1,'peak',4],[1,'offPeak',2],[1,'unknown',null]])
+})
 const usage = { inputTokens: 100000, outputTokens: 200000, reasoningTokens: 4000,
   cacheReadTokens: 300000, cacheWriteTokens: 400000, totalTokens: 1000000 }
 

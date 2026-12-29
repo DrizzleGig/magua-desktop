@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {mkdirSync,readFileSync,writeFileSync,existsSync,renameSync} from 'node:fs'
 import {randomUUID} from 'node:crypto'
-import {modelStore,readSelectedFile} from './device-files.mjs'
+import {modelStore,readSelectedFile,saveMacStoryNote} from './device-files.mjs'
 import {readCompletion} from './stream.mjs'
 const base=fileURLToPath(new URL('.',import.meta.url))
 const index=pathToFileURL(join(base,'web','index.html')).href
@@ -167,6 +167,9 @@ export async function open(parent,dir,access,active,onQuitGuard){
         return JSON.stringify({name:file.split(/[\\/]/).pop(),text:new TextDecoder('utf-8',{fatal:true}).decode(raw)})
       }
       case 'export':{
+        if(process.platform==='darwin'&&typeof m.name==='string'&&m.name.startsWith('Magua-story-')){
+          return saveMacStoryNote(m,options=>dialog.showSaveDialog(parent,options),ready)
+        }
         const target=await dialog.showSaveDialog(parent,{defaultPath:typeof m.name==='string'&&/^Magua-[a-z]+-\d+\.json$/.test(m.name)?m.name:'Magua-test.'+(m.name.endsWith('.json')?'json':'md')})
         if(target.canceled)return null
         if(finished||!active()||typeof m.text!=='string')throw Error()

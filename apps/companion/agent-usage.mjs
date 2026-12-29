@@ -77,10 +77,52 @@ export function estimateUsage(usage, price, peak) {
 export function localModelCall(session, event) {
   const source = event?.data?.message?.source
   return event?.type === 'assistant/message' && !!session?.id && !!event.data?.usage &&
+    event.sourceEventSeqs === undefined &&
     (event.origin === undefined || event.origin === 'magua') &&
     Number.isSafeInteger(event.data.turn) && event.data.turn >= 0 &&
     Number.isSafeInteger(event.seq) && event.seq > 0 &&
     typeof session.isOwnSeq === 'function' && session.isOwnSeq(event.seq) === true &&
     source?.kind === 'model' && typeof source.model === 'string' && !!source.model.trim() &&
     typeof source.provider === 'string' && !!source.provider.trim()
+}
+
+// Project a host-owned receipt stream, never messages supplied by the model.
+// The host tags the job and the tariff period at dispatch. A replay has the
+// same session/seq. Two different receipts for that key require reconciliation.
+export function splitModelUsage(receipts,models,builtin){
+  const jobs=new Set(['writing','chat','summary','title','memory','review'])
+  const unique=new Map(),groups=new Map()
+  let ignored=0,duplicates=0,conflicts=0
+  for(const {session,event,task,peak} of receipts){
+    if(!localModelCall(session,event)){ignored++;continue}
+    const {model,provider}=event.data.message.source
+    const key=JSON.stringify([session.id,event.seq])
+    const price=priceFor({provider,model},models,builtin)
+    const estimate=estimateUsage(event.data.usage,price,peak)
+    if(!estimate){ignored++;continue}
+    const timed=timePriced(price.table)
+    const usage=event.data.usage
+    const row={task:jobs.has(task)?task:'unassigned',provider,model,
+      period:timed?(typeof peak==='boolean'?(peak?'peak':'offPeak'):'unknown'):null,
+      tokens:estimate.tokens,cost:timed&&typeof peak!=='boolean'?null:estimate.cost}
+    const stamp=JSON.stringify([row,event.data.turn,event.data.step,usage.inputTokens,usage.outputTokens,
+      usage.cacheReadTokens??0,usage.cacheWriteTokens??0,usage.reasoningTokens??0])
+    if(!unique.has(key))unique.set(key,{stamp,row})
+    else if(unique.get(key)?.stamp===stamp)duplicates++
+    else if(unique.get(key)){unique.set(key,null);conflicts++}
+  }
+  for(const sample of unique.values()){
+    if(!sample)continue
+    const {task,provider,model,period,tokens,cost}=sample.row
+    const group=JSON.stringify([task,provider,model,period])
+    const line=groups.get(group)??{task,provider,model,period,calls:0,tokens:0,unpriced:0,units:0}
+    line.calls++
+    line.tokens+=tokens
+    if(cost===null)line.unpriced++
+    else line.units+=Math.round(cost*100000000)
+    if(!Number.isSafeInteger(line.units)||!Number.isSafeInteger(line.tokens))throw Error('汇总超出精确范围，请分时段核对')
+    groups.set(group,line)
+  }
+  const rows=Array.from(groups.values(),({units,...line})=>({...line,pricedCost:line.unpriced===line.calls?null:units/100000000}))
+  return {rows,ignored,duplicates,conflicts}
 }

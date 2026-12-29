@@ -1,4 +1,45 @@
 import {relationship} from './growth.mjs'
+// Read the caller's visible rooms only. No persistent transcript index or draft copies.
+export const searchPageSize=40
+export function chatSearchPage(entries,term,{scope='all',only,offset=0}={}){
+  const hits=[]
+  let count=0
+  if(!term)return {hits,count}
+  for(const [id,room] of entries){
+    if(only!==undefined&&id!==only)continue
+    const group=room.members.length>1
+    if(scope==='one'&&group||scope==='many'&&!group)continue
+    let hidden
+    for(let index=room.messages.length-1;index>=0;index--){
+      const [,text,mid]=room.messages[index]
+      const at=text.indexOf(term)
+      if(at<0)continue
+      // Explicitly opening one transcript can still find its original words.
+      // Everywhere else, apply the same exclusions as the character's memory.
+      if(only===undefined&&(room.learning||room.forgotten?.length)){
+        hidden??=relationship(room).hidden
+        if(hidden.has(mid))continue
+      }
+      if(count++<offset)continue
+      if(hits.length<searchPageSize)hits.push({id,index,mid,at})
+    }
+  }
+  return {hits,count}
+}
+
+export function chatExcerpt(text,at,term){
+  let start=Math.max(0,at-20),cut=at+Math.min(80,term.length)
+  const end=at+term.length
+  let stop=Math.min(text.length,end+48)
+  // Never split a UTF-16 surrogate pair at an excerpt boundary.
+  const low=i=>i<text.length&&text.charCodeAt(i)>=0xdc00&&text.charCodeAt(i)<=0xdfff
+  if(start&&low(start))start--
+  if(cut<end&&low(cut))cut++
+  if(low(stop))stop++
+  return [(start?'…':'')+text.slice(start,at),text.slice(at,cut)+(cut<end?'…':''),
+          text.slice(end,stop)+(stop<text.length?'…':'')]
+}
+
 /** Device-only pointers. Never duplicate message text, join rooms or change the sync format. */
 export function phoneChat(db) {
   const local = db.chatDevice ??= {}

@@ -1,7 +1,17 @@
 // Only the main process receives paths from a native file picker.
-import {constants,closeSync,existsSync,fstatSync,openSync,readFileSync,readSync,unlinkSync} from 'node:fs'
+import {constants,closeSync,existsSync,fstatSync,openSync,readFileSync,readSync,unlinkSync,writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {macCredentials,writePrivate} from './mac-credentials.mjs'
+
+/** Only a chapter number from the preview can enter the suggested file name. */
+export async function saveMacStoryNote({name,text},choose,active){
+  if(typeof name!=='string'||!/^Magua-story-[1-9]\d{0,14}\.txt$/.test(name)||typeof text!=='string'||!active())throw Error()
+  const target=await choose({defaultPath:name,filters:[{name:'纯文本',extensions:['txt']}]})
+  if(target.canceled)return null
+  if(!active())throw Error()
+  writeFileSync(target.filePath,text,{flag:'wx',mode:0o600,flush:true})
+  return 'ok'
+}
 
 /** Bound allocation even when a selected file grows between selection and reading. */
 export function readSelectedFile(path,limit=8*1024*1024){

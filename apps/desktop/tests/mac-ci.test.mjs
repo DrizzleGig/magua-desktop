@@ -81,6 +81,13 @@ test('probe-only requests cannot select packaging or mounting and Intel depends 
   }
   assert(script.slice(script.indexOf('\nmounted)')).includes('account/transfer.mjs'))
   assert(read('apps/desktop/tests/mac-mounted-smoke.mjs').includes('MAC_MOUNTED_COMMAND_F_IME_SEARCH_SELECTION_OK'))
+  const reopens=script.match(/node apps\/desktop\/tests\/mac-mounted-smoke\.mjs .+/g)
+  assert.deepEqual(reopens,[
+    'node apps/desktop/tests/mac-mounted-smoke.mjs "$exe" "$registry"',
+    'node apps/desktop/tests/mac-mounted-smoke.mjs "$exe" "$registry" reopen',
+    'node apps/desktop/tests/mac-mounted-smoke.mjs "$copy/Contents/MacOS/Magua" "$registry" copy',
+  ])
+  assert(script.indexOf('codesign --verify --strict --deep "$copy"') < script.indexOf(reopens[2]))
   assert(script.includes('mac-mounted-smoke.mjs "$exe" "$registry"'))
   assert(script.includes('test "$(cat "$gate")" = "$previous"'))
 })
