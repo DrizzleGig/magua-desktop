@@ -224,7 +224,7 @@ if(!existing){
    checkpoint='rotation-focus'
    unsent.focus({preventScroll:true})
    await until(()=>document.activeElement===unsent&&unsent.clientHeight>=90)
-   const caret=multiline.indexOf('第二行')+1
+   const caret=multiline.indexOf('第四行')+1
    // Each line of this short fixture fits even at the narrowest test width.
    const rowVisible=()=>{
      const style=getComputedStyle(unsent)
@@ -234,6 +234,7 @@ if(!existing){
      return document.activeElement===unsent&&top>=-1&&top+line<=unsent.clientHeight+1
    }
    unsent.setSelectionRange(caret,caret)
+   unsent.scrollTop=0
    unsent.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'du'}))
    for(const direction of ['landscape','portrait']){
      checkpoint='rotate-'+direction
@@ -243,6 +244,10 @@ if(!existing){
      await new Promise(done=>setTimeout(done,500))
      if(!(wide?innerWidth>innerHeight:innerHeight>innerWidth)||!visible(unsent)||!visible(button))return 'rotation-layout-failed'
      if(!rowVisible())return 'rotation-row-clipped'
+     const offset=unsent.scrollTop
+     window.dispatchEvent(new Event('resize'))
+     await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+     if(Math.abs(unsent.scrollTop-offset)>1||!rowVisible())return 'rotation-row-jump'
      if(unsent!==q('#agentDraft')||unsent.value!==multiline||unsent.selectionStart!==caret||unsent.selectionEnd!==caret)return 'rotation-draft-mismatch'
      if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return 'rotation-send-unprotected'
      if(wide)await capture('landscape')

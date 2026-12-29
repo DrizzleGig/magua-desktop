@@ -157,7 +157,7 @@
     })
   }
   // Keyboard and rotation can leave the selection at the clipped edge of a
-  // textarea. Measure wrapped rows only on a size change, never during IME input.
+  // textarea. Measure wrapped rows only when the visible field changes size.
   const draftSizes = new WeakMap()
   function visibleOffset(field,offset) {
     const style=getComputedStyle(field)
@@ -186,7 +186,20 @@
     }
   }
   function fitDraft(field,thread) {
-    if (!field || !field.clientWidth || composing===field) return
+    if (!field || !field.clientWidth) return
+    if (composing===field) {
+      // Rotation can reduce a five-line draft to one line. Only scroll the
+      // focused textarea. Rewriting its height or selection can cancel preedit.
+      const size=field.clientWidth+'x'+field.clientHeight
+      if (active()===field && size!==draftSizes.get(field) && field.clientHeight) {
+        draftSizes.set(field,size)
+        if (field.scrollHeight>field.clientHeight) {
+          const offset=visibleOffset(field,field.scrollTop)
+          if (offset!==field.scrollTop) field.scrollTop=offset
+        }
+      }
+      return
+    }
     const pinned=thread && thread.scrollHeight-thread.scrollTop-thread.clientHeight<24
     const offset=field.scrollTop
     const tail=field.selectionStart===field.value.length && active()===field
