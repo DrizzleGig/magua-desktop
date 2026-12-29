@@ -219,7 +219,20 @@ if(!existing){
      const b=node.getBoundingClientRect()
      return b.width>0&&b.height>0&&b.left>=-1&&b.right<=innerWidth+1&&b.top>=-1&&b.bottom<=innerHeight+1
    }
+   // Match a user editing an existing draft. Starting composition in the
+   // same frame as setup would freeze the empty field's one-line height.
+   checkpoint='rotation-focus'
+   unsent.focus({preventScroll:true})
+   await until(()=>document.activeElement===unsent&&unsent.clientHeight>=90)
    const caret=multiline.indexOf('第二行')+1
+   // Each line of this short fixture fits even at the narrowest test width.
+   const rowVisible=()=>{
+     const style=getComputedStyle(unsent)
+     const line=parseFloat(style.lineHeight)
+     const row=multiline.slice(0,caret).split('\n').length-1
+     const top=parseFloat(style.paddingTop)+row*line-unsent.scrollTop
+     return document.activeElement===unsent&&top>=-1&&top+line<=unsent.clientHeight+1
+   }
    unsent.setSelectionRange(caret,caret)
    unsent.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'du'}))
    for(const direction of ['landscape','portrait']){
@@ -229,12 +242,14 @@ if(!existing){
      await until(()=>(wide?innerWidth>innerHeight:innerHeight>innerWidth)&&visible(unsent)&&visible(button))
      await new Promise(done=>setTimeout(done,500))
      if(!(wide?innerWidth>innerHeight:innerHeight>innerWidth)||!visible(unsent)||!visible(button))return 'rotation-layout-failed'
+     if(!rowVisible())return 'rotation-row-clipped'
      if(unsent!==q('#agentDraft')||unsent.value!==multiline||unsent.selectionStart!==caret||unsent.selectionEnd!==caret)return 'rotation-draft-mismatch'
      if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return 'rotation-send-unprotected'
      if(wide)await capture('landscape')
    }
    unsent.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'渡'}))
    await capture('multiline')
+   unsent.blur()
  }
  await click(d('close'))
  q('#homePrompt').value='第二天继续'
