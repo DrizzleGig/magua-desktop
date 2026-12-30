@@ -54,10 +54,13 @@ async function checkComposer(field) {
  update(fiveLines)
  await frame()
  const height=field.offsetHeight
+ const line=parseFloat(getComputedStyle(field).lineHeight)
+ if(Math.abs(field.clientHeight-5*line)>1)return false
  if(height<138||height>142||field.scrollHeight>field.clientHeight+1)return false
  update(fiveLines+'\n船靠岸了')
  await frame()
  if(field.offsetHeight!==height||field.scrollHeight<=field.clientHeight)return false
+ if(Math.abs(field.scrollHeight-field.clientHeight-line)>1)return false
  // The resize callback may fire while the user is reading the first line.
  // Check WKWebView itself, without depending on a physical IME being present.
  field.scrollTop=0
@@ -223,7 +226,7 @@ if(!existing){
    // same frame as setup would freeze the empty field's one-line height.
    checkpoint='rotation-focus'
    unsent.focus({preventScroll:true})
-   await until(()=>document.activeElement===unsent&&unsent.clientHeight>=90)
+   await until(()=>document.activeElement===unsent&&unsent.offsetHeight>=90)
    const caret=multiline.indexOf('第四行')+1
    // Each line of this short fixture fits even at the narrowest test width.
    const rowVisible=()=>{
@@ -243,6 +246,9 @@ if(!existing){
      await until(()=>(wide?innerWidth>innerHeight:innerHeight>innerWidth)&&visible(unsent)&&visible(button))
      await new Promise(done=>setTimeout(done,500))
      if(!(wide?innerWidth>innerHeight:innerHeight>innerWidth)||!visible(unsent)||!visible(button))return 'rotation-layout-failed'
+     const line=parseFloat(getComputedStyle(unsent).lineHeight)
+     const rows=unsent.clientHeight/line
+     if(rows<1||rows>5||!Number.isInteger(rows))return 'rotation-partial-row'
      if(!rowVisible())return 'rotation-row-clipped'
      const offset=unsent.scrollTop
      window.dispatchEvent(new Event('resize'))

@@ -80,10 +80,11 @@
 :host(.handsetChat) .chatTools[open] summary svg { transform:rotate(45deg) }
 :host(.handsetChat) #room .composer.compactChat textarea#draft {
   grid-column:2; grid-row:2; min-height:44px; font-size:16px; line-height:24px; width:100%;
-  border:1px solid var(--line); border-radius:22px; padding:9px 15px; background:var(--surface);
-  color:var(--ink); outline:0; caret-color:var(--rose); resize:none; margin:0
+  border:solid transparent; border-width:10px 1px; border-radius:22px; padding:0 15px; background:var(--surface);
+  outline:1px solid var(--line); outline-offset:-1px;
+  color:var(--ink); caret-color:var(--rose); resize:none; margin:0
 }
-:host(.handsetChat) #room .composer.compactChat textarea#draft:focus { border-color:var(--sub) }
+:host(.handsetChat) #room .composer.compactChat textarea#draft:focus { outline-color:var(--sub) }
 :host(.handsetChat) #room .composer.compactChat .row [data-act=send] {
   grid-column:3; grid-row:2; background:transparent; padding:0; width:44px;
   height:44px; border-radius:50%; color:var(--on-control); display:grid; place-items:center

@@ -446,6 +446,8 @@ html.handset {
 /* The view is already inset by UIKit. Reserve room for the last messages
    and use complete lines as the keyboard changes the available height. */
 .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft {
+  /* Keep the vertical inset outside the scrollable text, including during preedit. */
+  border-block:10px solid transparent; padding-block:0;
   max-height:140px; overflow-y:auto; overscroll-behavior-y:contain
 }
 @media(max-height:360px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:92px } }
