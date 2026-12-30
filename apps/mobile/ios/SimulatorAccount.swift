@@ -6,11 +6,20 @@ import Security
 // Only the temporary simulator can post to its paired Mac process. Web content
 // never supplies a URL, headers, keychain service or file path.
 final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
+    // The simulator can start without simctl's child environment. Use one
+    // launch record for both native requests and the injected page.
+    private enum Stage: String, Decodable { case saved, reopened, seed, resume }
+    private struct Launch: Decodable {
+        let port: UInt16
+        let stage: Stage
+    }
+    private let stage: Stage
     private let endpoint: URL
     private let page: URL
     private let session: URLSession
 
-    private init(endpoint:URL, page:URL, session:URLSession) {
+    private init(endpoint:URL, page:URL, session:URLSession, stage:Stage) {
+        self.stage = stage
         self.endpoint = endpoint
         self.page = page
         self.session = session
@@ -27,18 +36,19 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
 
     static func install(in config:WKWebViewConfiguration, files:URL, session:URLSession) {
         trace("bootstrap begin", reset:true)
-        guard let value = ProcessInfo.processInfo.environment["MAGUA_LAB_PORT"],
-              let port = UInt16(value), port > 1023,
-              let url = URL(string:"http://127.0.0.1:\(port)/account/v1"),
-              url.host == "127.0.0.1" else { trace("bootstrap port-missing"); return }
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent("magua-lab-launch.json")
+        guard let data = try? Data(contentsOf:source), data.count <= 128,
+              let launch = try? JSONDecoder().decode(Launch.self,from:data), launch.port > 1023,
+              let url = URL(string:"http://127.0.0.1:\(launch.port)/account/v1"),
+              url.host == "127.0.0.1" else { trace("bootstrap launch-invalid"); return }
+        trace("bootstrap \(launch.stage.rawValue)")
         guard let file = Bundle.main.url(forResource:"lab-client",withExtension:"js"),
               let script = try? String(contentsOf:file,encoding:.utf8), !script.isEmpty else { trace("bootstrap resource-missing"); return }
         trace("bootstrap registered")
-        let handler = SimulatorAccount(endpoint:url, page:files.appendingPathComponent("index.html"), session:session)
+        let handler = SimulatorAccount(endpoint:url, page:files.appendingPathComponent("index.html"), session:session, stage:launch.stage)
         config.userContentController.addScriptMessageHandler(handler, contentWorld:.page, name:"maguaLab")
-        let offline = ProcessInfo.processInfo.environment["MAGUA_LAB_OFFLINE"] == "1"
-        let stage = ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"] ?? ""
-        let transfer = ["seed","resume"].contains(stage) ? stage : ""
+        let offline = launch.stage == .reopened
+        let transfer = launch.stage == .seed || launch.stage == .resume ? launch.stage.rawValue : ""
         let setup = "window.maguaTestOffline=\(offline);window.maguaTestTransfer='\(transfer)';\n"
         config.userContentController.addUserScript(WKUserScript(source:setup+script,
                                                                injectionTime:.atDocumentStart, forMainFrameOnly:true))
@@ -58,7 +68,7 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
             catch { replyHandler(nil,"请解锁模拟器后重试离线凭据") }
             return
         }
-        guard ProcessInfo.processInfo.environment["MAGUA_LAB_OFFLINE"] != "1" else {
+        guard stage != .reopened else {
             replyHandler(nil,"模拟器断网测试"); return
         }
         guard let raw = payload["body"], raw.utf8.count <= 11_500_000 else {
@@ -80,6 +90,7 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         let began = ProcessInfo.processInfo.systemUptime
         if registering { Self.trace("fixture register") }
         if action == "login" { Self.trace("fixture login") }
+        let transferStage = stage
         session.dataTask(with:request) { data, response, failure in
             DispatchQueue.main.async {
                 if registering {
@@ -103,14 +114,13 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
                 }
                 // Deliberately lose a successful registration receipt in the
                 // isolated transfer test. Admission requires a fresh login.
-                if registering && response.statusCode == 200 &&
-                    ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"] == "seed" {
+                if registering && response.statusCode == 200 && transferStage == .seed {
                     Self.trace("fixture withheld")
                     replyHandler(nil,"MAGUA_LAB_REGISTER_TIMEOUT")
                     return
                 }
                 // Log only confirmed slot numbers, never an account, ticket or chapter.
-                if let stage = ProcessInfo.processInfo.environment["MAGUA_LAB_TRANSFER"],
+                if transferStage == .seed || transferStage == .resume,
                    response.statusCode == 200, raw.contains("\"novelStage\""),
                    let sent = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String:Any],
                    let slot = sent["slot"] as? Int, sent["action"] as? String == "novelStage",
@@ -123,7 +133,7 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
                     } catch {
                         replyHandler(nil,"联测记录写入失败"); return
                     }
-                    if stage == "seed" && slot == 3 {
+                    if transferStage == .seed && slot == 3 {
                         // The host terminates this app before the reply can reach JavaScript.
                         DispatchQueue.main.asyncAfter(deadline:.now()+90) { replyHandler(nil,"中断测试超时") }
                         return

@@ -49,9 +49,20 @@ if [[ "$lab" == 1 && ( "$phase" == all || "$phase" == verify ) ]]; then
   port=$(cat "$work/port")
   [[ "$port" =~ ^[0-9]{4,5}$ ]]
   kill -0 "$lab_pid"
-  export SIMCTL_CHILD_MAGUA_LAB_PORT="$port"
+  (( port > 1023 && port <= 65535 ))
   echo "Simulator lab: loopback listener ready"
 fi
+set_lab_stage() {
+  [[ "$lab" == 1 && -d "$home" && "$1" =~ ^(saved|reopened|seed|resume)$ ]] || return 1
+  # The previous process has terminated before we prepare the next launch.
+  mkdir -p "$home/tmp"
+  printf '{"port":%s,"stage":"%s"}\n' "$port" "$1" > "$home/tmp/magua-lab-launch.json"
+}
+check_lab_stage() {
+  grep -qx "bootstrap $1" "$home/tmp/lab-init.txt"
+  grep -qx 'bootstrap registered' "$home/tmp/lab-init.txt"
+  echo "Verified simulator launch record: $1"
+}
 start_phone() {
   runtime=$(xcrun simctl list runtimes available -j | python3 -c '
 import json,sys
@@ -335,7 +346,7 @@ xcrun simctl install "$device" "$app"
 home=$(xcrun simctl get_app_container "$device" "$bundle" data)
 screens=(home settings style tools pace chat chattools agent library writing actions relaunch multiline landscape)
 for expected in saved reopened; do
-  if [[ "$lab" == 1 && "$expected" == reopened ]]; then export SIMCTL_CHILD_MAGUA_LAB_OFFLINE=1; fi
+  if [[ "$lab" == 1 ]]; then set_lab_stage "$expected"; fi
   xcrun simctl launch --terminate-running-process "$device" "$bundle"
   echo "Testing $expected"
   for attempt in {1..225}; do
@@ -386,6 +397,7 @@ PY
   fi
   grep -qx "$expected" "$home/tmp/result.txt"
   xcrun simctl terminate "$device" "$bundle"
+  if [[ "$lab" == 1 ]]; then check_lab_stage "$expected"; fi
   if [[ "$lab" == 1 && "$expected" == saved ]]; then
     echo "Continuous writing: phone, peer and phone, three revisions, one chapter, exact cursor and full text"
     echo "Cursor handoff: 1100000+ UTF-16 units, CRLF, emoji, different current chapter and peer readback verified"
@@ -438,11 +450,10 @@ PY
 fi
 
 if [[ "$lab" == 1 ]]; then
-  unset SIMCTL_CHILD_MAGUA_LAB_OFFLINE
   mv "$home/tmp/result.txt" "$work/offline-reopened.txt"
   test ! -e "$home/tmp/slots.txt"
   for stage in seed resume; do
-    export SIMCTL_CHILD_MAGUA_LAB_TRANSFER="$stage"
+    set_lab_stage "$stage"
     xcrun simctl launch --terminate-running-process "$device" "$bundle"
     for attempt in {1..220}; do
       if [[ -s "$home/tmp/result.txt" ]]; then break; fi
@@ -452,6 +463,7 @@ if [[ "$lab" == 1 ]]; then
     xcrun simctl terminate "$device" "$bundle"
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
     grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+    check_lab_stage "$stage"
     if [[ -f "$home/tmp/slots.txt" ]]; then
       echo "Durable $stage slots: $(tr '\n' ' ' < "$home/tmp/slots.txt")"
     fi

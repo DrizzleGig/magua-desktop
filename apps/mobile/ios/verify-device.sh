@@ -11,7 +11,7 @@ app="$work/device/Magua.app"
 test "$(lipo -archs "$app/Magua")" = arm64
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = 20023
 test ! -e "$app/smoke.js" && test ! -e "$app/lab-client.js" && test ! -e "$app/embedded.mobileprovision" || exit 1
-if LC_ALL=C grep -aEq 'fixture-only|MAGUA_LAB_PORT|MAGUA_UPGRADE_STAGE|MAGUA_LAB_TRANSFER|testOrientation' "$app/Magua"; then exit 1; fi
+if LC_ALL=C grep -aEq 'fixture-only|MAGUA_LAB_PORT|magua-lab-launch|MAGUA_UPGRADE_STAGE|MAGUA_LAB_TRANSFER|testOrientation' "$app/Magua"; then exit 1; fi
 diff -qr web "$app/web"
 if [[ -n "${MAGUA_UNSIGNED_OUTPUT:-}" ]]; then
   test ! -e "$MAGUA_UNSIGNED_OUTPUT"
