@@ -173,7 +173,9 @@ if(!existing){
  for(const msg of ['明天去渡口吗？','我有两张船票。']){
    f('#draft').value=msg
    f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
+   await until(()=>f('.composer [data-act="send"]:enabled'))
    await tap('send')
+   await until(()=>f('#draft')?.value==='')
  }
  await until(()=>f('#messages').textContent.includes('我在老地方等你'))
  if(f('#overlay').open||f('#messages').querySelectorAll('.message').length!==3)return 'wrong-turns'

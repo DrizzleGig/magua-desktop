@@ -222,10 +222,47 @@
     fitDraft(document.querySelector('#agentDraft'),document.querySelector('#sheet .talkLog'))
     fitDraft(document.querySelector('#homePrompt'))
   }
+  // The shared room keeps the keyboard open while it flushes a sent line.
+  // Its input handler can enable Send before that operation accepts another
+  // tap. Keep typing available, but never queue or replay a tap on the user's behalf.
+  const guardedRooms=new WeakSet()
+  function guardFriendSend(root) {
+    if (guardedRooms.has(root)) return
+    guardedRooms.add(root)
+    let saving
+    const protect=event=>{
+      if (saving && event.target===saving.field) saving.button.disabled=true
+    }
+    root.addEventListener('input',protect)
+    root.addEventListener('compositionend',protect)
+    root.addEventListener('click',event=>{
+      const button=event.target.closest('[data-act="send"]')
+      const field=button?.closest('.composer')?.querySelector('#draft')
+      // Listen after the room: only an accepted send clears this draft.
+      if (!field || field.value || !client?.busy() || saving?.button===button) return
+      const current=saving={field,button}
+      button.disabled=true
+      button.setAttribute('aria-busy','true')
+      let delay=16
+      function settle() {
+        if (saving!==current) return
+        if (button.isConnected && client.busy()) {
+          delay=Math.min(delay*2,500)
+          setTimeout(settle,delay)
+          return
+        }
+        saving=undefined
+        button.removeAttribute('aria-busy')
+        button.disabled=composing===field || !field.value.trim()
+      }
+      setTimeout(settle,delay)
+    })
+  }
   function watchDraft(field) {
     if (!field || composers.has(field)) return
     composers.add(field)
     const bar=field.closest('.agentBar,.composer')
+    if (field.id==='draft') guardFriendSend(field.getRootNode())
     // Suppress a send tap before blur commits the marked text. A tap on the
     // narrow gutter beside a focused draft must not dismiss the keyboard.
     bar.addEventListener('touchstart',event=>{
