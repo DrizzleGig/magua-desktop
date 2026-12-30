@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/mobile/ios/README.md
 /magua-for-iphone:
-  en: 7c68471f08f4a8fb
-  zh: d8812c901d22e06a
+  en: 7f6a3e779dc61be4
+  zh: 88d4c1d1c91d9a9d
 /magua-for-iphone/prepare-the-project-from-source:
   en: b1ab6d57f34ee077
   zh: 06e0da2b2979fb32

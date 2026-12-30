@@ -159,6 +159,7 @@
   // Keyboard and rotation can leave the selection at the clipped edge of a
   // textarea. Measure wrapped rows only when the visible field changes size.
   const draftSizes = new WeakMap()
+  const editedDrafts = new WeakSet()
   function visibleOffset(field,offset) {
     const style=getComputedStyle(field)
     const line=parseFloat(style.lineHeight)
@@ -209,7 +210,10 @@
     const size=field.clientWidth+'x'+field.clientHeight
     const reveal=active()===field && size!==draftSizes.get(field) && field.scrollHeight>field.clientHeight
     draftSizes.set(field,size)
-    field.scrollTop=tail?field.scrollHeight:reveal?visibleOffset(field,offset):offset
+    // A candidate bar can resize the viewport without resizing the field.
+    // Keep a manually scrolled draft in place until typing or reflow.
+    const edited=editedDrafts.delete(field)
+    field.scrollTop=tail && (edited || reveal) ? field.scrollHeight : reveal ? visibleOffset(field,offset) : offset
     if (pinned) thread.scrollTop=thread.scrollHeight
   }
   function fitChatDraft() {
@@ -230,8 +234,12 @@
       if ((!control && active()===field) ||
           (composing===field && control?.matches('[data-act="send"],[data-do="agent:send"]'))) event.preventDefault()
     },{passive:false})
-    field.addEventListener('input',scheduleDraft)
-    field.addEventListener('compositionend',scheduleDraft)
+    const changed=()=>{
+      editedDrafts.add(field)
+      scheduleDraft()
+    }
+    field.addEventListener('input',changed)
+    field.addEventListener('compositionend',changed)
     let width
     const observer=new ResizeObserver(([entry])=>{
       if (!field.isConnected) { observer.disconnect(); return }

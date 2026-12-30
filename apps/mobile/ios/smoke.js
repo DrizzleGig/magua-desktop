@@ -253,6 +253,20 @@ if(!existing){
      if(wide)await capture('landscape')
    }
    unsent.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'渡'}))
+   const settleDraft=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+   await settleDraft()
+   unsent.setSelectionRange(multiline.length,multiline.length)
+   await settleDraft()
+   unsent.scrollTop=0
+   await settleDraft()
+   if(unsent.scrollHeight<=unsent.clientHeight||unsent.scrollTop>1)return 'draft-scroll-setup'
+   // Run the keyboard layout pass with an unchanged five-line field.
+   window.maguaIPhone.fitChatDraft()
+   await settleDraft()
+   if(Math.abs(unsent.scrollTop)>1||document.activeElement!==unsent||unsent.value!==multiline||
+      unsent.selectionStart!==multiline.length||unsent.selectionEnd!==multiline.length)return 'draft-scroll-jump'
+   unsent.setSelectionRange(caret,caret)
+   await settleDraft()
    await capture('multiline')
    unsent.blur()
  }
