@@ -223,18 +223,23 @@
     fitDraft(document.querySelector('#homePrompt'))
   }
   // The shared room keeps the keyboard open while it flushes a sent line.
-  // Its input handler can enable Send before that operation accepts another
-  // tap. Keep typing available, but never queue or replay a tap on the user's behalf.
+  // Keep typing available, but never queue or replay a tap on the user's behalf.
   const guardedRooms=new WeakSet()
   function guardFriendSend(root) {
     if (guardedRooms.has(root)) return
     guardedRooms.add(root)
     let saving
-    const protect=event=>{
-      if (saving && event.target===saving.field) saving.button.disabled=true
+    const refresh=field=>{
+      const button=field.closest('.composer')?.querySelector('[data-act="send"]')
+      if (button) button.disabled=saving?.field===field || composing===field || !field.value.trim()
     }
-    root.addEventListener('input',protect)
-    root.addEventListener('compositionend',protect)
+    // iOS owns this composer. Re-evaluate after both edits and candidate
+    // confirmation, even if the preceding save ended with an empty field.
+    for (const type of ['input','compositionstart','compositionend']) {
+      root.addEventListener(type,event=>{
+        if (event.target.id==='draft') refresh(event.target)
+      })
+    }
     root.addEventListener('click',event=>{
       const button=event.target.closest('[data-act="send"]')
       const field=button?.closest('.composer')?.querySelector('#draft')
@@ -253,7 +258,7 @@
         }
         saving=undefined
         button.removeAttribute('aria-busy')
-        button.disabled=composing===field || !field.value.trim()
+        if (field.isConnected) refresh(field)
       }
       setTimeout(settle,delay)
     })

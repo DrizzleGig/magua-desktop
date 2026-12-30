@@ -171,8 +171,11 @@ if(!existing){
  if(!f('[data-pace]')?.textContent.includes('自动'))return 'keychain-failed'
  checkpoint='first-turn'
  for(const msg of ['明天去渡口吗？','我有两张船票。']){
-   f('#draft').value=msg
-   f('#draft').dispatchEvent(new Event('input',{bubbles:true}))
+   const field=f('#draft')
+   field.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,composed:true}))
+   field.value=msg
+   if(!f('.composer [data-act="send"]').disabled)return 'send-during-preedit'
+   field.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,composed:true,data:msg}))
    await until(()=>f('.composer [data-act="send"]:enabled'))
    await tap('send')
    await until(()=>f('#draft')?.value==='')
