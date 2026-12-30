@@ -160,6 +160,7 @@
   // textarea. Measure wrapped rows only when the visible field changes size.
   const draftSizes = new WeakMap()
   const editedDrafts = new WeakSet()
+  const confirmedDrafts = new WeakSet()
   function visibleOffset(field,offset) {
     const style=getComputedStyle(field)
     const line=parseFloat(style.lineHeight)
@@ -208,7 +209,10 @@
     const border=field.offsetHeight-field.clientHeight
     field.style.height=Math.min(140,field.scrollHeight+border)+'px'
     const size=field.clientWidth+'x'+field.clientHeight
-    const reveal=active()===field && size!==draftSizes.get(field) && field.scrollHeight>field.clientHeight
+    // A keyboard can scroll the draft during confirmation without resizing
+    // the field or emitting another input. Reveal the committed row once.
+    const confirmed=confirmedDrafts.delete(field)
+    const reveal=active()===field && (confirmed || size!==draftSizes.get(field)) && field.scrollHeight>field.clientHeight
     draftSizes.set(field,size)
     // A candidate bar can resize the viewport without resizing the field.
     // Keep a manually scrolled draft in place until typing or reflow.
@@ -276,7 +280,8 @@
       if ((!control && active()===field) ||
           (composing===field && control?.matches('[data-act="send"],[data-do="agent:send"]'))) event.preventDefault()
     },{passive:false})
-    const changed=()=>{
+    const changed=event=>{
+      if (event.type==='compositionend' && event.data) confirmedDrafts.add(field)
       editedDrafts.add(field)
       scheduleDraft()
     }

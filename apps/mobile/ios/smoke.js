@@ -263,9 +263,12 @@ if(!existing){
      if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return 'rotation-send-unprotected'
      if(wide)await capture('landscape')
    }
+   // Simulate a keyboard leaving the active line offscreen on confirmation.
+   unsent.scrollTop=0
    unsent.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'渡'}))
    const settleDraft=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
    await settleDraft()
+   if(!rowVisible()||unsent.selectionStart!==caret||unsent.selectionEnd!==caret||unsent.value!==multiline)return 'commit-row-hidden'
    unsent.setSelectionRange(multiline.length,multiline.length)
    await settleDraft()
    unsent.scrollTop=0
