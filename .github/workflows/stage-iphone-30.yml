@@ -1,0 +1,116 @@
+name: Stage verified Magua 30 iphone files on the draft
+on:
+  push:
+    branches: [build/magua-30-stage-iphone]
+permissions: {}
+jobs:
+  stage:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.actor == 'DrizzleGig'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Check immutable inputs and attach only missing files to draft 505522032
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          python3 -I -B - <<'PY'
+          """Stage only explicitly listed public binaries. Run in a dedicated GitHub-hosted job."""
+          from pathlib import Path
+          import hashlib, json, os, plistlib, subprocess, tempfile, zipfile
+          
+          repo = 'DrizzleGig/magua-desktop'
+          tag = 'v2.0.0-alpha.9'
+          draft = 'releases/505522032'
+          
+          def gh(*args):
+              return subprocess.check_output(['gh', *args], timeout=540)
+          
+          def api(route):
+              return json.loads(gh('api', 'repos/'+repo+'/'+route))
+          
+          def assets():
+              data = api(draft)
+              assert data['draft'] and data['tag_name']==tag and data['id']==505522032
+              return {a['name']:a for a in data['assets']}
+          
+          def sha(path):
+              with path.open('rb') as f:
+                  return hashlib.file_digest(f,'sha256').hexdigest()
+          
+          def verify_iphone(pkg):
+              assert sha(pkg)=='a5513ceeb579b5a665412408322220d63bccda77c35633787b7ecc92c1a928e3'
+              with zipfile.ZipFile(pkg) as z:
+                  names = sorted(n for n in z.namelist() if not n.endswith('/'))
+                  root='Payload/Magua.app/'
+                  assert len(set(names))==len(names)==24 and all(n.startswith(root) and '..' not in n for n in names)
+                  assert not any('mobileprovision' in n or '_CodeSignature' in n for n in names)
+                  assert z.testzip() is None and z.read(root+'Magua')[:8]==bytes.fromhex('cffaedfe0c000001')
+                  info=plistlib.loads(z.read(root+'Info.plist'))
+                  assert info['CFBundleIdentifier']=='com.maguanovel.mobile.preview2' and info['MinimumOSVersion']=='16.0'
+                  assert info['CFBundleVersion']=='20024' and info['CFBundleShortVersionString']=='2.0.0'
+                  parts=[n.encode()+bytes([0])+hashlib.sha256(z.read(n)).digest() for n in names if '/web/' in n]
+                  assert len(parts)==15
+                  assert hashlib.sha256(b''.join(parts)).hexdigest()=='d612a998534b34e5c6c759de25dfe228cd28607ed8cfb916669db8339f904395'
+          
+          def upload(pkg):
+              assert pkg.is_file() and not pkg.is_symlink()
+              digest=sha(pkg)
+              if pkg.name not in assets():
+                  gh('release','upload',tag,'--repo',repo,str(pkg))
+              item=assets()[pkg.name]
+              assert item['state']=='uploaded' and item['size']==pkg.stat().st_size and item['digest']=='sha256:'+digest
+              print('DRAFT_VERIFIED',pkg.name,item['size'],digest,flush=True)
+          
+          def stage(run,source,branch,job,label,aid,archive_hash,filename):
+              assert filename in ('Magua-2.0.0-20024-iPhone-unsigned.ipa','magua-2.0.0-alpha.9-win-x64-unsigned.exe',
+                                   'magua-2.0.0-alpha.9-mac-arm64-unsigned.dmg','magua-2.0.0-alpha.9-mac-x64-unsigned.dmg')
+              info=api('actions/runs/'+str(run))
+              assert info['head_sha']==source and info['head_repository']['full_name']==repo
+              assert info['event']=='push' and info['head_branch']==branch and info['conclusion']=='success'
+              jobs=api('actions/runs/'+str(run)+'/jobs?per_page=100')['jobs']
+              assert any(j['id']==job and j['conclusion']=='success' and j['head_sha']==source for j in jobs)
+              art=api('actions/artifacts/'+str(aid))
+              assert not art['expired'] and art['workflow_run']['id']==run and art['name']==label
+              assert art['digest']=='sha256:'+archive_hash
+              with tempfile.TemporaryDirectory() as work:
+                  root=Path(work)
+                  archive=root/'input.zip'
+                  with archive.open('xb') as dest:
+                      subprocess.run(['gh','api','repos/'+repo+'/actions/artifacts/'+str(aid)+'/zip'],stdout=dest,check=True,timeout=540)
+                  assert sha(archive)==archive_hash
+                  pkg=root/filename
+                  with zipfile.ZipFile(archive) as z:
+                      assert len(set(z.namelist()))==len(z.namelist())
+                      if filename.endswith('.ipa'):
+                          assert z.read('SOURCE.txt').decode().strip()==source
+                          assert z.getinfo('Magua-20024.ipa').file_size<50*2**20
+                          pkg.write_bytes(z.read('Magua-20024.ipa'))
+                          verify_iphone(pkg)
+                      else:
+                          assert set(z.namelist())=={filename,'BUILD.txt','SHA256SUMS.txt'}
+                          assert source in z.read('BUILD.txt').decode('utf-8-sig').splitlines()[0:1] or 'Source '+source in z.read('BUILD.txt').decode().splitlines()
+                          assert 100*2**20<z.getinfo(filename).file_size<1024*2**20
+                          with z.open(filename) as stream,pkg.open('xb') as out:
+                              while chunk:=stream.read(1024*1024):
+                                  out.write(chunk)
+                          assert z.read('SHA256SUMS.txt').decode().strip().split()==[sha(pkg),filename]
+                          with pkg.open('rb') as f:
+                              if filename.endswith('.exe'):
+                                  assert f.read(2)==b'MZ'
+                              else:
+                                  f.seek(-512,2)
+                                  assert f.read(4)==b'koly'
+                  upload(pkg)
+          
+          assert os.environ.get('GITHUB_REPOSITORY')==repo and __debug__
+          assert api('releases/latest')['tag_name']=='v2.0.0-alpha.8'
+          stage(52772395521,'24183962115d28defc83c4a7b190414f6e37bca1','test/iphone-20024',164070455639,
+                'Magua-iPhone-20024-unsigned-2',18340960124,'474cc5efb94e759ac96f1ed1c2ae588e59c852c3a9552c837bd9275669450a51',
+                'Magua-2.0.0-20024-iPhone-unsigned.ipa')
+          PY
