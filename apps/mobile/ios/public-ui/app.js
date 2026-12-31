@@ -288,6 +288,12 @@ async function persist(){
   })()
   return saving
 }
+// Device-only chat navigation uses the same ordered save and retry path.
+function saveChatPosition(){
+  pending++
+  status()
+  void persist()
+}
 function dirty(typing=false){
   if(accountAPI&&identity&&scopes.includes(mode)){
     lastEdit=Date.now()
@@ -1392,6 +1398,7 @@ async function handsetAction(name){
   }
   if(['profile','replies','lastChat'].includes(name)&&!mode){
     if(modal.open)closeSheet()
+    if(name==='lastChat'&&appleUI)return enter(2,true)
     if(name==='lastChat'&&!appleUI){
       // A second tap can still hit the landing page while the local chat is being read.
       // Remember only a request for focus, never a message or a send action.
@@ -1519,7 +1526,7 @@ async function enter(i,resumeChat=false){
   }
   catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,guide,call,service,device,resumeChat,save:dirty,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',syncHold:accountAPI&&identity?chatHold:'',makeId:Book.id,
+    friends=window.MaguaFriends({db,guide,call,service,device,resumeChat,save:dirty,saveDevice:saveChatPosition,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',syncHold:accountAPI&&identity?chatHold:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined

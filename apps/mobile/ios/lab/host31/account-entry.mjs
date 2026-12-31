@@ -1,0 +1,164 @@
+// Candidate for apps/companion/account/entry.mjs. The host supplies the existing
+// availability and login functions. This module never receives a storage path or URL from a view.
+const modes = new Set(['novel', 'roleplay'])
+const failure = (code, message) => Object.assign(new Error(message), { code })
+const stale = () => failure('ACCOUNT_CHANGED', '登录状态已改变，请在当前账号重新打开')
+const expired = () => failure('ACCOUNT_REAUTH_REQUIRED', '请重新登录原账号，本机内容已保留')
+
+export function createAccountEntry({ availability, login, endpoint, cache, previous, device }) {
+  if (endpoint && endpoint !== 'magua-lab/account/v1' &&
+      !/^http:\/\/127\.0\.0\.1:(?:[1-9]\d{0,4})\/account\/v1$/.test(endpoint)) {
+    throw failure('INVALID_ENDPOINT', '账号服务地址不符合本版配置')
+  }
+  if (previous && !(previous.uid && previous.id)) throw stale()
+  let identity = previous ? { uid: previous.uid, id: previous.id } : null
+  let client = null, version = 0, phase = identity ? previous.reauth ? 'reauth' : 'locked' : 'guest'
+  let authBusy = false, probeId = 0, access = endpoint ? 'unchecked' : 'local-only'
+  const inFlight = new Map()
+  const status = () => Object.freeze({
+    phase, access, id: identity?.id ?? null, localAvailable: true,
+    canRegister: !authBusy && !identity && access === 'signup',
+    cacheWarning: Boolean(client?.cacheWarning)
+  })
+  // Invoked only by a deliberate account action. Failure never resets an active shelf.
+  async function probe() {
+    if (!endpoint) return status()
+    const request = ++probeId
+    let next
+    try {
+      const result = await availability(endpoint)
+      next = result.signup === true ? 'signup' : 'login-only'
+    } catch { next = 'unreachable' }
+    if (request === probeId) access = next
+    return status()
+  }
+  function activate(active, name) {
+    if (!active?.uid || active.id !== name || (identity && active.uid !== identity.uid)) throw stale()
+    version++
+    inFlight.clear()
+    client = active
+    identity = { uid: active.uid, id: active.id }
+    phase = active.offline ? 'offline' : 'online'
+    return status()
+  }
+  // Only a trusted host can open a device ticket. No secret passes through enter().
+  async function resume() {
+    if (phase === 'reauth') throw expired()
+    if (!endpoint || !device?.open || !identity || phase !== 'locked') throw stale()
+    if (authBusy) throw failure('BUSY', '请先完成当前账号操作')
+    authBusy = true
+    try {
+      const ticket = await device.open({...identity})
+      if (!ticket || ticket.uid !== identity.uid || ticket.name !== identity.id ||
+          ticket.url !== endpoint || !Number.isSafeInteger(ticket.until) ||
+          !ticket.deviceKey || !ticket.token) throw stale()
+      if (ticket.until <= Date.now()) {
+        phase = 'reauth'
+        await device.invalidate({...identity})
+        throw expired()
+      }
+      const active = await login(endpoint, identity.id, '', false, {
+        resume: ticket, expectedUid: identity.uid, cache: null
+      })
+      return activate(active, identity.id)
+    } finally { authBusy = false }
+  }
+  async function enter({ id, password, action = 'login', remember = false }) {
+    if (!endpoint) throw failure('LOCAL_ONLY', '本版提供本机模式')
+    if (authBusy || (client && phase === 'online')) throw failure('BUSY', '请先完成当前账号操作')
+    if (!['login','register','unlock'].includes(action)) throw failure('INVALID_ACTION','请选择登录方式')
+    if (typeof id !== 'string') throw failure('INVALID_ACTION','请填写账号')
+    const name = id.trim().toLowerCase()
+    if (identity && name !== identity.id) throw failure('OTHER_ACCOUNT', '请先退出当前账号再切换')
+    if (action === 'register' && !status().canRegister) throw failure('SIGNUP_CLOSED', '暂未开放注册，已有账号仍可登录')
+    if (action === 'unlock' && phase === 'reauth') throw expired()
+    if (action === 'unlock' && phase !== 'locked') throw stale()
+    authBusy = true
+    try {
+      const protect = device?.protect && action !== 'unlock' ? async ticket => {
+        if (!ticket.uid || ticket.name !== name || (identity && ticket.uid !== identity.uid)) throw stale()
+        await device.protect({...ticket, url:endpoint, until:Date.now()+7*86400000})
+      } : undefined
+      const active = await login(endpoint, name, password, action === 'register', {
+        offline: action === 'unlock', expectedUid: identity?.uid, remember, cache, protect
+      })
+      return activate(active, name)
+    } finally { authBusy = false }
+  }
+  // The host, never a model, supplies a shelf bound to the signed-in uid.
+  // 'apply' is a synchronous compare-and-swap in the host. A changed generation
+  // leaves the new local edit intact for the next merge.
+  async function sync({ owner, db, makeId, journal, apply, commitNative }) {
+    if (phase === 'reauth') throw expired()
+    if (!client || owner !== client.uid || !modes.has(db?.mode)) throw stale()
+    if (authBusy || inFlight.has(db.mode)) throw failure('BUSY', '此空间正在同步')
+    if (phase === 'offline') return { state: 'offline' }
+    const active = client, captured = version, mode = db.mode, generation = db.generation
+    if (!Number.isSafeInteger(generation) || generation < 0 || typeof apply !== 'function') throw stale()
+    const lock = Symbol(mode)
+    inFlight.set(mode, lock)
+    try {
+      const guard = () => {
+        if (captured !== version || phase !== 'online' || inFlight.get(mode) !== lock) throw stale()
+      }
+      const wrap = fn => async (...args) => {
+        guard()
+        const result = await fn.apply(journal, args)
+        guard()
+        return result
+      }
+      const safeJournal = journal && {load:wrap(journal.load),save:wrap(journal.save),
+        transfer:journal.transfer && wrap(journal.transfer),maxBytes:journal.maxBytes}
+      const result = await active.sync(db, makeId, safeJournal)
+      if (captured !== version || phase !== 'online') throw stale()
+      if (db.generation !== generation || db.mode !== mode) return { state: 'local-changed' }
+      if (!result) return { state: 'current' }
+      if (result.need) return { state: 'load-chapters', need: result.need }
+      if (result.next?.mode !== mode) throw stale()
+      const change = { owner, mode, generation, next: result.next }
+      // iPhone only. Keep the ordinary synchronous contract. Never accept a
+      // Promise as a receipt, and check the session again after the native CAS.
+      guard()
+      const committed = commitNative ? await commitNative(change) : apply(change)
+      guard()
+      if (committed !== true) return { state: 'local-changed' }
+      return { state: result.conflict ? 'conflict' : result.retry ? 'retry' : 'updated' }
+    } catch (error) {
+      if (captured !== version) throw stale()
+      if (error?.code === 'ACCOUNT_REAUTH_REQUIRED' || active.reauthRequired) {
+        phase = 'reauth'
+        version++
+        inFlight.clear()
+        if (device) {
+          authBusy = true
+          try { await device.invalidate({...identity}) } finally { authBusy = false }
+        }
+        throw expired()
+      }
+      throw error
+    } finally {
+      if (inFlight.get(mode) === lock) inFlight.delete(mode)
+    }
+  }
+  async function leave() {
+    if (authBusy) throw failure('BUSY', '请先完成当前账号操作')
+    const old = client
+    version++
+    probeId++
+    inFlight.clear()
+    authBusy = true
+    try {
+      if (identity) {
+        phase = 'reauth'
+        if (device) await device.forget({...identity})
+      }
+      if (old) await old.logout()
+      client = identity = null
+      phase = 'guest'
+    } finally { authBusy = false }
+    return status()
+  }
+  // Host-internal only. Never expose the UID, token or storage handle to content.
+  const binding = () => client && ['online','offline'].includes(phase) ? { uid: client.uid, id: client.id } : null
+  return Object.freeze({ status, probe, enter, resume, leave, sync, binding })
+}

@@ -19,7 +19,7 @@ flags=MAGUA_SMOKE
 if [[ -n "$upgrade" ]]; then
   [[ "$upgrade" != "$here" && -f "$here/upgrade-smoke.js" ]]
   origin=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$upgrade/Info.plist")
-  [[ "$origin" == 20010 || "$origin" == 20012 || "$origin" == 20013 || "$origin" == 20014 || "$origin" == 20015 || "$origin" == 20016 || "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 ]]
+  [[ "$origin" == 20010 || "$origin" == 20011 || "$origin" == 20012 || "$origin" == 20013 || "$origin" == 20014 || "$origin" == 20015 || "$origin" == 20016 || "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 || "$origin" == 20024 ]]
   # No build products or derived project data in the retained original.
   ditto "$upgrade" "$work/old-source"
   mkdir "$work/old-build"
@@ -27,6 +27,7 @@ fi
 if [[ ${1:-} == --sync ]]; then
   lab=1
   flags="MAGUA_SMOKE MAGUA_SYNC_LAB"
+  if [[ "${MAGUA_HOST_TEST:-}" == 1 ]]; then flags="$flags MAGUA_HOST31"; fi
   shift
 fi
 if [[ $# -ne 0 ]]; then
@@ -106,7 +107,12 @@ compile_app() {
     cp "$here/upgrade-smoke.js" "$app/smoke.js"
   elif [[ "$lab" == 1 ]]; then
     cp lab/smoke.js "$app/"
-    cp lab/client.js "$app/lab-client.js"
+    if [[ "${MAGUA_HOST_TEST:-}" == 1 ]]; then
+      cp lab/host31.js "$app/host31.js"
+      cp lab/host-check.js "$app/host-check.js"
+    else
+      cp lab/client.js "$app/lab-client.js"
+    fi
     plutil -insert NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$app/Info.plist"
   else
     cp smoke.js "$app/"
@@ -144,12 +150,12 @@ if [[ -n "$upgrade" ]]; then
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$old/Info.plist") == "$bundle" ]]
   [[ ! -e "$old/lab-client.js" && ! -e "$app/lab-client.js" ]]
   [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$old/Info.plist") == "$origin" ]]
-  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20024 ]]
-  echo "Upgrade on a single simulator: $bundle, build $origin to build 20024"
+  [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist") == 20025 ]]
+  echo "Upgrade on a single simulator: $bundle, build $origin to build 20025"
   # Start with the retained old build. Never uninstall, erase or reseed this simulator.
   stages=(seeded nospace interrupted committed upgraded reopened)
   if [[ "$origin" == 20013 ]]; then stages+=(limited review restore restored blocked checked); fi
-  if [[ "$origin" == 20014 || "$origin" == 20015 || "$origin" == 20016 || "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 ]]; then
+  if [[ "$origin" == 20014 || "$origin" == 20015 || "$origin" == 20016 || "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 || "$origin" == 20024 ]]; then
     # Upgrade before review, before adopting multiple changes, or after adoption.
     stages=(seeded limited review restore restored blocked checked sparse sparsecheck increment continued)
   fi
@@ -158,24 +164,24 @@ if [[ -n "$upgrade" ]]; then
       seeded) xcrun simctl install "$device" "$old" ;;
       nospace) xcrun simctl install "$device" "$app" ;;
       review) if [[ "$origin" == 20014 ]]; then xcrun simctl install "$device" "$app"; fi ;;
-      sparsecheck) if [[ "$origin" == 20015 || "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 ]]; then xcrun simctl install "$device" "$app"; fi ;;
+      sparsecheck) if [[ "$origin" == 20015 || "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 || "$origin" == 20024 ]]; then xcrun simctl install "$device" "$app"; fi ;;
       increment) if [[ "$origin" == 20016 ]]; then xcrun simctl install "$device" "$app"; fi ;;
     esac
     echo "Upgrade phase $expected"
-    if [[ ( "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 ) && ( "$expected" == sparse || "$expected" == sparsecheck ) ]]; then
+    if [[ ( "$origin" == 20017 || "$origin" == 20018 || "$origin" == 20019 || "$origin" == 20020 || "$origin" == 20021 || "$origin" == 20022 || "$origin" == 20023 || "$origin" == 20024 ) && ( "$expected" == sparse || "$expected" == sparsecheck ) ]]; then
       live=$(xcrun simctl get_app_container "$device" "$bundle" app)
       build=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$live/Info.plist")
       if [[ "$expected" == sparse ]]; then
         [[ "$build" == "$origin" ]]
       else
-        [[ "$build" == 20024 ]]
-        echo "Installed 20024 over $origin before adopting both pending edits"
+        [[ "$build" == 20025 ]]
+        echo "Installed 20025 over $origin before adopting both pending edits"
       fi
     fi
     if [[ "$origin" == 20016 && "$expected" == increment ]]; then
       live=$(xcrun simctl get_app_container "$device" "$bundle" app)
-      [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$live/Info.plist") == 20024 ]]
-      echo 'Installed 20024 over 20016 after adoption, before writing five edits'
+      [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$live/Info.plist") == 20025 ]]
+      echo 'Installed 20025 over 20016 after adoption, before writing five edits'
     fi
     home=$(xcrun simctl get_app_container "$device" "$bundle" data)
     [[ -d "$home" && ! -e "$home/tmp/result.txt" ]]
@@ -243,17 +249,17 @@ oldbook,=prior['records']
 book,=now['records']
 a,b=unpack(base,oldbook)
 x,y=unpack(folder,book)
-require(prior['format']=={'20013':2,'20014':3,'20015':3,'20016':3,'20017':3,'20018':3,'20019':3,'20020':3,'20021':3,'20022':3,'20023':3}.get(origin,1))
+require(prior['format']=={'20013':2,'20014':3,'20015':3,'20016':3,'20017':3,'20018':3,'20019':3,'20020':3,'20021':3,'20022':3,'20023':3,'20024':3}.get(origin,1))
 require((book['id'],book['title'],x['id'],y['id'])==(oldbook['id'],oldbook['title'],a['id'],b['id']))
 require(a['notes']=='批注：核对落款。' and a['input']=='未发问题\n第二行仍留在本机。')
 require(a['proposal']['text']=='候选：沿着河堤慢慢走。' and len(a['history'])==10)
 for k in ['notes','input','proposal']:require(x[k]==a[k],k)
-beforeAdoption=origin in ('20014','20015','20016','20017','20018','20019','20020','20021','20022','20023') and phase in ('limited','review')
+beforeAdoption=origin in ('20014','20015','20016','20017','20018','20019','20020','20021','20022','20023','20024') and phase in ('limited','review')
 if beforeAdoption or phase in ('seeded','nospace','interrupted'):
     require(orig==live and x==a and y==b,'original bytes')
 else:
     require(now['format']==3 and now['generation']>prior['generation'],'piece index')
-if phase!='seeded' and origin not in ('20014','20015','20016','20017','20018','20019','20020','20021','20022','20023'):
+if phase!='seeded' and origin not in ('20014','20015','20016','20017','20018','20019','20020','20021','20022','20023','20024'):
     if prior['format']==1:
         require((folder/('shelf-v1-'+str(prior['generation'])+'.json')).read_bytes()==orig,'legacy file')
     else:
@@ -312,7 +318,7 @@ if phase=='sparse':
     require(hashlib.sha256(body.encode()).hexdigest()==key and json.loads(body)['format']=='ranges-1','multiple edits')
 if phase=='sparsecheck':
     require(not journal.exists(),'adoption')
-    if origin in ('20015','20017','20018','20019','20020','20021','20022','20023'):print('Recovered '+origin+' ranges-1 journal after in-place installation')
+    if origin in ('20015','20017','20018','20019','20020','20021','20022','20023','20024'):print('Recovered '+origin+' ranges-1 journal after in-place installation')
     print('Restored ranges-1 across relaunch, both edits and ten revisions verified')
 if phase=='restore':
     require(not journal.exists(),'dismiss after adoption')
@@ -344,6 +350,33 @@ PY
 fi
 xcrun simctl install "$device" "$app"
 home=$(xcrun simctl get_app_container "$device" "$bundle" data)
+if [[ "${MAGUA_HOST_TEST:-}" == 1 ]]; then
+  [[ "$lab" == 1 && -s "$app/host31.js" && ! -e "$app/lab-client.js" ]]
+  fixture=$(uuidgen)
+  for step in bound unlocked revoked switched cleared; do
+    stage=saved
+    if [[ "$step" == unlocked || "$step" == cleared ]]; then stage=reopened; fi
+    set_lab_stage "$stage"
+    printf '{"step":"%s","fixture":"%s"}\n' "$step" "$fixture" > "$home/tmp/check31.json"
+    xcrun simctl launch --terminate-running-process "$device" "$bundle"
+    for attempt in {1..180}; do
+      if [[ -s "$home/tmp/result.txt" ]]; then break; fi
+      sleep 1
+    done
+    grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+    check_lab_stage "$stage"
+    if [[ "$stage" == reopened ]]; then ! grep -q '^http ' "$home/tmp/lab-init.txt" || exit 1; fi
+    if ! grep -qx "$step" "$home/tmp/result.txt"; then
+      echo "Host 31 check failed at $step"
+      grep -E '^[a-z-]{1,40}$' "$home/tmp/result.txt" || true
+      exit 1
+    fi
+    xcrun simctl terminate "$device" "$bundle"
+    mv "$home/tmp/result.txt" "$work/$step.txt"
+    echo "Private host and Keychain: $step"
+  done
+  exit 0
+fi
 screens=(home settings style tools pace chat chattools agent library writing actions relaunch multiline landscape)
 for expected in saved reopened; do
   if [[ "$lab" == 1 ]]; then set_lab_stage "$expected"; fi
@@ -405,6 +438,10 @@ PY
   if [[ "$lab" == 1 ]]; then echo "Verified chapter text, friend, reply and memory ($expected)"; fi
   echo "Magua: $expected"
 done
+if [[ "${MAGUA_DRAFT_TEST:-}" == 1 ]]; then
+  echo "Switched A to B, cold reopen, original cursor and first character verified on disk"
+  exit 0
+fi
 
 if [[ -n "${MAGUA_SCREENS:-}" && "$lab" == 0 ]]; then
   python3 - "$home/Library/Application Support/$bundle/novel" <<'PY'
@@ -442,7 +479,7 @@ def size(stage):
     return struct.unpack('>II',data[16:24])
 wide,tall=size('landscape'),size('multiline')
 if not (wide[0]>wide[1] and tall[1]>tall[0]):raise SystemExit('Orientation mismatch')
-print('Rotation: landscape',wide,'then portrait',tall,'whole rows, focused fifth row, preserved first line at EOF, composition guard, confirmed row, draft and selection verified')
+print('Rotation: landscape',wide,'then portrait',tall,'whole rows, focused fifth row, preserved first line at EOF, composition guard, confirmed row including empty payload, draft and selection verified')
 PY
   for name in "${screens[@]}"; do
     test -s "$MAGUA_SCREENS/$name.png"
@@ -478,7 +515,7 @@ if [[ "$lab" == 1 ]]; then
       python3 - "$home/tmp/slots.txt" <<'PY'
 import pathlib, sys
 slots = [int(v) for v in pathlib.Path(sys.argv[1]).read_text().splitlines()]
-if len(slots) <= 4 or slots != list(range(len(slots))):
+if slots != list(range(12)):
     raise SystemExit('Duplicate or missing blocks after restart')
 print('Reauthenticated after revocation. Peer verified 3100002 characters and private draft isolation. Device used piece index v3.')
 PY

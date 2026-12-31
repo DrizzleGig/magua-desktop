@@ -542,6 +542,22 @@
       return row(room, id);
     };
     return {
+      // Keep navigation in this vault's device state. Never change the
+      // inbox timestamps or move drafts to another copy of a room.
+      opened(id) {
+        const prior = Object.keys(local).filter((key2) => local[key2]?.resumeHere === true);
+        if (prior.length === 1 && prior[0] === id) return false;
+        for (const key2 of prior) delete local[key2].resumeHere;
+        roomState(id).resumeHere = true;
+        return true;
+      },
+      resume(rooms, visibleRoom) {
+        const hints = Object.keys(local).filter((id2) => local[id2]?.resumeHere === true);
+        if (!hints.length) return { kind: "recent" };
+        const [id] = hints;
+        if (hints.length !== 1 || !Object.hasOwn(rooms, id) || !visibleRoom(id)) return { kind: "inbox" };
+        return { kind: "room", id };
+      },
       unread(id, room) {
         const marker = local[id]?.read;
         if (marker === void 0) return 0;
@@ -584,7 +600,9 @@
         delete state.quotes[mid];
       },
       cursor(id, position) {
+        if (local[id]?.cursor === position) return false;
         roomState(id).cursor = position;
+        return true;
       },
       caret(id, text) {
         const caret = local[id]?.cursor;
@@ -2542,7 +2560,7 @@
   var action = /^(?:亲眼|亲耳|当场|当面|终于|已经|刚刚|刚|忽然|低声|轻声|笑着|抬头|亲手|才){0,2}(?:看见|看到|听到|听见|听说|得知|发现|目睹|想起|记起|读到|读完|收到|打开|推开|关上|拿起|拿到|交给|走进|走到|来到|点亮|写下|拆开|说(?:道)?|问(?:道)?|答(?:道)?|把|将|在场|知道)/;
   var reporter = /^[\p{Script=Han}]{1,10}(?:告诉|告知|通知|提醒|转告|对|向)$/u;
   var uncertain = /不在场|没在场|并不|未曾|并未|并没|没有|没能|无法|未能|瞒着|背着|不曾|不知|没听|没看|不知道|未必|不敢|不肯|不能|尚未|如果|假如|或许|也许|可能|似乎|以为|猜测|猜想|误以为|没告诉|不告诉|还没|从未|别告诉|不要告诉|假装|骗|无从|[?？]/u;
-  function witnessed(sentence, name) {
+  function witnessed(sentence, name, ending = "") {
     const line = sentence.trim();
     if (!line || !name) return "";
     const pos = line.indexOf(name);
@@ -2559,8 +2577,13 @@
       end = cut;
       if (told || /(?:听见|听到|得知|看见|看到|发现|说|问|道|答|读到|知道)$/u.test(verb)) {
         const body = after.slice(cut + 1);
-        const stop2 = body.search(/[，,：:”」』’]/u);
-        end = cut + 1 + (stop2 < 0 ? body.length : stop2);
+        const close = { "\u201C": "\u201D", "\u300C": "\u300D", "\u300E": "\u300F", "\u2018": "\u2019", '"': '"' }[body[0]];
+        const own = direct && /[：:]/u.test(after[cut]) && /^(?:刚刚|刚|才|终于|忽然)?(?:说|问|答)(?:道)?$/u.test(verb);
+        const quoteEnd = close ? body.slice(1).search(/[“”「」『』‘’"]/u) : -1;
+        const closed = close && (quoteEnd < 0 ? ending === close : body[quoteEnd + 1] === close);
+        const prefix = close ? 1 : 0;
+        const stop2 = body.slice(prefix).search(own && closed ? /[“”「」『』‘’"：:]/u : /[，,：:“”「」『』‘’"]/u);
+        end = cut + 1 + (stop2 < 0 ? body.length : stop2 + prefix);
       }
     }
     const evidence = line.slice(0, pos + name.length + end).split(/[”」』’]|——|旁白|内心|心中|心里|心想|暗想|默念|正想着|暗自|私下|背后|藏在心底|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0];
@@ -2590,7 +2613,7 @@
       if (stack.length && inside) continue;
       if (stack.length && !/[。！？!?；;\n]/u.test(ch)) continue;
       const end = m.index + Number(/[?？]/u.test(ch));
-      yield { text: text.slice(start, end), start };
+      yield { text: text.slice(start, end), start, ending: text[m.index + 1] };
       if (stack.length) inside = true;
       else start = m.index + 1;
     }
@@ -2599,7 +2622,7 @@
   function* viewpoint(text, name) {
     for (const line of narration(text)) {
       if (!line.text.includes(name)) continue;
-      const match = witnessed(line.text, name);
+      const match = witnessed(line.text, name, line.ending);
       if (!match) continue;
       const start = line.start + line.text.length - line.text.trimStart().length;
       yield { ...match, start, end: start + match.quote.length };
@@ -4051,7 +4074,7 @@
   window.MaguaStory = inspectStory;
   if (window.MaguaNative?.phoneTools?.() === true) window.MaguaPhone = phoneUI;
   window.MaguaSpeech = speech_exports;
-  window.MaguaFriends = ({ db, call, device, authenticated, automatic, syncHold = "", service, save, flush, leave, makeId, guide, resumeChat = false }) => {
+  window.MaguaFriends = ({ db, call, device, authenticated, automatic, syncHold = "", service, save, saveDevice = save, flush, leave, makeId, guide, resumeChat = false }) => {
     const host = document.createElement("div");
     const mobile = Boolean(window.MaguaPhone);
     const compactChat = mobile && !window.maguaIPhone;
@@ -4107,7 +4130,8 @@
     repairCopies();
     const visible = (id) => showCopies || !folded.has(id);
     const recents = () => Object.entries(rooms).filter(([id]) => visible(id)).sort((a, b) => b[1].changed - a[1].changed);
-    let selected = recents()[0]?.[0], tab = "chat", filter = "all", expanded = false, onlyHere = false;
+    const resume = mobile && resumeChat ? local.resume(rooms, visible) : void 0;
+    let selected = resume?.id ?? recents()[0]?.[0], tab = "chat", filter = "all", expanded = false, onlyHere = false;
     let apiKey = device?.key || "", busy = false, incoming, waiting, remote = [], closed = false, replyControl;
     const updateNames = () => {
       for (const [k, p] of Object.entries(people)) names[k] = p.name;
@@ -4173,7 +4197,9 @@
       stop();
       natural.visit(id, rooms[id]);
       returnPanel = void 0;
+      const moved = mobile && local.opened(id);
       if (local?.read(id, rooms[id])) save();
+      else if (moved) saveDevice();
       selected = id;
       expanded = true;
       onlyHere = false;
@@ -4438,6 +4464,13 @@
       stopWatchingDraft = stop2;
       window.addEventListener("resize", size);
       input.addEventListener("blur", stop2);
+    }
+    function rememberDraftPosition() {
+      if (closed || !foreground || document.hidden || !expanded || modal.open || composing) return;
+      const input = root.activeElement;
+      if (input?.id !== "draft" || !input.value || input.value !== drafts[selected]) return;
+      const pos = input.selectionStart;
+      if (pos === input.selectionEnd && local.cursor(selected, pos)) saveDevice();
     }
     if (compactChat) root.addEventListener("focusin", (event2) => {
       if (event2.target.id === "draft" && typeof window.MaguaNative?.chatFrame === "function") watchDraftSize(event2.target);
@@ -5259,8 +5292,8 @@
           return;
         case "back":
           if (local && $("#draft")?.value) {
-            local.cursor(selected, $("#draft").selectionStart);
-            save();
+            const moved = local.cursor(selected, $("#draft").selectionStart);
+            if (moved) saveDevice();
           }
           expanded = false;
           onlyHere = false;
@@ -5826,6 +5859,7 @@
       const control2 = e.target.closest("[data-act]");
       if (control2) void run(...control2.dataset.act.split(":"));
     });
+    if (mobile) document.addEventListener("selectionchange", rememberDraftPosition);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("maguaForeground", onForeground);
     modal.addEventListener("cancel", (e) => {
@@ -5881,6 +5915,7 @@
         fromPreferences = action2 === "profile" || action2 === "replies";
         if (action2 === "profile") return run("me");
         if (action2 === "replies") return run("replies");
+        if (action2 === "lastChat" && resume?.kind === "inbox") return render();
         if (action2 === "lastChat") return selected ? run("open", selected) : run("add");
       },
       inboxSync() {
@@ -5895,6 +5930,7 @@
         void run(modal.open ? "close" : expanded ? "back" : tab === "chat" ? "home" : "chat");
       },
       destroy() {
+        if (mobile) document.removeEventListener("selectionchange", rememberDraftPosition);
         notes.revoke();
         evidencePage = void 0;
         clearSpace();

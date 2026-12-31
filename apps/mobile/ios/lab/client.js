@@ -1501,20 +1501,32 @@
   }
 
   // apps/companion/account/ticket.mjs
-  function store(key2, record) {
+  function store(key2, record, expectedCipher) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open("magua-local-unlock", 1);
-      open.onblocked = open.onerror = () => reject(Error("\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u6743\u9650"));
+      let stopped = false;
+      open.onblocked = open.onerror = () => {
+        stopped = true;
+        reject(Error("\u8BF7\u68C0\u67E5\u672C\u673A\u5B58\u50A8\u6743\u9650"));
+      };
       open.onupgradeneeded = () => open.result.createObjectStore("tickets");
       open.onsuccess = () => {
         const db = open.result;
+        if (stopped) {
+          db.close();
+          return;
+        }
         try {
           const tx = db.transaction("tickets", record === void 0 ? "readonly" : "readwrite");
           const bag = tx.objectStore("tickets");
-          const request = record === void 0 ? bag.get(key2) : record === null ? bag.delete(key2) : bag.put(record, key2);
+          const conditional = record === null && expectedCipher !== void 0;
+          const request = record === void 0 || conditional ? bag.get(key2) : record === null ? bag.delete(key2) : bag.put(record, key2);
+          if (conditional) request.onsuccess = () => {
+            if (request.result?.cipher === expectedCipher) bag.delete(key2);
+          };
           tx.oncomplete = () => {
             db.close();
-            resolve(request.result);
+            resolve(conditional ? void 0 : request.result);
           };
           tx.onabort = tx.onerror = () => {
             db.close();
@@ -1548,6 +1560,12 @@
   }
   async function login(url, name, password, register = false, { offline = false, remember = false, expectedUid, cache: cache2 = localTicket } = {}) {
     let expired = false, large = false, pages = false;
+    let ownCipher;
+    const discardShortcut = async () => {
+      if (!cache2) return;
+      if (cache2 !== localTicket) return cache2(accountKey, null);
+      if (ownCipher) await cache2(accountKey, null, ownCipher);
+    };
     const attempts = /* @__PURE__ */ new Map();
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
     const post = async (fields2) => {
@@ -1564,6 +1582,9 @@
       if (fields2.token && response.status === 401) {
         expired = true;
         attempts.clear();
+        if (cache2 && cache2 === localTicket) await discardShortcut().catch(() => {
+          cacheWarning = true;
+        });
         throw reauth();
       }
       if (expired && fields2.token) throw reauth();
@@ -1615,6 +1636,7 @@
       try {
         const opened = await unseal("ticket:" + accountKey, 1, record.cipher);
         if (!(opened.expires > Date.now())) throw Error();
+        ownCipher = record.cipher;
         ticket = opened.token;
         if (opened.novelSync === 2) capabilities = opened;
       } catch {
@@ -1632,6 +1654,7 @@
       try {
         const cipher = remember ? await seal("ticket:" + accountKey, 1, { token, expires: Date.now() + 7 * 864e5, ...chapters ? { novelSync: 2 } : {}, ...large ? { novelLarge: 1 } : {}, ...pages ? { novelPages: 1 } : {} }) : null;
         await cache2(accountKey, remember ? { uid, salt, cipher } : null);
+        ownCipher = cipher;
       } catch {
         cacheWarning = true;
       }
@@ -1644,7 +1667,9 @@
       uid,
       id: name,
       offline,
-      cacheWarning,
+      get cacheWarning() {
+        return cacheWarning;
+      },
       roleplaySync,
       get novelLarge() {
         return large;
@@ -1663,7 +1688,7 @@
         await post({ action: "revokeOthers", token });
       },
       async logout() {
-        const removal = cache2 ? cache2(accountKey, null) : Promise.resolve();
+        const removal = discardShortcut();
         const revoked = post({ action: "logout", token }).catch(() => null);
         if (large) await clearTransfer(localBlocks);
         await removal;

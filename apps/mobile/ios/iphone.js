@@ -280,8 +280,15 @@
       if ((!control && active()===field) ||
           (composing===field && control?.matches('[data-act="send"],[data-do="agent:send"]'))) event.preventDefault()
     },{passive:false})
+    // Some keyboards end composition with an empty payload. Compare the
+    // actual draft, but leave a canceled preedit and manual scroll alone.
+    let beforeComposition
+    field.addEventListener('compositionstart',()=>{beforeComposition=field.value})
     const changed=event=>{
-      if (event.type==='compositionend' && event.data) confirmedDrafts.add(field)
+      if (event.type==='compositionend') {
+        if (event.data || (beforeComposition!==undefined && beforeComposition!==field.value)) confirmedDrafts.add(field)
+        beforeComposition=undefined
+      }
       editedDrafts.add(field)
       scheduleDraft()
     }

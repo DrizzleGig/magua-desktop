@@ -261,7 +261,18 @@ if(!existing){
      if(Math.abs(unsent.scrollTop-offset)>1||!rowVisible())return 'rotation-row-jump'
      if(unsent!==q('#agentDraft')||unsent.value!==multiline||unsent.selectionStart!==caret||unsent.selectionEnd!==caret)return 'rotation-draft-mismatch'
      if(button.dispatchEvent(new Event('touchstart',{bubbles:true,cancelable:true,composed:true})))return 'rotation-send-unprotected'
-     if(wide)await capture('landscape')
+     if(wide){
+       await capture('landscape')
+       // A keyboard can end a changed composition without a payload or final input.
+       unsent.setRangeText('湖',caret,caret,'end')
+       unsent.scrollTop=0
+       unsent.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:''}))
+       await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+       if(!rowVisible()||unsent.selectionStart!==caret+1||unsent.value!==multiline.slice(0,caret)+'湖'+multiline.slice(caret))return 'empty-commit-hidden'
+       unsent.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true,data:'du'}))
+       unsent.setRangeText('',caret,caret+1,'end')
+       unsent.setSelectionRange(caret,caret)
+     }
    }
    // Simulate a keyboard leaving the active line offscreen on confirmation.
    unsent.scrollTop=0
