@@ -495,6 +495,44 @@
   }
 
   // apps/companion/friends/phone-chat.mjs
+  var searchPageSize = 40;
+  function chatSearchPage(entries, term, { scope = "all", only, offset = 0 } = {}) {
+    const hits = [];
+    let count = 0;
+    if (!term) return { hits, count };
+    for (const [id, room] of entries) {
+      if (only !== void 0 && id !== only) continue;
+      const group = room.members.length > 1;
+      if (scope === "one" && group || scope === "many" && !group) continue;
+      let hidden;
+      for (let index = room.messages.length - 1; index >= 0; index--) {
+        const [, text, mid] = room.messages[index];
+        const at = text.indexOf(term);
+        if (at < 0) continue;
+        if (only === void 0 && (room.learning || room.forgotten?.length)) {
+          hidden ??= relationship(room).hidden;
+          if (hidden.has(mid)) continue;
+        }
+        if (count++ < offset) continue;
+        if (hits.length < searchPageSize) hits.push({ id, index, mid, at });
+      }
+    }
+    return { hits, count };
+  }
+  function chatExcerpt(text, at, term) {
+    let start = Math.max(0, at - 20), cut = at + Math.min(80, term.length);
+    const end = at + term.length;
+    let stop2 = Math.min(text.length, end + 48);
+    const low = (i) => i < text.length && text.charCodeAt(i) >= 56320 && text.charCodeAt(i) <= 57343;
+    if (start && low(start)) start--;
+    if (cut < end && low(cut)) cut++;
+    if (low(stop2)) stop2++;
+    return [
+      (start ? "\u2026" : "") + text.slice(start, at),
+      text.slice(at, cut) + (cut < end ? "\u2026" : ""),
+      text.slice(end, stop2) + (stop2 < text.length ? "\u2026" : "")
+    ];
+  }
   function phoneChat(db) {
     const local = db.chatDevice ??= {};
     const roomState = (id) => local[id] ??= { quotes: {} };
@@ -718,12 +756,12 @@
       banner.className = "walkHint";
       banner.innerHTML = '<span role="status"></span>' + (manual ? '<button type="button" class="walkNext">\u4E0B\u4E00\u6B65</button>' : "") + '<button type="button" class="walkExit">\u7ED3\u675F</button>';
       banner.querySelector("span").textContent = index + 1 + " / " + route.length + "\u3000" + hint;
-      banner.addEventListener("click", (event) => {
-        event.stopPropagation();
-        if (event.target.closest(".walkNext")) {
+      banner.addEventListener("click", (event2) => {
+        event2.stopPropagation();
+        if (event2.target.closest(".walkNext")) {
           index++;
           update();
-        } else if (event.target.closest(".walkExit")) end();
+        } else if (event2.target.closest(".walkExit")) end();
       });
       marked.classList.add("walkMark");
       const layer = host === screen ? document.body : host;
@@ -872,7 +910,7 @@
 
   // apps/companion/phone-agent.mjs
   if (typeof window !== "undefined") window.MaguaLocal = phoneLocal;
-  function measureDraft(node, limit, onWrap) {
+  function measureDraft(node, limit2, onWrap) {
     const value = node.value;
     let rows = 1;
     for (let i = value.indexOf("\n"); i >= 0 && rows < 8; i = value.indexOf("\n", i + 1)) rows++;
@@ -880,7 +918,7 @@
     if (rows > 1) {
       const css = getComputedStyle(node);
       const content = rows * parseFloat(css.lineHeight) + parseFloat(css.paddingTop) + parseFloat(css.paddingBottom);
-      if (Number.isFinite(content)) floor = Math.min(limit, Math.max(floor, Math.ceil(content) + 2));
+      if (Number.isFinite(content)) floor = Math.min(limit2, Math.max(floor, Math.ceil(content) + 2));
     }
     const resize = (height2) => {
       if (node.style.height !== height2 + "px") node.style.height = height2 + "px";
@@ -888,7 +926,7 @@
     resize(floor);
     if (rows === 1) onWrap(node.scrollHeight);
     const height = node.scrollHeight;
-    if (rows === 1 || height > node.clientHeight) resize(Math.min(limit, Math.max(floor, height + 2)));
+    if (rows === 1 || height > node.clientHeight) resize(Math.min(limit2, Math.max(floor, height + 2)));
     return height;
   }
   function phoneAgent({ call, button, icon, esc, sheet, close, phone, journal, device, configure, getKey }) {
@@ -1296,14 +1334,14 @@
       reset() {
         settings = void 0;
       },
-      async remember(key2, limit = settings?.limit || 0, room, disabled = false) {
-        if (!supported || !key2 || ![0, 5, 20, 50].includes(limit)) throw Error("\u65E0\u6CD5\u4FDD\u5B58\u5230\u672C\u673A");
+      async remember(key2, limit2 = settings?.limit || 0, room, disabled = false) {
+        if (!supported || !key2 || ![0, 5, 20, 50].includes(limit2)) throw Error("\u65E0\u6CD5\u4FDD\u5B58\u5230\u672C\u673A");
         const paused = new Set(settings?.paused || []);
         if (room) {
           if (disabled) paused.add(room);
           else paused.delete(room);
         }
-        const prefs = JSON.stringify({ limit, paused: [...paused] });
+        const prefs = JSON.stringify({ limit: limit2, paused: [...paused] });
         const response = await call("rememberModel", { key: key2, prefs });
         if (response !== prefs) throw Error("\u4FDD\u5B58\u672A\u5B8C\u6210\uFF0C\u8BF7\u68C0\u67E5\u7CFB\u7EDF\u5B89\u5168\u5B58\u50A8");
         settings = parse(response);
@@ -1358,11 +1396,11 @@
     settings(id) {
       return this.#rooms.get(id);
     }
-    enable(id, room, limit, minutes, quiet = false) {
-      if (!id || ![5, 20, 50].includes(limit) || ![0, 5, 20, 60].includes(minutes)) throw Error("\u8BF7\u9009\u62E9\u63A5\u8BDD\u6B21\u6570\u4E0E\u95F4\u9694");
+    enable(id, room, limit2, minutes, quiet = false) {
+      if (!id || ![5, 20, 50].includes(limit2) || ![0, 5, 20, 60].includes(minutes)) throw Error("\u8BF7\u9009\u62E9\u63A5\u8BDD\u6B21\u6570\u4E0E\u95F4\u9694");
       if (minutes && room.members.length !== 1) throw Error("\u4EC5\u79C1\u804A\u53EF\u5F00\u542F\u4E3B\u52A8\u6765\u4FE1");
       this.disable(id);
-      this.#rooms.set(id, { left: limit, minutes, quiet, invited: false });
+      this.#rooms.set(id, { left: limit2, minutes, quiet, invited: false });
     }
     disable(id) {
       if (this.#active === id) this.interrupt();
@@ -1518,18 +1556,18 @@
     const timer = instruction.match(/^(?:设置|开始|定|设|来)?(?:个|一个)?\s*(?:写作|专注|码字|倒计时|计时)?\s*(\d{1,3})\s*分(?:钟)?(?:的)?(?:专注|写作|码字)?(?:倒计时|计时器?|番茄钟|后提醒我(?:休息|停笔)?)?$/);
     if (timer) return { task: "timer", minutes: Number(timer[1]) };
     if (/^分享(?:选中(?:的)?|这段)(?:文字|正文|选段)?$|^分享选段$/.test(line)) return { task: "share" };
-    const event = instruction.match(/^(今天|明天|后天)?\s*(早上|上午|中午|下午|晚上)?\s*(\d{1,2})\s*(?::(\d{2})|[点时](?:(\d{1,2})分?|(半))?)\s*(.*)$/);
-    if (!event) return null;
-    const title = event[7].replace(/^(?:提醒我|提醒|安排)\s*/, "").trim();
+    const event2 = instruction.match(/^(今天|明天|后天)?\s*(早上|上午|中午|下午|晚上)?\s*(\d{1,2})\s*(?::(\d{2})|[点时](?:(\d{1,2})分?|(半))?)\s*(.*)$/);
+    if (!event2) return null;
+    const title = event2[7].replace(/^(?:提醒我|提醒|安排)\s*/, "").trim();
     if (!title || title.length > 80 || /^\d|^[:分]/.test(title)) return null;
-    let hour = Number(event[3]);
-    const minute = event[6] ? 30 : Number(event[4] || event[5] || 0);
-    if (hour > 23 || minute > 59 || event[2] && (hour < 1 || hour > 12)) return null;
-    if (event[2] === "\u665A\u4E0A" && hour === 12) return null;
-    if (["\u4E0B\u5348", "\u665A\u4E0A"].includes(event[2]) && hour < 12) hour += 12;
-    if (event[2] === "\u4E2D\u5348" && hour <= 3) hour += 12;
+    let hour = Number(event2[3]);
+    const minute = event2[6] ? 30 : Number(event2[4] || event2[5] || 0);
+    if (hour > 23 || minute > 59 || event2[2] && (hour < 1 || hour > 12)) return null;
+    if (event2[2] === "\u665A\u4E0A" && hour === 12) return null;
+    if (["\u4E0B\u5348", "\u665A\u4E0A"].includes(event2[2]) && hour < 12) hour += 12;
+    if (event2[2] === "\u4E2D\u5348" && hour <= 3) hour += 12;
     const date = new Date(now);
-    date.setDate(date.getDate() + ({ \u660E\u5929: 1, \u540E\u5929: 2 }[event[1]] || 0));
+    date.setDate(date.getDate() + ({ \u660E\u5929: 1, \u540E\u5929: 2 }[event2[1]] || 0));
     date.setHours(hour, minute, 0, 0);
     return { task: "calendar", date, title };
   }
@@ -2527,7 +2565,9 @@
     }
     const evidence = line.slice(0, pos + name.length + end).split(/[”」』’]|——|旁白|内心|心中|心里|心想|暗想|默念|正想着|暗自|私下|背后|藏在心底|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0];
     if (uncertain.test(evidence) || /^[^。]{0,16}(?:离开|走后|走了|走远|睡着)/u.test(evidence)) return "";
-    return evidence.slice(0, 180);
+    if (!evidence.includes(name) || /^(?:听说|据说|传闻|传言|据传|听闻)/u.test(before)) return "";
+    const kind = told || /^(?:刚刚|刚|才|已经|终于)?(?:听说|得知)/u.test(after) ? "\u8F6C\u8FF0" : /^(?:亲眼|亲耳|当场|当面|终于|已经|刚刚|刚|忽然|才){0,2}(?:看见|看到|听到|听见|目睹|发现|读到|读完)/u.test(after) ? "\u4EB2\u5386" : "\u672C\u4EBA\u8A00\u884C";
+    return { quote: evidence.slice(0, 180).replace(/[\uD800-\uDBFF]$/u, ""), kind };
   }
   function* narration(text) {
     const pairs = { "\u201C": "\u201D", "\u300C": "\u300D", "\u300E": "\u300F", "\u2018": "\u2019", '"': '"' };
@@ -2550,28 +2590,39 @@
       if (stack.length && inside) continue;
       if (stack.length && !/[。！？!?；;\n]/u.test(ch)) continue;
       const end = m.index + Number(/[?？]/u.test(ch));
-      yield text.slice(start, end);
+      yield { text: text.slice(start, end), start };
       if (stack.length) inside = true;
       else start = m.index + 1;
     }
-    if (!inside) yield text.slice(start);
+    if (!inside) yield { text: text.slice(start), start };
   }
-  function excerpts(state, id) {
-    const p = state.people[id], parts = state.sources[p.sourceId];
-    if (!Array.isArray(parts) || !p.name) return [];
+  function* viewpoint(text, name) {
+    for (const line of narration(text)) {
+      if (!line.text.includes(name)) continue;
+      const match = witnessed(line.text, name);
+      if (!match) continue;
+      const start = line.start + line.text.length - line.text.trimStart().length;
+      yield { ...match, start, end: start + match.quote.length };
+    }
+  }
+  function storyEvidence(state, id) {
+    const p = state.people[id], room = state.rooms[id], parts = state.sources[p?.sourceId];
+    if (!p?.name || !Array.isArray(parts) || room?.card?.universe === "au" || !room || room.members.length !== 1 || room.members[0] !== id) return [];
     const found = [];
     const ceiling = Math.min(p.chapter, p.limit ?? p.chapter, parts.length);
     if (!Number.isSafeInteger(ceiling) || ceiling < 1) return [];
     for (let i = ceiling - 1; i >= 0 && found.length < 8; i--) {
       if (typeof parts[i] !== "string" || !parts[i].includes(p.name)) continue;
-      for (const sentence of narration(parts[i])) {
-        const line = witnessed(sentence, p.name);
-        if (!line) continue;
-        found.push("\u7B2C" + (i + 1) + "\u7AE0 \xB7 " + line);
-        break;
+      let count = 0;
+      for (const hit of viewpoint(parts[i], p.name)) {
+        found.push({ ...hit, chapter: i + 1, source: p.sourceId, role: id });
+        if (++count === 3 || found.length === 8) break;
       }
     }
-    return found.reverse();
+    return found.sort((a, b) => a.chapter - b.chapter || a.start - b.start);
+  }
+  function excerpts(state, id) {
+    return storyEvidence(state, id).map((hit) => "\u7B2C" + hit.chapter + "\u7AE0 \xB7 " + hit.kind + " \xB7 " + hit.quote);
   }
   function prompt(state, id, who, history, kind = "reply") {
     const room = state.rooms[id], p = state.people[who];
@@ -2802,9 +2853,9 @@
       if (backgrounds.has(entry.bg)) r.bg = entry.bg;
       if (Number.isSafeInteger(entry.changed) && entry.changed > 0) r.changed = Math.min(entry.changed, Date.now());
       r.messages = doc.messages.map(([who, line, id]) => [who === "self" ? "self" : mapping.get(who), line, id]);
-      if (!group) for (const [key3, limit] of [["remark", 32], ["memo", 1200]]) {
+      if (!group) for (const [key3, limit2] of [["remark", 32], ["memo", 1200]]) {
         if (entry[key3] === void 0) continue;
-        check(typeof entry[key3] === "string" && entry[key3].length <= limit);
+        check(typeof entry[key3] === "string" && entry[key3].length <= limit2);
         if (entry[key3]) r[key3] = entry[key3];
       }
       if (!group && Array.isArray(entry.pins)) r.pins = r.messages.filter((m) => entry.pins.includes(m[2])).map((m) => m[2]).slice(-12);
@@ -2819,6 +2870,138 @@
   var icons = { "arrow": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg>', "back": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M20 12H4M10 6l-6 6 6 6"/></svg>', "book": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 5Q7 3 12 6Q17 3 21 5v14Q17 17 12 20Q7 17 3 19Z M12 6v14"/></svg>', "chat": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M5 15C.2 8 5 3.5 12 3.5S23 9 20 15c-1.7 3-5 4.5-10 4l-6 2Z"/><circle stroke="none" fill="currentColor" cx="8" cy="11" r="1.15"/><circle stroke="none" fill="currentColor" cx="12" cy="11" r="1.15"/><circle stroke="none" fill="currentColor" cx="16" cy="11" r="1.15"/></svg>', "branch": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 8v8m0-2q1-3 6-3t6-3M9 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0M9 19a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>', "create": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 7l9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5"/></svg>', "data": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 1 0 16 0V6M4 12a8 3 0 1 0 16 0"/></svg>', "dots": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d=""/><circle stroke="none" fill="currentColor" cx="5" cy="16" r="1.9"/><circle stroke="none" fill="currentColor" cx="12" cy="12" r="2.6"/><circle stroke="none" fill="currentColor" cx="20" cy="7" r="3.1"/></svg>', "down": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>', "edit": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M13 4H6q-3 0-3 3v11q0 3 3 3h11q3 0 3-3v-5M10 11l8-8q1-1 2 0l1 1q1 1 0 2l-8 8-4 1zM16.5 5l3 3"/></svg>', "eye": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M2 12Q12-3 22 12Q12 27 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>', "globe": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18"/></svg>', "inbox": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 14l3-9h12l3 9v5q0 2-2 2H5q-2 0-2-2ZM3 14h5l2 3h4l2-3h5"/></svg>', "layers": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3 2 8l10 5 10-5z M3 13l9 4 9-4M3 17l9 4 9-4"/></svg>', "leaf": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4 19C-1 8 12 6 21 3q0 21-17 16zM3 22l12-12"/></svg>', "lock": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M8 10V7a4 4 0 1 1 8 0v3M7 10h10q2 0 2 2v7q0 2-2 2H7q-2 0-2-2v-7q0-2 2-2ZM12 15v2"/></svg>', "mode": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d=""/><circle stroke="none" fill="currentColor" cx="6" cy="6" r="3.55"/><circle stroke="none" fill="currentColor" cx="18" cy="6" r="3.55"/><circle stroke="none" fill="currentColor" cx="6" cy="18" r="3.55"/><circle stroke="none" fill="currentColor" cx="18" cy="18" r="3.55"/></svg>', "moon": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M20 14a8.8 8.8 0 0 1-10-11A9.3 9.3 0 1 0 20 14Z M18 3v5M15.5 5.5h5"/></svg>', "more": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d=""/><circle stroke="none" fill="currentColor" cx="5" cy="12" r="1.5"/><circle stroke="none" fill="currentColor" cx="12" cy="12" r="1.5"/><circle stroke="none" fill="currentColor" cx="19" cy="12" r="1.5"/></svg>', "next": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg>', "ok": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M4.5 12l5 5 10-11"/></svg>', "pen": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 21q1-5 3-8l9-9q3-2 5 0t0 5l-9 9q-3 2-8 3M14 6l4 4M6 13l5 5"/></svg>', "people": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 8a4 4 0 1 0-8 0 4 4 0 1 0 8 0M2 20c0-8 13-8 13 0M16 4a4 4 0 0 1 0 8M18 15q4 .9 4 5"/></svg>', "person": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M15 8a4 4 0 1 0-8 0 4 4 0 1 0 8 0 M3 20c.4-8 15-8 16 0"/></svg>', "pin": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3.5 20.5 9 15M13 3l8 8M14.5 4.5 9 10q-3-.6-5 1l9 9q1.6-2 .9-5l5.6-5.5"/></svg>', "play": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M7 4v16l13-8z"/></svg>', "plus": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg>', "quote": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M9 6q-6 2-6 10h6v-6H5M20 6q-6 2-6 10h6v-6h-4"/></svg>', "role": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M13.7 13.7Q12 15 9 15L4 18l1-4A6 6 0 0 1 3 9C3 1 18 1 17 9M13 11c-4 3-2 9 4 9l4 1-1-3q2-2 1-5-2-5-8-2Z"/></svg>', "search": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M17.5 10.5a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 16l5 5"/></svg>', "send": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 20V4M5 11l7-7 7 7"/></svg>', "settings": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M9 4l1-2h4l1 2 2 1 3 .4 1.6 3.5-1.6 2v2l1.6 2-1.6 3.5-3 .6-2 1-1 2h-4l-1-2-2-1-3-.6L2.4 15 4 13v-2L2.4 9 4 5.4 7 5Z M15.6 12a3.6 3.6 0 1 1-7.2 0 3.6 3.6 0 1 1 7.2 0"/></svg>', "sheet": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 3h8l5 5v11q0 2-2 2H6q-2 0-2-2V5q0-2 2-2ZM13 3v4q0 2 2 2h4M8 13h7M8 17h5"/></svg>', "shield": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 4 5v6q0 7 8 11 8-4 8-11V5zM8.5 11.5l2.4 2.5 4.6-5"/></svg>', "spark": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M13 3Q13.8 11 22 12Q13.8 13 13 21Q12 13 4 12Q12 11 13 3ZM5 3v4M3 5h4"/></svg>', "star": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M12 2 15 8.4l7 1-5 4.8 1 7L12 18 6 21l1-6.8L2 9.4l7-1Z"/></svg>', "sun": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M16.5 12a4.5 4.5 0 1 1-9 0 4.5 4.5 0 1 1 9 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg>', "swatch": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M5 18C-1 12 4 2 12 2c8 0 13 9 8 12-2 2-4 0-5 2s2 4-1 5q-5 1-9-3M7 11h.1M10 7h.1M15 7h.1M18 10h.1"/></svg>', "time": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3.5 2"/></svg>', "tune": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M3 12h6M15 12h6M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0"/></svg>', "x": '<svg xmlns="http://www.w3.org/2000/svg" class="ico" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round"><path d="M6 6l12 12M6 18 18 6"/></svg>' };
   icons.tile = '<svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.7" fill="none" stroke-linejoin="round"><path d="M4 5h5v5H4z M15 4l5 1-1 5-5-1Z M4 15h5v5H4zM15 15h5v5h-5z"/></svg>';
   icons.smile = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9 10v1m6-1v1M8.5 14q3.5 4 7 0"/></svg>';
+
+  // apps/companion/friends/story.mjs
+  var seed = /约定|发誓|承诺|答应|说好|一定要|等我回来|藏起|藏在|埋下|留给|留下|缺了|失踪|消失|不翼而飞|来历不明|从未见过|唯独|神秘|记号|暗号|谜团|秘密|疑点|究竟|为何|为什么|谁也不知道/u;
+  var payoff = /原来|这才明白|终于明白|终于找到|终于发现|揭开|真相|兑现|如约|解开|正是当年|果然是/u;
+  var event = /发现|得知|决定|拒绝|答应|离开|失去|遇见|推开|交给|拦住|逃出|救下|打开|找到|杀死|归来|从此|于是|只好|不得不/u;
+  var limit = 8e4;
+  function scan(text, origin, person, word) {
+    const rows = [];
+    if (person) {
+      for (const point of viewpoint(text, person)) {
+        if (word && !point.quote.includes(word)) continue;
+        rows.push({ ...point, start: origin + point.start, end: origin + point.end });
+        if (rows.length === 24) break;
+      }
+      return rows;
+    }
+    for (const m of text.matchAll(/[^。\n\r！？!?；;]+[。！？!?；;]?/gu)) {
+      const s = m[0].trim();
+      if (!s) continue;
+      let at;
+      if (word) {
+        at = s.indexOf(word);
+        if (at < 0) continue;
+      } else {
+        at = s.search(seed);
+        if (at < 0) at = s.search(payoff);
+        if (at < 0) at = s.search(event);
+        if (at < 0) continue;
+      }
+      const kind = payoff.test(s) ? "\u53EF\u80FD\u7684\u56DE\u6536" : seed.test(s) ? "\u5F85\u8FFD\u8E2A\u7EBF\u7D22" : event.test(s) ? "\u60C5\u8282\u53D8\u5316" : "\u5173\u952E\u8BCD\u91CD\u73B0";
+      let left = Math.max(0, at - 50), right = Math.min(s.length, at + 100);
+      if (left && /[\uDC00-\uDFFF]/.test(s[left])) left--;
+      if (right < s.length && /[\uDC00-\uDFFF]/.test(s[right])) right++;
+      const start = origin + m.index + m[0].length - m[0].trimStart().length + left;
+      rows.push({ kind, start, end: start + right - left, quote: s.slice(left, right) });
+      if (rows.length === 24) break;
+    }
+    return rows;
+  }
+  function inspectStory({ book, unit, cursor = 0, person = "", word = "", earlier = false }) {
+    const pos = book.units.indexOf(unit);
+    if (pos < 0 || typeof unit.text !== "string" || !Number.isSafeInteger(cursor) || cursor < 0 || cursor > unit.text.length) throw Error("\u8BF7\u5148\u6253\u5F00\u8981\u68C0\u67E5\u7684\u7AE0\u8282");
+    person = person.trim();
+    word = word.trim();
+    if (person.length > 24 || word.length > 48) throw Error("\u8BF7\u7F29\u77ED\u4EBA\u540D\u6216\u7EBF\u7D22\u8BCD");
+    if (earlier && !word) throw Error("\u8BF7\u5148\u586B\u5165\u8981\u6838\u5BF9\u7684\u7EBF\u7D22\u8BCD");
+    const sources = [], hits = [];
+    let skipped = 0;
+    const collect = (chapter, index, center) => {
+      const { text, revision, id } = chapter;
+      const start = Math.max(0, Math.min(center - limit / 2, text.length - limit));
+      const end = Math.min(text.length, start + limit);
+      const source = { chapter, index, id, revision, text };
+      sources.push(source);
+      if (start && person) {
+        skipped++;
+        return;
+      }
+      for (const point of scan(text.slice(start, end), start, person, word)) {
+        if (point.end === end && end < text.length) continue;
+        hits.push({ ...point, chapter: index + 1, title: chapter.name, revision, here: index === pos });
+      }
+    };
+    collect(unit, pos, cursor);
+    if (earlier) for (let i = pos - 1; i >= Math.max(0, pos - 3); i--) {
+      const prev = book.units[i];
+      if (typeof prev.text !== "string" || prev.text.length > limit) {
+        skipped++;
+        continue;
+      }
+      collect(prev, i, 0);
+    }
+    const bookId = book.id;
+    const locate = (active, opened, index) => {
+      const hit = hits[index];
+      const src = sources.find((s) => s.index === hit?.chapter - 1);
+      if (!src || active !== book || active.id !== bookId || opened !== unit || sources.some((s) => active.units[s.index] !== s.chapter || s.chapter.id !== s.id || s.chapter.revision !== s.revision || s.chapter.text !== s.text) || src.text.slice(hit.start, hit.end) !== hit.quote) throw Error("\u7A3F\u4EF6\u6216\u7248\u672C\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u68C0\u67E5");
+      return hit;
+    };
+    return { hits, skipped, limited: unit.text.length > limit, locate };
+  }
+
+  // apps/companion/friends/role-task.mjs
+  function roleNotes() {
+    let pending;
+    function revoke() {
+      pending = void 0;
+    }
+    function preview(state, role, hit) {
+      revoke();
+      const person = state.people[role], room = state.rooms[role];
+      const valid2 = storyEvidence(state, role).find((e) => e.chapter === hit?.chapter && e.start === hit.start && e.end === hit.end && e.source === hit.source && e.role === hit.role && e.quote === hit.quote && e.kind === hit.kind);
+      if (!valid2) throw Error("\u5DF2\u8BFB\u8303\u56F4\u6216\u539F\u6587\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+      const parts = state.sources[valid2.source];
+      const note = Object.freeze({
+        id: crypto.randomUUID(),
+        name: "Magua-story-" + valid2.chapter + ".txt",
+        text: [
+          "\u300A" + person.book + "\u300B \xB7 \u7B2C " + valid2.chapter + " \u7AE0",
+          person.name + " \xB7 " + valid2.kind,
+          "\u539F\u6587\u4F4D\u7F6E " + (valid2.start + 1) + " \u81F3 " + valid2.end + "\uFF08UTF-16\uFF09",
+          valid2.quote,
+          valid2.kind === "\u8F6C\u8FF0" ? "\u8FD9\u662F\u4ED6\u4EBA\u63D0\u4F9B\u7684\u4FE1\u606F\uFF0C\u4ECD\u9700\u6838\u5B9E\u3002" : "\u672C\u6761\u53EA\u8BB0\u5F55\u539F\u53E5\uFF0C\u4E0D\u63A8\u65AD\u672A\u5199\u660E\u7684\u4E8B\u5B9E\u3002"
+        ].join("\n")
+      });
+      pending = {
+        state,
+        role,
+        person,
+        room,
+        parts,
+        valid: valid2,
+        note,
+        chapter: parts[valid2.chapter - 1],
+        name: person.name,
+        book: person.book,
+        progress: person.chapter,
+        limit: person.limit
+      };
+      return note;
+    }
+    function approve(id, state, role) {
+      const ticket = pending;
+      if (!ticket || ticket.note.id !== id) throw Error("\u8FD9\u6B21\u6388\u6743\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8");
+      revoke();
+      const p = state.people[role], hit = ticket.valid;
+      if (state !== ticket.state || role !== ticket.role || state.rooms[role] !== ticket.room || p !== ticket.person || p.name !== ticket.name || p.book !== ticket.book || p.chapter !== ticket.progress || p.limit !== ticket.limit || p.sourceId !== hit.source || state.sources[hit.source] !== ticket.parts || ticket.parts[hit.chapter - 1] !== ticket.chapter || !storyEvidence(state, role).some((e) => e.chapter === hit.chapter && e.start === hit.start && e.quote === hit.quote && e.kind === hit.kind))
+        throw Error("\u4EBA\u7269\u3001\u539F\u6587\u6216\u5DF2\u8BFB\u8303\u56F4\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u9884\u89C8");
+      return { name: ticket.note.name, text: ticket.note.text };
+    }
+    return { preview, approve, revoke };
+  }
 
   // packages/util/crypto/src/index.ts
   function randomUUID() {
@@ -3024,11 +3207,11 @@
      * @returns whether the string is longer than the limit; false when absent or not a string.
      */
     stringExceeds(key2, maxLength) {
-      const limit = Math.max(0, Math.floor(maxLength));
+      const limit2 = Math.max(0, Math.floor(maxLength));
       return this.remember(
-        `exceeds:${limit}`,
+        `exceeds:${limit2}`,
         key2,
-        () => (this.lengthNow(key2, limit + 1) ?? 0) > limit
+        () => (this.lengthNow(key2, limit2 + 1) ?? 0) > limit2
       );
     }
     /**
@@ -3046,11 +3229,11 @@
      * @returns the bounded string prefix; undefined when absent or not a string.
      */
     textPrefix(key2, maxLength) {
-      const limit = Math.max(1, Math.floor(maxLength));
+      const limit2 = Math.max(1, Math.floor(maxLength));
       return this.remember(
-        `prefix:${limit}`,
+        `prefix:${limit2}`,
         key2,
-        () => this.textPrefixNow(key2, limit)
+        () => this.textPrefixNow(key2, limit2)
       );
     }
     /**
@@ -3091,7 +3274,7 @@
       const entry = this.#entries.get(key2);
       return entry !== void 0 && entry.end >= 0 && (entry.kind === "string" ? entry.invalidAt === void 0 : !entry.invalid);
     }
-    lengthNow(key2, limit = Number.POSITIVE_INFINITY) {
+    lengthNow(key2, limit2 = Number.POSITIVE_INFINITY) {
       if (this.object !== void 0) {
         const field = Object.hasOwn(this.object, key2) ? this.object[key2] : void 0;
         return typeof field === "string" ? field.length : void 0;
@@ -3100,7 +3283,7 @@
       if (entry?.kind !== "string") return void 0;
       if (entry.text !== void 0 && entry.text.at === entry.end) return entry.text.length;
       const read2 = entry.length ??= { at: entry.start, length: 0, text: "" };
-      this.readString(entry, read2, limit, false);
+      this.readString(entry, read2, limit2, false);
       return read2.length;
     }
     textNow(key2) {
@@ -3178,14 +3361,14 @@
       parts.push(this.chunks[last].slice(0, end - this.#ends[last - 1]));
       return parts.join("");
     }
-    readString(entry, read2, limit, materialize) {
+    readString(entry, read2, limit2, materialize) {
       const end = Math.min(
         entry.end < 0 ? this.#consumed : entry.end,
         entry.invalidAt ?? Number.POSITIVE_INFINITY,
         this.#invalidAt ?? Number.POSITIVE_INFINITY
       );
       if (!entry.needsDecoding) {
-        const length = Math.min(end - read2.at, limit - read2.length);
+        const length = Math.min(end - read2.at, limit2 - read2.length);
         if (length <= 0) return;
         if (materialize) read2.text += this.slice(read2.at, read2.at + length);
         read2.at += length;
@@ -3193,12 +3376,12 @@
         return;
       }
       let chunkIndex = this.chunkAt(read2.at);
-      while (read2.at < end && read2.length < limit) {
+      while (read2.at < end && read2.length < limit2) {
         const base = chunkIndex === 0 ? 0 : this.#ends[chunkIndex - 1];
         const chunk = this.chunks[chunkIndex];
         const remaining = chunk.slice(read2.at - base, Math.min(chunk.length, end - base));
         const boundary = remaining.search(CONTENT_ESCAPE);
-        const length = Math.min(boundary < 0 ? remaining.length : boundary, limit - read2.length);
+        const length = Math.min(boundary < 0 ? remaining.length : boundary, limit2 - read2.length);
         if (length > 0) {
           if (materialize) read2.text += remaining.slice(0, length);
           read2.at += length;
@@ -3822,18 +4005,18 @@
     if (room.messages.length >= 2e3) throw Error("\u672C\u6BB5\u804A\u5929\u5DF2\u6EE1\uFF0C\u8BF7\u5148\u5907\u4EFD\uFF0C\u6362\u4E00\u6BB5\u5BF9\u8BDD\u518D\u7EE7\u7EED");
     if (typeof value !== "string" || !value.trim() || value.length > 12e3) throw Error("\u6D88\u606F\u4E3A\u7A7A\u6216\u8D85\u8FC7 12000 \u5B57\uFF0C\u5DF2\u4FDD\u7559\u539F\u5BF9\u8BDD");
     const text = value.trim();
-    let event;
+    let event2;
     if (author === "self") {
-      event = createUserMessage({ content: [{ type: "text", text }], source: { kind: "user" } });
+      event2 = createUserMessage({ content: [{ type: "text", text }], source: { kind: "user" } });
     } else {
       if (!room.members.includes(author)) throw Error("\u89D2\u8272\u4E0D\u5728\u8FD9\u6BB5\u804A\u5929\u91CC");
       if (!stream) throw Error("\u672A\u6536\u5230\u4F1A\u8BDD\u5206\u7247");
-      event = stream.finish();
-      if (extractTextContent(event.content).trim() !== text) throw Error("\u56DE\u590D\u5206\u7247\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u91CD\u8BD5");
+      event2 = stream.finish();
+      if (extractTextContent(event2.content).trim() !== text) throw Error("\u56DE\u590D\u5206\u7247\u4E0D\u5B8C\u6574\uFF0C\u8BF7\u91CD\u8BD5");
     }
-    const visible = extractTextContent(event.content);
+    const visible = extractTextContent(event2.content);
     if (!visible) throw Error("\u6CA1\u6709\u6536\u5230\u6587\u5B57\u56DE\u590D");
-    room.messages.push([author, visible, event.id.replaceAll("-", "")]);
+    room.messages.push([author, visible, event2.id.replaceAll("-", "")]);
     room.time = (/* @__PURE__ */ new Date()).toTimeString().slice(0, 5);
     room.changed = Date.now();
   }
@@ -3865,6 +4048,7 @@
   window.MaguaGuide = phoneGuide;
   window.MaguaAgent = phoneAgent;
   window.MaguaDeviceModel = deviceModel;
+  window.MaguaStory = inspectStory;
   if (window.MaguaNative?.phoneTools?.() === true) window.MaguaPhone = phoneUI;
   window.MaguaSpeech = speech_exports;
   window.MaguaFriends = ({ db, call, device, authenticated, automatic, syncHold = "", service, save, flush, leave, makeId, guide, resumeChat = false }) => {
@@ -3950,7 +4134,11 @@
       clearTimeout(notice.timer);
       notice.timer = setTimeout(() => p.className = "", 3e3);
     }
+    const notes = roleNotes();
+    let evidencePage;
     function sheet(title, body2) {
+      notes.revoke();
+      evidencePage = void 0;
       modal.classList.remove("messageMenu", "longDraft");
       menuMessage = null;
       modal.innerHTML = '<div class="row head"><h2 class="fill">' + safe(title) + "</h2>" + ic("close", "x", "\u5173\u95ED") + '</div><div class="stack">' + body2 + '<small id="issue" role="alert" hidden></small></div>';
@@ -3973,9 +4161,9 @@
     }
     const pausedNow = /* @__PURE__ */ new Set();
     function restoreAutomatic(id) {
-      const limit = device?.automatic(id);
-      if (limit && apiKey === storedModel && !pausedNow.has(id) && !natural.settings(id)) {
-        natural.enable(id, rooms[id], limit, 0);
+      const limit2 = device?.automatic(id);
+      if (limit2 && apiKey === storedModel && !pausedNow.has(id) && !natural.settings(id)) {
+        natural.enable(id, rooms[id], limit2, 0);
         natural.visit(id, rooms[id]);
       }
     }
@@ -3999,29 +4187,34 @@
       return "<aside>" + btn("home", "", "logo pc", "\u8FD4\u56DE\u56DB\u4E2A\u7A7A\u95F4") + nav("chat", "chat", "\u804A\u5929") + nav("friends", "people", "\u901A\u8BAF\u5F55") + nav("discover", "layers", mobile ? "\u8BBE\u7F6E" : "\u53D1\u73B0") + '<div class="fill"></div>' + (window.maguaPublicTest ? nav("archive", "data", "\u5907\u4EFD") : nav("sync", "data", "\u540C\u6B65")) + nav("home", "tile", "\u9996\u9875") + "</aside>";
     }
     function inbox() {
-      if (compactChat && onlyHere) {
-        return '<section id="inbox" class="findHere"><div class="row">' + ic("exitFind", "back", "\u8FD4\u56DE\u8FD9\u6BB5\u804A\u5929") + '<label class="search">' + icon("search") + '<input id="search" type="search" autocomplete="off" aria-label="\u641C\u7D22\u5F53\u524D\u804A\u5929" placeholder="\u53EA\u67E5\u5F53\u524D\u804A\u5929"></label></div><small id="searchInfo" role="status"></small><div id="rows" class="scroll fill"></div></section>';
+      if (onlyHere) {
+        return '<section id="inbox" class="findHere"><div class="row">' + ic("exitFind", "back", "\u8FD4\u56DE\u8FD9\u6BB5\u804A\u5929") + '<label class="search fill">' + icon("search") + '<input id="search" type="search" autocomplete="off" aria-label="\u641C\u7D22\u5F53\u524D\u804A\u5929" placeholder="\u53EA\u67E5\u5F53\u524D\u804A\u5929"></label></div><small id="searchInfo" role="status"></small><div id="rows" class="scroll fill"></div></section>';
       }
       return '<section id="inbox"><div class="ibhead"><div class="row"><h1 class="fill">' + { chat: "\u89D2\u8272\u5BF9\u8BDD", friends: "\u901A\u8BAF\u5F55", discover: mobile ? "\u8BBE\u7F6E" : "\u53D1\u73B0" }[tab] + "</h1>" + (mobile && tab === "discover" ? "" : ic("group", "people", "\u53D1\u8D77\u7FA4\u804A") + ic("add", "plus", "\u6DFB\u52A0\u670B\u53CB", "tint")) + "</div>" + (tab !== "discover" ? '<label class="search">' + icon("search") + '<input id="search" type="search" autocomplete="off" placeholder="\u641C\u7D22\u597D\u53CB\u3001\u7FA4\u804A\u548C\u804A\u5929\u8BB0\u5F55"></label>' : "") + "</div>" + (tab === "chat" ? '<div class="row filters">' + [["all", "\u5168\u90E8"], ["one", "\u597D\u53CB"], ["many", "\u7FA4\u804A"]].map(([id, t]) => btn("filter:" + id, t, filter === id ? "active" : "")).join("") + "</div>" : "") + '<div id="rows" class="scroll fill"></div><small class="footnote">' + (automatic ? safe(automatic) : authenticated ? "\u5DF2\u767B\u5F55 \xB7 \u6309\u804A\u5929\u540C\u6B65" : window.maguaPublicTest ? "\u4EC5\u5728\u672C\u673A" : "\u4EC5\u5728\u672C\u673A \xB7 \u672A\u767B\u5F55") + "</small></section>";
     }
-    function findHere(target, q, offset = 0) {
-      const messages = rooms[selected].messages, hits = [];
-      if (q) for (let i = messages.length - 1; i >= 0; i--) {
-        const at = messages[i][1].indexOf(q);
-        if (at !== -1) hits.push({ i, at });
+    let searchHits = [];
+    function messageResults(entries, q, offset) {
+      const scope = tab === "friends" ? "one" : filter;
+      const options = onlyHere ? { only: selected, offset } : { scope, offset };
+      const { hits, count } = chatSearchPage(entries, q, options);
+      searchHits = hits;
+      if (onlyHere) $("#searchInfo").textContent = nickname(selected) + " \xB7 " + (q ? "\u627E\u5230 " + count + " \u6761" : "\u67E5\u627E\u804A\u5929\u8BB0\u5F55") + (rooms[selected].forgotten?.length ? " \xB7 \u542B\u5DF2\u4ECE\u8BB0\u5FC6\u6392\u9664\u7684\u539F\u8BDD" : "");
+      let html = offset > 0 ? btn("matchPage:" + (offset - searchPageSize), "\u4E0A\u4E00\u9875", "wide lite") : "";
+      for (const { id, index, at } of hits) {
+        const [author, text] = rooms[id].messages[index];
+        const [before, match, after] = chatExcerpt(text, at, q).map(safe);
+        const line = before + "<mark>" + match + "</mark>" + after;
+        const where = onlyHere ? "" : safe(nickname(id)) + " \xB7 ";
+        const caption2 = where + safe(captionFor(author)) + " \xB7 \u7B2C " + (index + 1) + " \u6761\u6D88\u606F";
+        const action2 = "locate:" + id + ":" + index;
+        if (onlyHere && compactChat) html += btn(action2, "<small>" + caption2 + "</small><span>" + line + "</span>", "hit");
+        else html += btn(action2, '<div class="fill"><b>' + caption2 + '</b><span class="preview">' + line + "</span></div>", "chatrow hit");
       }
-      $("#searchInfo").textContent = nickname(selected) + " \xB7 " + (q ? "\u627E\u5230 " + hits.length + " \u6761" : "\u67E5\u627E\u804A\u5929\u8BB0\u5F55");
-      let html = offset > 0 ? btn("matchPage:" + (offset - 40), "\u8F83\u65B0\u7684\u8BB0\u5F55", "wide lite") : "";
-      for (const { i, at } of hits.slice(offset, offset + 40)) {
-        const [author, text] = messages[i];
-        const line = (at > 20 ? "\u2026" : "") + safe(text.slice(Math.max(0, at - 20), at)) + "<mark>" + safe(q) + "</mark>" + safe(text.slice(at + q.length, at + q.length + 48)) + (text.length > at + q.length + 48 ? "\u2026" : "");
-        html += btn("locate:" + selected + ":" + i, "<small>" + safe(captionFor(author)) + " \xB7 \u7B2C " + (i + 1) + " \u6761\u6D88\u606F</small><span>" + line + "</span>", "hit");
-      }
-      if (offset + 40 < hits.length) html += btn("matchPage:" + (offset + 40), "\u66F4\u65E9\u7684\u8BB0\u5F55", "wide lite");
-      target.innerHTML = html || '<div class="empty">' + (q ? "\u6CA1\u6709\u627E\u5230\u8FD9\u53E5\u8BDD" : "\u8F93\u5165\u5173\u952E\u8BCD\uFF0C\u70B9\u7ED3\u679C\u56DE\u5230\u539F\u8BDD") + "</div>";
-      target.scrollTop = 0;
+      if (offset + searchPageSize < count) html += btn("matchPage:" + (offset + searchPageSize), "\u4E0B\u4E00\u9875 \xB7 \u5171 " + count + " \u6761", "wide lite");
+      return html;
     }
-    function list(q = "") {
+    function list(q = $("#search")?.value.trim() || "", offset = 0) {
+      searchHits = [];
       const target = $("#rows");
       if (!target) return;
       const option = (a, i, t) => btn(a, icon(i) + t, "wide");
@@ -4029,23 +4222,32 @@
         target.innerHTML = option("me", "people", "\u6211\u7684\u6635\u79F0\u4E0E\u5934\u50CF") + (device?.supported || mobile ? option("replies", "spark", "\u63A5\u8BDD\u4E0E\u6A21\u578B\u8BBE\u7F6E") : "") + option("archive", "data", "\u5907\u4EFD\u4E0E\u6062\u590D") + option("old", "branch", "\u65E7\u5206\u7EBF\u4E0E\u5173\u7CFB\u8BB0\u5FC6") + (window.maguaPublicTest ? "" : option("sync", "data", "\u4ECE\u5176\u4ED6\u8BBE\u5907\u63A5\u7740\u804A")) + option("about", "spark", "\u5173\u4E8E\u4E0E\u8BCA\u65AD");
         return;
       }
-      if (onlyHere) q = $("#search").value.trim();
-      if (compactChat && onlyHere) return findHere(target, q);
+      const entries = recents();
+      if (onlyHere) {
+        q = $("#search").value.trim();
+        target.innerHTML = messageResults(entries, q, offset) || '<div class="empty">' + (q ? "\u6CA1\u6709\u627E\u5230\u8FD9\u53E5\u8BDD" : "\u8F93\u5165\u5173\u952E\u8BCD\uFF0C\u70B9\u7ED3\u679C\u56DE\u5230\u539F\u8BDD") + "</div>";
+        target.scrollTop = 0;
+        return;
+      }
       let out = "";
       const toggle = folded.size && !onlyHere && filter !== "many" ? btn("toggleCopies", (showCopies ? "\u6536\u8D77\u91CD\u5408\u8BB0\u5F55" : "\u67E5\u770B\u91CD\u5408\u8BB0\u5F55") + " \xB7 " + folded.size, "wide lite") : "";
-      for (const [id, r] of recents()) {
-        if (onlyHere && id !== selected || tab === "friends" && group(id) || !q && filter === "one" && group(id) || !q && filter === "many" && !group(id)) continue;
+      for (const [id, r] of entries) {
+        if (offset) break;
+        if ((tab === "friends" || filter === "one") && group(id) || filter === "many" && !group(id)) continue;
         const title = nickname(id) + (people[id] && Object.keys(people).some((other) => other !== id && visible(other) && names[other] === names[id]) ? " \xB7 " + people[id].book : "");
+        if (q && !title.includes(q) && !names[id]?.includes(q) && !people[id]?.book.includes(q)) continue;
         const unread = local?.unread(id, r) || 0;
         const badge = unread ? '<b class="unread" aria-label="' + unread + ' \u6761\u672A\u8BFB">' + (unread > 99 ? "99+" : unread) + "</b>" : "";
         const row = (a, desc, time) => btn(a, picture2(id) + '<div class="fill"><div class="row"><b class="fill">' + safe(title) + '</b><span class="when">' + badge + safe(time) + '</span></div><span class="preview">' + safe(desc) + "</span></div>", "chatrow " + (id === selected ? "sel" : ""));
-        if (!q || title.includes(q) || names[id]?.includes(q) || people[id]?.book.includes(q)) {
+        if (q) out += row("open:" + id, group(id) ? "\u7FA4\u804A" : "\u597D\u53CB", "");
+        else {
           const last = r.messages.at(-1);
           out += row("open:" + id, tab === "friends" ? friendDetail(id) : drafts[id]?.trim() || local?.draft(id, r) ? "[\u8349\u7A3F] " + (drafts[id]?.trim() || "\u5F15\u7528\u56DE\u590D").slice(0, 58) : last ? (group(id) ? captionFor(last[0]) + "\uFF1A" : "") + last[1] : "\u5F00\u59CB\u804A\u5929", tab === "friends" ? "" : r.time);
         }
-        if (q) r.messages.forEach(([author, m], i) => {
-          if (m.includes(q)) out += row("locate:" + id + ":" + i, captionFor(author) + "\uFF1A" + m, "\u804A\u5929\u8BB0\u5F55");
-        });
+      }
+      if (q) {
+        out += messageResults(entries, q, offset);
+        target.scrollTop = 0;
       }
       target.innerHTML = toggle + (tab === "friends" && !q ? option("add", "plus", "\u6DFB\u52A0\u670B\u53CB") + option("group", "people", "\u53D1\u8D77\u7FA4\u804A") : "") + (out || '<div class="empty">' + (q ? "\u6CA1\u6709\u627E\u5230\u5339\u914D\u5185\u5BB9" : "\u8FD9\u91CC\u8FD8\u6CA1\u6709\u804A\u5929\u3002<br>\u9009\u4E00\u672C\u4E66\uFF0C\u8BA4\u8BC6\u7B2C\u4E00\u4F4D\u670B\u53CB\u3002") + "</div>") + (tab === "chat" && !q && (!mobile || !Object.keys(rooms).length) ? '<div class="row actions">' + btn("add", icon("plus") + "\u6DFB\u52A0\u670B\u53CB", "tint") + btn("group", icon("people") + "\u53D1\u8D77\u7FA4\u804A", "lite") + "</div>" : "");
     }
@@ -4088,7 +4290,7 @@
       const top = mount ? 0 : el.scrollTop, tail = el.selectionStart === value.length;
       const lines = value.includes("\n");
       const android2 = typeof window.MaguaNative?.chatFrame === "function";
-      const limit = android2 ? 130 : 112;
+      const limit2 = android2 ? 130 : 112;
       bar.classList.toggle("androidDraft", android2);
       bar.classList.toggle("emptyDraft", empty2);
       bar.querySelector('[data-act="send"]').disabled = composing || empty2;
@@ -4096,14 +4298,14 @@
       if (tail && previous && value.startsWith(previous) && bar.classList.contains("longLine")) {
         const height2 = el.scrollHeight;
         if (height2 > el.clientHeight) {
-          const next = Math.min(limit, height2 + 2) + "px";
+          const next = Math.min(limit2, height2 + 2) + "px";
           if (el.style.height !== next) el.style.height = next;
           if (!composing) el.scrollTop = height2;
         }
         return;
       }
       bar.classList.toggle("longLine", lines);
-      const height = measureDraft(el, limit, (h) => {
+      const height = measureDraft(el, limit2, (h) => {
         if (h > 48) bar.classList.add("longLine");
       });
       if (!composing) el.scrollTop = tail ? height : top;
@@ -4236,8 +4438,8 @@
       window.addEventListener("resize", size);
       input.addEventListener("blur", stop2);
     }
-    if (compactChat) root.addEventListener("focusin", (event) => {
-      if (event.target.id === "draft" && typeof window.MaguaNative?.chatFrame === "function") watchDraftSize(event.target);
+    if (compactChat) root.addEventListener("focusin", (event2) => {
+      if (event2.target.id === "draft" && typeof window.MaguaNative?.chatFrame === "function") watchDraftSize(event2.target);
     });
     let openingDraft, releaseSpace;
     function clearSpace() {
@@ -4559,8 +4761,27 @@
       };
     }
     function memory(key2) {
-      const p = people[key2], lines = excerpts(state, key2);
-      sheet("\u89D2\u8272\u77E5\u9053\u4EC0\u4E48", "<b>" + safe(captionFor(key2)) + (p.book === "\u539F\u521B\u89D2\u8272" ? " \xB7 \u539F\u521B\u89D2\u8272" : " \xB7 \u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0") + "</b>" + btn("growth:" + key2, "\u6211\u4EEC\u4E00\u8D77\u8BB0\u4E0B\u7684\u4E8B \xB7 " + (rooms[key2].learning ? growth(rooms[key2]).length + " \u6761" : "\u5F00\u542F\u81EA\u52A8\u8BB0\u5FC6"), "wide tint") + (rooms[key2].card?.universe === "au" ? "<p>\u8FD9\u6BB5\u79C1\u804A\u4F7F\u7528\u72EC\u7ACB\u8BBE\u5B9A\uFF0C\u4E0D\u5F15\u7528\u539F\u8457\u3002</p>" : p.book === "\u539F\u521B\u89D2\u8272" ? "<p>\u6309\u8FD9\u4F4D\u670B\u53CB\u7684\u4EBA\u8BBE\u548C\u4F60\u4EEC\u804A\u8FC7\u7684\u4E8B\u63A5\u8BDD\u3002</p>" : sources[p.sourceId] ? "<small>\u53EA\u4ECE\u5DF2\u8BFB\u7AE0\u8282\u7B5B\u9009\u8FD9\u4F4D\u597D\u53CB\u4EB2\u5386\u6216\u542C\u8BF4\u7684\u7247\u6BB5\uFF0C\u6700\u591A 8 \u6761\u3002\u81EA\u52A8\u5224\u65AD\u53EF\u80FD\u9057\u6F0F\u6216\u6709\u8BEF\uFF0C\u53D1\u9001\u524D\u53EF\u68C0\u67E5\u3002</small>" + (lines.map((s) => '<div class="pane">' + safe(s) + "</div>").join("") || "\u6682\u672A\u627E\u5230\u80FD\u786E\u8BA4\u8FD9\u4F4D\u597D\u53CB\u77E5\u60C5\u7684\u7247\u6BB5\u3002") : "<p>\u8FD9\u53F0\u8BBE\u5907\u6CA1\u6709\u539F\u8457\u3002\u91CD\u65B0\u9009\u62E9\u540C\u4E00\u4EFD TXT \u624D\u80FD\u8BFB\u53D6\u6458\u5F55\u3002</p>" + btn("attach:" + key2, "\u9009\u62E9\u539F\u8457 TXT", "wide tint")) + '<label>\u53EA\u8BA9\u8FD9\u4F4D\u597D\u53CB\u8BB0\u4F4F<textarea id="memo" class="field" rows="4" maxlength="1200" placeholder="\u4F8B\u5982\uFF0C\u6BCF\u5468\u4E94\u89C1\u9762\u3002\u53EF\u4EE5\u968F\u65F6\u6539\u6B63\uFF0C\u6E05\u7A7A\u540E\u4FDD\u5B58\u5373\u53EF\u5FD8\u8BB0\u3002">' + safe(rooms[key2].memo) + "</textarea></label>" + btn("rememberNote:" + key2, "\u4FDD\u5B58\u957F\u671F\u8BB0\u5FC6", "wide primary") + "<small>\u4EC5\u9650\u8FD9\u6BB5\u79C1\u804A\u3002\u8BF7\u6C42\u56DE\u590D\u524D\u53EF\u68C0\u67E5\uFF0C\u7FA4\u804A\u4E0D\u4F7F\u7528\u3002</small>" + btn("promises:" + key2, "\u8BB0\u4F4F\u6211\u4EEC\u8BF4\u8FC7\u7684\u8BDD" + (memorySuggestions(rooms[key2]).length ? " \xB7 \u6709\u5EFA\u8BAE" : ""), "wide tint") + btn("person:" + key2, "\u597D\u53CB\u8BBE\u7F6E", "wide"));
+      const p = people[key2], lines = storyEvidence(state, key2);
+      sheet("\u89D2\u8272\u77E5\u9053\u4EC0\u4E48", "<b>" + safe(captionFor(key2)) + (p.book === "\u539F\u521B\u89D2\u8272" ? " \xB7 \u539F\u521B\u89D2\u8272" : " \xB7 \u8BFB\u5230\u7B2C " + p.chapter + " \u7AE0") + "</b>" + btn("growth:" + key2, "\u6211\u4EEC\u4E00\u8D77\u8BB0\u4E0B\u7684\u4E8B \xB7 " + (rooms[key2].learning ? growth(rooms[key2]).length + " \u6761" : "\u5F00\u542F\u81EA\u52A8\u8BB0\u5FC6"), "wide tint") + (rooms[key2].card?.universe === "au" ? "<p>\u8FD9\u6BB5\u79C1\u804A\u4F7F\u7528\u72EC\u7ACB\u8BBE\u5B9A\uFF0C\u4E0D\u5F15\u7528\u539F\u8457\u3002</p>" : p.book === "\u539F\u521B\u89D2\u8272" ? "<p>\u6309\u8FD9\u4F4D\u670B\u53CB\u7684\u4EBA\u8BBE\u548C\u4F60\u4EEC\u804A\u8FC7\u7684\u4E8B\u63A5\u8BDD\u3002</p>" : sources[p.sourceId] ? "<small>\u53EA\u4ECE\u5DF2\u8BFB\u7AE0\u8282\u7B5B\u9009\u8FD9\u4F4D\u597D\u53CB\u4EB2\u5386\u6216\u542C\u8BF4\u7684\u7247\u6BB5\uFF0C\u6700\u591A 8 \u6761\u3002\u81EA\u52A8\u5224\u65AD\u53EF\u80FD\u9057\u6F0F\u6216\u6709\u8BEF\uFF0C\u53D1\u9001\u524D\u53EF\u68C0\u67E5\u3002</small>" + (lines.map((s, i) => '<div class="pane"><small>\u7B2C ' + s.chapter + " \u7AE0 \xB7 " + s.kind + "</small>" + safe(s.quote) + btn("evidence:" + i, "\u6838\u5BF9\u539F\u6587\u4E0E\u6574\u7406\u7B14\u8BB0", "wide lite") + "</div>").join("") || "\u6682\u672A\u627E\u5230\u80FD\u786E\u8BA4\u8FD9\u4F4D\u597D\u53CB\u77E5\u60C5\u7684\u7247\u6BB5\u3002") : "<p>\u8FD9\u53F0\u8BBE\u5907\u6CA1\u6709\u539F\u8457\u3002\u91CD\u65B0\u9009\u62E9\u540C\u4E00\u4EFD TXT \u624D\u80FD\u8BFB\u53D6\u6458\u5F55\u3002</p>" + btn("attach:" + key2, "\u9009\u62E9\u539F\u8457 TXT", "wide tint")) + '<label>\u53EA\u8BA9\u8FD9\u4F4D\u597D\u53CB\u8BB0\u4F4F<textarea id="memo" class="field" rows="4" maxlength="1200" placeholder="\u4F8B\u5982\uFF0C\u6BCF\u5468\u4E94\u89C1\u9762\u3002\u53EF\u4EE5\u968F\u65F6\u6539\u6B63\uFF0C\u6E05\u7A7A\u540E\u4FDD\u5B58\u5373\u53EF\u5FD8\u8BB0\u3002">' + safe(rooms[key2].memo) + "</textarea></label>" + btn("rememberNote:" + key2, "\u4FDD\u5B58\u957F\u671F\u8BB0\u5FC6", "wide primary") + "<small>\u4EC5\u9650\u8FD9\u6BB5\u79C1\u804A\u3002\u8BF7\u6C42\u56DE\u590D\u524D\u53EF\u68C0\u67E5\uFF0C\u7FA4\u804A\u4E0D\u4F7F\u7528\u3002</small>" + btn("promises:" + key2, "\u8BB0\u4F4F\u6211\u4EEC\u8BF4\u8FC7\u7684\u8BDD" + (memorySuggestions(rooms[key2]).length ? " \xB7 \u6709\u5EFA\u8BAE" : ""), "wide tint") + btn("person:" + key2, "\u597D\u53CB\u8BBE\u7F6E", "wide"));
+      evidencePage = { key: key2, lines, room: rooms[key2], source: sources[p.sourceId] };
+    }
+    function showEvidence(index) {
+      const page = evidencePage, hit = page?.lines[index];
+      if (!hit || page.key !== selected || page.room !== rooms[selected] || page.source !== sources[hit.source] || !visible(selected) || !storyEvidence(state, selected).some((e) => e.source === hit.source && e.chapter === hit.chapter && e.start === hit.start && e.quote === hit.quote && e.kind === hit.kind)) throw Error("\u539F\u6587\u5DF2\u53D8\u5316\uFF0C\u8BF7\u91CD\u65B0\u67E5\u770B");
+      if ($("#memo")?.value !== (page.room.memo || "")) throw Error("\u8BF7\u5148\u4FDD\u5B58\u624B\u5199\u8BB0\u5FC6\uFF0C\u518D\u6838\u5BF9\u539F\u6587");
+      const chapter = page.source[hit.chapter - 1];
+      const start = Math.max(0, hit.start - 60), end = Math.min(chapter.length, hit.end + 60);
+      sheet("\u6838\u5BF9\u539F\u6587", "<b>" + safe(people[selected].book) + " \xB7 \u7B2C " + hit.chapter + " \u7AE0 \xB7 " + hit.kind + '</b><div class="pane">' + safe(chapter.slice(start, hit.start)) + "<mark>" + safe(hit.quote) + "</mark>" + safe(chapter.slice(hit.end, end)) + "</div><small>\u524D\u540E\u6587\u53EA\u4F9B\u4F60\u6838\u5BF9\u3002\u7B14\u8BB0\u53EA\u6458\u5F55\u9AD8\u4EAE\u539F\u53E5\uFF0C\u4E0D\u542B\u804A\u5929\u548C\u624B\u5199\u8BB0\u5FC6\u3002</small>" + btn("notePreview:" + index, "\u8BA9" + safe(nickname(selected)) + "\u6574\u7406\u8FD9\u53E5", "wide primary") + btn("memory", "\u8FD4\u56DE\u89D2\u8272\u8BB0\u5FC6", "wide"));
+      evidencePage = page;
+    }
+    function previewNote(index) {
+      const page = evidencePage;
+      if (!page || page.key !== selected || !visible(selected) || page.room !== rooms[selected]) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u539F\u6587");
+      const note = notes.preview(state, selected, page.lines[index]);
+      const html = "<p>\u53EA\u5141\u8BB8\u672C\u6B21\u5BFC\u51FA\u4E00\u4EFD\u7B14\u8BB0\u3002\u7531\u4F60\u9009\u62E9\u4FDD\u5B58\u4F4D\u7F6E\uFF0C\u4E0D\u8C03\u7528\u6A21\u578B\uFF0C\u4E0D\u4FEE\u6539\u4E66\u7A3F\u3002</p><b>" + safe(note.name) + '</b><div class="pane">' + safe(note.text).replaceAll("\n", "<br>") + "</div>" + btn("approveNote:" + note.id, "\u5141\u8BB8\u4E00\u6B21\u5E76\u9009\u62E9\u4FDD\u5B58\u4F4D\u7F6E", "wide primary") + btn("memory", "\u53D6\u6D88", "wide");
+      modal.querySelector(".head h2").textContent = "\u786E\u8BA4\u8FD9\u4EFD\u7B14\u8BB0";
+      modal.querySelector(".stack").innerHTML = html + '<small id="issue" role="alert" hidden></small>';
+      modal.scrollTop = 0;
     }
     function paceLabel() {
       if (syncHold) return "\u63A5\u8BDD\u6682\u505C";
@@ -4680,8 +4901,8 @@
         if (!closed) setPaceLabel();
       }
     }
-    function onForeground(event) {
-      foreground = event.detail === true;
+    function onForeground(event2) {
+      foreground = event2.detail === true;
       onVisibility();
     }
     function onVisibility() {
@@ -4724,14 +4945,14 @@
       let key2 = $("#sessionKey").value.trim() || apiKey;
       if (!/^[!-~]{1,256}$/.test(key2)) throw Error("\u8BF7\u5148\u586B\u5199\u672C\u6B21\u804A\u5929\u4F7F\u7528\u7684\u5BC6\u94A5");
       const room = rooms[selected];
-      const limit = Number($("#replyLimit").value);
+      const limit2 = Number($("#replyLimit").value);
       const minutes = Number($("#helloDelay")?.value || 0);
-      if ($("#keepChat")?.checked) key2 = await device.remember(key2, limit, selected);
+      if ($("#keepChat")?.checked) key2 = await device.remember(key2, limit2, selected);
       else if (device?.saved && device.automatic(selected)) await device.remember(storedModel, device.limit, selected, true);
       pausedNow.delete(selected);
       if (apiKey !== key2) natural.destroy();
       apiKey = key2;
-      natural.enable(selected, room, limit, minutes, $("#quietNight")?.checked === true);
+      natural.enable(selected, room, limit2, minutes, $("#quietNight")?.checked === true);
       natural.visit(selected, room);
       modal.close();
       modal.innerHTML = "";
@@ -4954,7 +5175,7 @@
         case "exitFind":
           return go(selected);
         case "matchPage":
-          return findHere($("#rows"), $("#search").value.trim(), Number(k));
+          return list($("#search").value.trim(), Number(k));
         case "expandDraft":
           return expandDraft();
         case "unquote":
@@ -5013,6 +5234,8 @@
           }
           return;
         case "close":
+          notes.revoke();
+          evidencePage = void 0;
           if ($("#longText")) {
             const el = $("#draft"), edit = $("#longText");
             el.value = edit.value;
@@ -5064,7 +5287,8 @@
           return;
         case "filter":
           filter = k;
-          render();
+          for (const item of root.querySelectorAll(".filters button")) item.classList.toggle("active", item.dataset.act === "filter:" + k);
+          list($("#search").value.trim());
           return;
         case "chat":
         case "friends":
@@ -5086,7 +5310,15 @@
           $("#search").focus();
           return;
         case "locate": {
-          go(k, i);
+          const index = Number(i);
+          const hit = searchHits.find((entry) => entry.id === k && entry.index === index);
+          const room = rooms[k];
+          const query = $("#search")?.value.trim();
+          if (!hit || !query || !room || !visible(k) || room.messages[index]?.[2] !== hit.mid || room.messages[index][1].indexOf(query) !== hit.at || (onlyHere ? k !== selected : relationship(room).hidden.has(hit.mid))) {
+            list();
+            return notice("\u804A\u5929\u8BB0\u5F55\u5DF2\u66F4\u65B0\uFF0C\u8BF7\u91CD\u65B0\u9009\u62E9");
+          }
+          go(k, index);
           return;
         }
         case "add":
@@ -5389,11 +5621,11 @@
           if (people[k]) {
             const rate = $("#rate").valueAsNumber;
             if (!Number.isInteger(rate) || rate < 0 || rate > 100) throw Error("\u8BF7\u586B 0 \u5230 100 \u7684\u6574\u6570");
-            const p = people[k], chapter = $("#progress").valueAsNumber, limit = $("#limit").valueAsNumber;
-            if (!Number.isInteger(chapter) || !Number.isInteger(limit) || chapter < 1 || chapter > limit || limit > p.max) throw Error("\u8BF7\u68C0\u67E5\u5F53\u524D\u7AE0\u8282\u548C\u9605\u8BFB\u4E0A\u9650");
+            const p = people[k], chapter = $("#progress").valueAsNumber, limit2 = $("#limit").valueAsNumber;
+            if (!Number.isInteger(chapter) || !Number.isInteger(limit2) || chapter < 1 || chapter > limit2 || limit2 > p.max) throw Error("\u8BF7\u68C0\u67E5\u5F53\u524D\u7AE0\u8282\u548C\u9605\u8BFB\u4E0A\u9650");
             if (chapter < p.chapter) {
               const id = makeId();
-              people[id] = { ...p, id, chapter, rate, limit, day: today() };
+              people[id] = { ...p, id, chapter, rate, limit: limit2, day: today() };
               names[id] = p.name;
               rooms[id] = newRoom((p.name + " \xB7 \u4ECE\u7B2C" + chapter + "\u7AE0").slice(0, 40), [id]);
               rooms[id].bg = $("#bg").value;
@@ -5404,7 +5636,7 @@
               return;
             }
             rooms[k].remark = $("#remark").value.trim().slice(0, 32);
-            Object.assign(p, { chapter, limit, rate, day: today() });
+            Object.assign(p, { chapter, limit: limit2, rate, day: today() });
           }
           if (group(k)) {
             const name = $("#roomName").value.trim();
@@ -5418,6 +5650,20 @@
           render();
           notice("\u8BBE\u7F6E\u5DF2\u4FDD\u5B58");
           return;
+        case "evidence":
+          return showEvidence(Number(k));
+        case "notePreview":
+          return previewNote(Number(k));
+        case "approveNote": {
+          if (closed || !modal.open || !visible(selected) || db.friends !== state) throw Error("\u8BF7\u91CD\u65B0\u9009\u62E9\u539F\u6587");
+          const payload = notes.approve(k, state, selected);
+          const result = await call("export", payload);
+          if (closed) return;
+          modal.close();
+          evidencePage = void 0;
+          notice(result ? "\u5DF2\u4EA4\u7ED9\u7CFB\u7EDF\u5BFC\u51FA" : "\u5DF2\u53D6\u6D88\u5BFC\u51FA");
+          return;
+        }
         case "memory":
           return memory(k || selected);
         case "listen":
@@ -5471,7 +5717,7 @@
       if (!modal.open) returnPanel = void 0;
       if (modal.open && args[0] === "memory" && args[1] && returnPanel?.key === args[1]) return popPanel();
       if (mobile && modal.open && ($("#remark") && ["memory", "card"].includes(args[0]) || $("#memo") && ["growth", "promises"].includes(args[0]) || $("#book") && args[0] === "card")) pushPanel();
-      const sameChat = ["back", "chat", "filter", "earlier"].includes(args[0]) || args[0] === "open" && args[1] === selected;
+      const sameChat = ["back", "chat", "filter", "earlier", "matchPage"].includes(args[0]) || args[0] === "open" && args[1] === selected;
       if (!sameChat) interrupt();
       busy = true;
       const button = args[0] === "generate" ? modal.querySelector('[data-act="generate"]') : null;
@@ -5508,10 +5754,10 @@
         save();
       }
     });
-    for (const event of ["compositionstart", "compositionend"]) {
-      root.addEventListener(event, (e) => {
+    for (const event2 of ["compositionstart", "compositionend"]) {
+      root.addEventListener(event2, (e) => {
         if (e.target.id !== "draft" && e.target.id !== "longText") return;
-        composing = event === "compositionstart";
+        composing = event2 === "compositionstart";
         if (compactChat && e.target.id === "draft") {
           const send2 = $('.composer [data-act="send"]');
           if (send2) send2.disabled = composing || !e.target.value.trim();
@@ -5611,6 +5857,8 @@
       notify: notice,
       editing: () => busy || modal.open || root.activeElement?.matches("input,textarea"),
       refresh(next) {
+        notes.revoke();
+        evidencePage = void 0;
         const position = macReadingPosition();
         if (JSON.stringify(rooms[selected]) !== JSON.stringify(next.rooms[selected])) interrupt();
         for (const id of Object.keys(pics)) if (!next.pics[id]) delete pics[id];
@@ -5639,13 +5887,15 @@
       },
       focusDraft,
       back() {
-        if (compactChat && onlyHere && !modal.open) {
+        if (onlyHere && !modal.open) {
           void run("exitFind");
           return;
         }
         void run(modal.open ? "close" : expanded ? "back" : tab === "chat" ? "home" : "chat");
       },
       destroy() {
+        notes.revoke();
+        evidencePage = void 0;
         clearSpace();
         stop();
         followSize?.disconnect();

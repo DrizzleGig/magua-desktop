@@ -1,0 +1,55 @@
+name: Magua 30 Windows release candidate
+on:
+  push:
+    branches: ['build/magua-windows-30-alpha9']
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false
+    runs-on: windows-2025
+    timeout-minutes: 100
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      NODE_OPTIONS: --max-old-space-size=6144
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24.22.3'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Install locked dependencies
+        run: |
+          npm install --global pnpm@11.28.5 --no-audit --no-fund
+          if ($LASTEXITCODE -or (pnpm --version) -ne '11.28.5') { throw 'pnpm' }
+          pnpm install --frozen-lockfile
+      - name: Build unsigned installer and run packaged runtime smoke tests
+        run: pnpm run package:desktop:win:x64:unsigned
+      - name: Check installer and compiled writing position bridge
+        run: |
+          $output = 'apps/desktop/.desktop-build/targets/win-x64/unsigned-artifacts'
+          $file = @(Get-ChildItem -LiteralPath $output -File -Filter '*.exe')
+          if ($file.Count -ne 1 -or $file[0].Length -lt 100MB) { throw 'Expected one complete installer' }
+          if ($file[0].Name -notlike '*2.0.0-alpha.9*') { throw 'Unexpected version' }
+          $resources = Join-Path $output 'win-unpacked/resources'
+          node apps/desktop/scripts/verify-windows-magua-client.mjs "$resources/app.asar" --packaged
+          if ($LASTEXITCODE) { throw 'Missing Windows bridge or invalid client' }
+          $dest = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/package"
+          Copy-Item -LiteralPath $file[0].FullName -Destination $dest.FullName
+          $hash = (Get-FileHash $file[0].FullName).Hash.ToLowerInvariant()
+          "$hash  $($file[0].Name)" | Set-Content -Encoding ascii "$dest/SHA256SUMS.txt"
+          $env:GITHUB_SHA | Set-Content -Encoding ascii "$dest/BUILD.txt"
+          Get-Content "$dest/SHA256SUMS.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Magua-30-windows-x64-${{ github.run_attempt }}
+          path: '${{ runner.temp }}/package/'
+          retention-days: 5
+          compression-level: 0
+          if-no-files-found: error

@@ -1,5 +1,5 @@
 import {recoverFriends} from './recovery.mjs'
-import {phoneChat} from './phone-chat.mjs'
+import {phoneChat,chatSearchPage,chatExcerpt,searchPageSize} from './phone-chat.mjs'
 import {parsePersona,privateCard,fields} from './persona.mjs'
 import {phoneGuide} from '../phone-guide.mjs'
 window.MaguaGuide=phoneGuide
@@ -16,7 +16,10 @@ import {albumEntries,caption as stickerName,changeStar,imageOK} from './album.mj
 import {stickers,sticker} from './stickers.mjs'
 import {backup,openBackup} from './backup.mjs'
 import {icons} from './icons.mjs'
-import {empty,advance,chapters,sourceId,suggestions,excerpts,newRoom,today,snapshot,restore,prompt,memorySuggestions} from './library.mjs'
+import {empty,advance,chapters,sourceId,suggestions,storyEvidence,newRoom,today,snapshot,restore,prompt,memorySuggestions} from './library.mjs'
+import {inspectStory} from './story.mjs'
+import {roleNotes} from './role-task.mjs'
+window.MaguaStory=inspectStory
 import {append,runtime,provenance,replay,liveReply} from './runtime.mjs'
 
 if(window.MaguaNative?.phoneTools?.()===true)window.MaguaPhone=phoneUI
@@ -109,7 +112,11 @@ function notice(t){
  const p=$('#toast');p.textContent=t;p.className='show';clearTimeout(notice.timer)
  notice.timer=setTimeout(()=>p.className='',3000)
 }
+const notes=roleNotes()
+let evidencePage
 function sheet(title,body){
+ notes.revoke()
+ evidencePage=undefined
  modal.classList.remove('messageMenu','longDraft')
  menuMessage=null
  modal.innerHTML='<div class="row head"><h2 class="fill">'+safe(title)+'</h2>'+ic('close','x','关闭')+'</div><div class="stack">'+body+'<small id="issue" role="alert" hidden></small></div>'
@@ -150,9 +157,9 @@ function rail(){
   '<div class="fill"></div>'+(window.maguaPublicTest?nav('archive','data','备份'):nav('sync','data','同步'))+nav('home','tile','首页')+'</aside>'
 }
 function inbox(){
- if(compactChat&&onlyHere){
+ if(onlyHere){
    return '<section id="inbox" class="findHere"><div class="row">'+ic('exitFind','back','返回这段聊天')+
-    '<label class="search">'+icon('search')+'<input id="search" type="search" autocomplete="off" aria-label="搜索当前聊天" placeholder="只查当前聊天"></label></div>'+
+    '<label class="search fill">'+icon('search')+'<input id="search" type="search" autocomplete="off" aria-label="搜索当前聊天" placeholder="只查当前聊天"></label></div>'+
     '<small id="searchInfo" role="status"></small><div id="rows" class="scroll fill"></div></section>'
  }
  return '<section id="inbox"><div class="ibhead"><div class="row"><h1 class="fill">'+(({chat:'角色对话',friends:'通讯录',discover:mobile?'设置':'发现'})[tab])+'</h1>'+
@@ -161,25 +168,30 @@ function inbox(){
    (tab==='chat'?'<div class="row filters">'+[['all','全部'],['one','好友'],['many','群聊']].map(([id,t])=>btn('filter:'+id,t,filter===id?'active':'')).join('')+'</div>':'')+
    '<div id="rows" class="scroll fill"></div><small class="footnote">'+(automatic?safe(automatic):authenticated?'已登录 · 按聊天同步':window.maguaPublicTest?'仅在本机':'仅在本机 · 未登录')+'</small></section>'
 }
-function findHere(target,q,offset=0){
- const messages=rooms[selected].messages,hits=[]
- if(q)for(let i=messages.length-1;i>=0;i--){
-   const at=messages[i][1].indexOf(q)
-   if(at!==-1)hits.push({i,at})
+let searchHits=[]
+function messageResults(entries,q,offset){
+ const scope=tab==='friends'?'one':filter
+ const options=onlyHere?{only:selected,offset}:{scope,offset}
+ const {hits,count}=chatSearchPage(entries,q,options)
+ searchHits=hits
+ if(onlyHere)$('#searchInfo').textContent=nickname(selected)+' · '+(q?'找到 '+count+' 条':'查找聊天记录')+
+    (rooms[selected].forgotten?.length?' · 含已从记忆排除的原话':'')
+ let html=offset>0?btn('matchPage:'+(offset-searchPageSize),'上一页','wide lite'):''
+ for(const {id,index,at} of hits){
+   const [author,text]=rooms[id].messages[index]
+   const [before,match,after]=chatExcerpt(text,at,q).map(safe)
+   const line=before+'<mark>'+match+'</mark>'+after
+   const where=onlyHere?'':safe(nickname(id))+' · '
+   const caption=where+safe(captionFor(author))+' · 第 '+(index+1)+' 条消息'
+   const action='locate:'+id+':'+index
+   if(onlyHere&&compactChat)html+=btn(action,'<small>'+caption+'</small><span>'+line+'</span>','hit')
+   else html+=btn(action,'<div class="fill"><b>'+caption+'</b><span class="preview">'+line+'</span></div>','chatrow hit')
  }
- $('#searchInfo').textContent=nickname(selected)+' · '+(q?'找到 '+hits.length+' 条':'查找聊天记录')
- let html=offset>0?btn('matchPage:'+(offset-40),'较新的记录','wide lite'):''
- for(const {i,at} of hits.slice(offset,offset+40)){
-   const [author,text]=messages[i]
-   const line=(at>20?'…':'')+safe(text.slice(Math.max(0,at-20),at))+'<mark>'+safe(q)+'</mark>'+
-     safe(text.slice(at+q.length,at+q.length+48))+(text.length>at+q.length+48?'…':'')
-   html+=btn('locate:'+selected+':'+i,'<small>'+safe(captionFor(author))+' · 第 '+(i+1)+' 条消息</small><span>'+line+'</span>','hit')
- }
- if(offset+40<hits.length)html+=btn('matchPage:'+(offset+40),'更早的记录','wide lite')
- target.innerHTML=html||'<div class="empty">'+(q?'没有找到这句话':'输入关键词，点结果回到原话')+'</div>'
- target.scrollTop=0
+ if(offset+searchPageSize<count)html+=btn('matchPage:'+(offset+searchPageSize),'下一页 · 共 '+count+' 条','wide lite')
+ return html
 }
-function list(q=''){
+function list(q=$('#search')?.value.trim()||'',offset=0){
+ searchHits=[]
  const target=$('#rows')
  if(!target)return
  const option=(a,i,t)=>btn(a,icon(i)+t,'wide')
@@ -188,24 +200,32 @@ function list(q=''){
   target.innerHTML=option('me','people','我的昵称与头像')+(device?.supported||mobile?option('replies','spark','接话与模型设置'):'')+option('archive','data','备份与恢复')+option('old','branch','旧分线与关系记忆')+(window.maguaPublicTest?'':option('sync','data','从其他设备接着聊'))+option('about','spark','关于与诊断')
   return
  }
- if(onlyHere)q=$('#search').value.trim()
- if(compactChat&&onlyHere)return findHere(target,q)
+ const entries=recents()
+ if(onlyHere){
+   q=$('#search').value.trim()
+   target.innerHTML=messageResults(entries,q,offset)||'<div class="empty">'+(q?'没有找到这句话':'输入关键词，点结果回到原话')+'</div>'
+   target.scrollTop=0
+   return
+ }
  let out=''
  const toggle=folded.size&&!onlyHere&&filter!=='many'
    ?btn('toggleCopies',(showCopies?'收起重合记录':'查看重合记录')+' · '+folded.size,'wide lite')
    :''
- for(const [id,r] of recents()){
-   if((onlyHere&&id!==selected)||(tab==='friends'&&group(id))||(!q&&filter==='one'&&group(id))||(!q&&filter==='many'&&!group(id)))continue
+ for(const [id,r] of entries){
+   if(offset)break
+   if(((tab==='friends'||filter==='one')&&group(id))||(filter==='many'&&!group(id)))continue
    const title=nickname(id)+(people[id]&&Object.keys(people).some(other=>other!==id&&visible(other)&&names[other]===names[id])?' · '+people[id].book:'')
+   if(q&&!title.includes(q)&&!names[id]?.includes(q)&&!people[id]?.book.includes(q))continue
    const unread=local?.unread(id,r)||0
    const badge=unread?'<b class="unread" aria-label="'+unread+' 条未读">'+(unread>99?'99+':unread)+'</b>':''
    const row=(a,desc,time)=>btn(a,picture(id)+'<div class="fill"><div class="row"><b class="fill">'+safe(title)+'</b><span class="when">'+badge+safe(time)+'</span></div><span class="preview">'+safe(desc)+'</span></div>','chatrow '+(id===selected?'sel':''))
-   if(!q||title.includes(q)||names[id]?.includes(q)||people[id]?.book.includes(q)){
+   if(q)out+=row('open:'+id,group(id)?'群聊':'好友','')
+   else{
     const last=r.messages.at(-1)
     out+=row('open:'+id,tab==='friends'?friendDetail(id):(drafts[id]?.trim()||local?.draft(id,r))?'[草稿] '+(drafts[id]?.trim()||'引用回复').slice(0,58):last?(group(id)?captionFor(last[0])+'：':'')+last[1]:'开始聊天',tab==='friends'?'':r.time)
    }
-   if(q)r.messages.forEach(([author,m],i)=>{if(m.includes(q))out+=row('locate:'+id+':'+i,captionFor(author)+'：'+m,'聊天记录')})
  }
+ if(q){out+=messageResults(entries,q,offset);target.scrollTop=0}
  target.innerHTML=toggle+(tab==='friends'&&!q?option('add','plus','添加朋友')+option('group','people','发起群聊'):'')+(out||'<div class="empty">'+(q?'没有找到匹配内容':'这里还没有聊天。<br>选一本书，认识第一位朋友。')+'</div>')+
  (tab==='chat'&&!q&&(!mobile||!Object.keys(rooms).length)?'<div class="row actions">'+btn('add',icon('plus')+'添加朋友','tint')+btn('group',icon('people')+'发起群聊','lite')+'</div>':'')
 }
@@ -808,16 +828,43 @@ function growthPanel(key,offset=0){
  }
 }
 function memory(key){
- const p=people[key],lines=excerpts(state,key)
+ const p=people[key],lines=storyEvidence(state,key)
  sheet('角色知道什么','<b>'+safe(captionFor(key))+(p.book==='原创角色'?' · 原创角色':' · 读到第 '+p.chapter+' 章')+'</b>'+
   btn('growth:'+key,'我们一起记下的事 · '+(rooms[key].learning?growth(rooms[key]).length+' 条':'开启自动记忆'),'wide tint')+
   (rooms[key].card?.universe==='au'?'<p>这段私聊使用独立设定，不引用原著。</p>':p.book==='原创角色'?'<p>按这位朋友的人设和你们聊过的事接话。</p>':sources[p.sourceId]?'<small>只从已读章节筛选这位好友亲历或听说的片段，最多 8 条。自动判断可能遗漏或有误，发送前可检查。</small>'+
-    (lines.map(s=>'<div class="pane">'+safe(s)+'</div>').join('')||'暂未找到能确认这位好友知情的片段。'):
+    (lines.map((s,i)=>'<div class="pane"><small>第 '+s.chapter+' 章 · '+s.kind+'</small>'+safe(s.quote)+
+      btn('evidence:'+i,'核对原文与整理笔记','wide lite')+'</div>').join('')||'暂未找到能确认这位好友知情的片段。'):
     '<p>这台设备没有原著。重新选择同一份 TXT 才能读取摘录。</p>'+btn('attach:'+key,'选择原著 TXT','wide tint'))+
     '<label>只让这位好友记住<textarea id="memo" class="field" rows="4" maxlength="1200" placeholder="例如，每周五见面。可以随时改正，清空后保存即可忘记。">'+safe(rooms[key].memo)+'</textarea></label>'+
     btn('rememberNote:'+key,'保存长期记忆','wide primary')+
     '<small>仅限这段私聊。请求回复前可检查，群聊不使用。</small>'+
     btn('promises:'+key,'记住我们说过的话'+(memorySuggestions(rooms[key]).length?' · 有建议':''),'wide tint')+btn('person:'+key,'好友设置','wide'))
+ evidencePage={key,lines,room:rooms[key],source:sources[p.sourceId]}
+}
+function showEvidence(index){
+ const page=evidencePage,hit=page?.lines[index]
+ if(!hit||page.key!==selected||page.room!==rooms[selected]||page.source!==sources[hit.source]||
+    !visible(selected)||!storyEvidence(state,selected).some(e=>e.source===hit.source&&e.chapter===hit.chapter&&
+      e.start===hit.start&&e.quote===hit.quote&&e.kind===hit.kind))throw Error('原文已变化，请重新查看')
+ if($('#memo')?.value!==(page.room.memo||''))throw Error('请先保存手写记忆，再核对原文')
+ const chapter=page.source[hit.chapter-1]
+ const start=Math.max(0,hit.start-60),end=Math.min(chapter.length,hit.end+60)
+ sheet('核对原文','<b>'+safe(people[selected].book)+' · 第 '+hit.chapter+' 章 · '+hit.kind+'</b>'+
+    '<div class="pane">'+safe(chapter.slice(start,hit.start))+'<mark>'+safe(hit.quote)+'</mark>'+safe(chapter.slice(hit.end,end))+'</div>'+
+    '<small>前后文只供你核对。笔记只摘录高亮原句，不含聊天和手写记忆。</small>'+
+    btn('notePreview:'+index,'让'+safe(nickname(selected))+'整理这句','wide primary')+btn('memory','返回角色记忆','wide'))
+ evidencePage=page
+}
+function previewNote(index){
+ const page=evidencePage
+ if(!page||page.key!==selected||!visible(selected)||page.room!==rooms[selected])throw Error('请重新选择原文')
+ const note=notes.preview(state,selected,page.lines[index])
+ const html='<p>只允许本次导出一份笔记。由你选择保存位置，不调用模型，不修改书稿。</p>'+
+   '<b>'+safe(note.name)+'</b><div class="pane">'+safe(note.text).replaceAll('\n','<br>')+'</div>'+
+   btn('approveNote:'+note.id,'允许一次并选择保存位置','wide primary')+btn('memory','取消','wide')
+ modal.querySelector('.head h2').textContent='确认这份笔记'
+ modal.querySelector('.stack').innerHTML=html+'<small id="issue" role="alert" hidden></small>'
+ modal.scrollTop=0
 }
 function paceLabel(){
  if(syncHold)return '接话暂停'
@@ -1202,7 +1249,7 @@ async function act(a,k,i){
   }
   case 'searchHere':modal.close();return act('find')
   case 'exitFind':return go(selected)
-  case 'matchPage':return findHere($('#rows'),$('#search').value.trim(),Number(k))
+  case 'matchPage':return list($('#search').value.trim(),Number(k))
   case 'expandDraft':return expandDraft()
   case 'unquote':local.select(selected,rooms[selected]);$('.draftQuote')?.remove();$('.composer').classList.remove('quoting');save();return
   case 'quote':{
@@ -1240,6 +1287,7 @@ async function act(a,k,i){
     if(!group(k)){delete rooms[k].card;rooms[k].changed=Date.now();save();go(k);await flush()}
     return
   case 'close':
+    notes.revoke();evidencePage=undefined
     if($('#longText')){
       const el=$('#draft'),edit=$('#longText')
       el.value=edit.value
@@ -1267,7 +1315,10 @@ async function act(a,k,i){
     return
   }
   case 'open':go(k);return
-  case 'filter':filter=k;render();return
+  case 'filter':
+    filter=k
+    for(const item of root.querySelectorAll('.filters button'))item.classList.toggle('active',item.dataset.act==='filter:'+k)
+    list($('#search').value.trim());return
   case 'chat':case 'friends':case 'discover':
     tab=a;expanded=false;onlyHere=false;filter='all';render();return
   case 'about':return sheet('关于与诊断','<b>模型与会话基础</b><div class="pane">DSH '+runtime.version+'<small>角色聊天 · 消息组装与会话序号 · 格式 '+runtime.format+'</small></div><small>当前模型 · '+runtime.model+'<br>电脑试填只在 Windows 联动测试窗口使用。</small>')
@@ -1276,7 +1327,17 @@ async function act(a,k,i){
     $('#search').placeholder='只查当前聊天'
     $('#search').focus();return
   case 'locate':{
-    go(k,i)
+    const index=Number(i)
+    const hit=searchHits.find(entry=>entry.id===k&&entry.index===index)
+    const room=rooms[k]
+    const query=$('#search')?.value.trim()
+    if(!hit||!query||!room||!visible(k)||room.messages[index]?.[2]!==hit.mid||
+       room.messages[index][1].indexOf(query)!==hit.at||
+       (onlyHere?k!==selected:relationship(room).hidden.has(hit.mid))){
+      list()
+      return notice('聊天记录已更新，请重新选择')
+    }
+    go(k,index)
     return
   }
   case 'add':return add()
@@ -1496,6 +1557,18 @@ async function act(a,k,i){
     }
     rooms[k].bg=$('#bg').value
     save();await flush();modal.close();render();notice('设置已保存');return
+  case 'evidence':return showEvidence(Number(k))
+  case 'notePreview':return previewNote(Number(k))
+  case 'approveNote':{
+    if(closed||!modal.open||!visible(selected)||db.friends!==state)throw Error('请重新选择原文')
+    const payload=notes.approve(k,state,selected)
+    const result=await call('export',payload)
+    if(closed)return
+    modal.close()
+    evidencePage=undefined
+    notice(result?'已交给系统导出':'已取消导出')
+    return
+  }
   case 'memory':return memory(k||selected)
   case 'listen':return speech.read(rooms[selected].messages[Number(k)][1],$('[data-act="listen:'+k+'"]'),notice,call)
   case 'send':return send()
@@ -1525,7 +1598,7 @@ async function run(...args){
     ($('#book')&&args[0]==='card')
   ))pushPanel()
  // Returning to the inbox while a response is coming should not discard a paid turn.
- const sameChat=['back','chat','filter','earlier'].includes(args[0])||args[0]==='open'&&args[1]===selected
+ const sameChat=['back','chat','filter','earlier','matchPage'].includes(args[0])||args[0]==='open'&&args[1]===selected
  if(!sameChat)interrupt()
  busy=true
  const button=args[0]==='generate'?modal.querySelector('[data-act="generate"]'):null
@@ -1641,6 +1714,7 @@ return {
  notify:notice,
  editing:()=>busy||modal.open||root.activeElement?.matches('input,textarea'),
  refresh(next){
+   notes.revoke();evidencePage=undefined
    const position=macReadingPosition()
    if(JSON.stringify(rooms[selected])!==JSON.stringify(next.rooms[selected]))interrupt()
    for(const id of Object.keys(pics))if(!next.pics[id])delete pics[id]
@@ -1667,10 +1741,11 @@ return {
  inboxSync(){return run('sync')},
  focusDraft,
   back(){
-    if(compactChat&&onlyHere&&!modal.open){void run('exitFind');return}
+    if(onlyHere&&!modal.open){void run('exitFind');return}
     void run(modal.open?'close':expanded?'back':tab==='chat'?'home':'chat')
   },
  destroy(){
+   notes.revoke();evidencePage=undefined
    clearSpace()
    speech.stop();followSize?.disconnect();narrowRoom?.removeEventListener('change',restoreInbox);openingDraft=undefined;closed=true;natural.destroy();document.removeEventListener('visibilitychange',onVisibility);window.removeEventListener('maguaForeground',onForeground);replyControl?.abort();apiKey='';clearInterval(clock);clearTimeout(notice.timer);host.remove()},
  fault(message){if(modal.open)error(message);else notice(message)}

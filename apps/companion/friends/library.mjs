@@ -67,7 +67,10 @@ function witnessed(sentence,name){
  }
  const evidence=line.slice(0,pos+name.length+end).split(/[”」』’]|——|旁白|内心|心中|心里|心想|暗想|默念|正想着|暗自|私下|背后|藏在心底|然而|但是|却|殊不知|与此同时|而此时|其实|暗中/u)[0]
  if(uncertain.test(evidence)||/^[^。]{0,16}(?:离开|走后|走了|走远|睡着)/u.test(evidence))return ''
- return evidence.slice(0,180)
+ if(!evidence.includes(name)||/^(?:听说|据说|传闻|传言|据传|听闻)/u.test(before))return ''
+ const kind=told||/^(?:刚刚|刚|才|已经|终于)?(?:听说|得知)/u.test(after)?'转述':
+   /^(?:亲眼|亲耳|当场|当面|终于|已经|刚刚|刚|忽然|才){0,2}(?:看见|看到|听到|听见|目睹|发现|读到|读完)/u.test(after)?'亲历':'本人言行'
+ return {quote:evidence.slice(0,180).replace(/[\uD800-\uDBFF]$/u,''),kind}
 }
 // A quote can span several sentences and contain another quoted conversation.
 // A new narrator starts only once the whole quotation closes.
@@ -89,28 +92,42 @@ function *narration(text){
    if(stack.length&&inside)continue
    if(stack.length&&!/[。！？!?；;\n]/u.test(ch))continue
    const end=m.index+Number(/[?？]/u.test(ch))
-   yield text.slice(start,end)
+   yield {text:text.slice(start,end),start}
    if(stack.length)inside=true
    else start=m.index+1
  }
- if(!inside)yield text.slice(start)
+ if(!inside)yield {text:text.slice(start),start}
 }
-export function excerpts(state,id){
-  const p=state.people[id],parts=state.sources[p.sourceId]
-  if(!Array.isArray(parts)||!p.name)return []
+// Offsets use UTF-16, the same coordinates as a textarea selection. An identical
+// sentence in a quotation or in another chapter must never resolve this reference.
+export function *viewpoint(text,name){
+ for(const line of narration(text)){
+   if(!line.text.includes(name))continue
+   const match=witnessed(line.text,name)
+   if(!match)continue
+   const start=line.start+line.text.length-line.text.trimStart().length
+   yield {...match,start,end:start+match.quote.length}
+ }
+}
+export function storyEvidence(state,id){
+  const p=state.people[id],room=state.rooms[id],parts=state.sources[p?.sourceId]
+  if(!p?.name||!Array.isArray(parts)||room?.card?.universe==='au'||
+     !room||room.members.length!==1||room.members[0]!==id)return []
   const found=[]
   const ceiling=Math.min(p.chapter,p.limit??p.chapter,parts.length)
   if(!Number.isSafeInteger(ceiling)||ceiling<1)return []
   for(let i=ceiling-1;i>=0&&found.length<8;i--){
     if(typeof parts[i]!=='string'||!parts[i].includes(p.name))continue
-    for(const sentence of narration(parts[i])){
-      const line=witnessed(sentence,p.name)
-      if(!line)continue
-      found.push('第'+(i+1)+'章 · '+line)
-      break
+    let count=0
+    for(const hit of viewpoint(parts[i],p.name)){
+      found.push({...hit,chapter:i+1,source:p.sourceId,role:id})
+      if(++count===3||found.length===8)break
     }
   }
-  return found.reverse()
+  return found.sort((a,b)=>a.chapter-b.chapter||a.start-b.start)
+}
+export function excerpts(state,id){
+  return storyEvidence(state,id).map(hit=>'第'+hit.chapter+'章 · '+hit.kind+' · '+hit.quote)
 }
 export function prompt(state,id,who,history,kind='reply') {
   const room=state.rooms[id],p=state.people[who]
