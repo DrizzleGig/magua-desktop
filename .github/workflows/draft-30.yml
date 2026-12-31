@@ -1,0 +1,41 @@
+name: Prepare private Magua alpha.9 release draft
+on:
+  push:
+    branches: [build/magua-delivery-30-alpha9]
+permissions: {}
+jobs:
+  draft:
+    if: github.repository == 'DrizzleGig/magua-desktop' && github.event.repository.private == false && github.actor == 'DrizzleGig'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Create only a new draft, leaving all published assets and tags unchanged
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import json, subprocess
+          repo='DrizzleGig/magua-desktop'
+          tag='v2.0.0-alpha.9'
+          def api(path, body=None):
+              args=['gh','api','repos/'+repo+'/'+path]
+              if body is not None:
+                  args+=['--method','POST','--input','-']
+              return json.loads(subprocess.check_output(args, input=None if body is None else json.dumps(body), text=True, timeout=45))
+          assert api('git/ref/heads/main')['object']['sha']=='18a114400fa3b398bdeff3c42db88f80643f85ec'
+          assert api('releases/latest')['tag_name']=='v2.0.0-alpha.8'
+          assert not api('git/matching-refs/tags/'+tag)
+          assert all(r['tag_name']!=tag for r in api('releases?per_page=100'))
+          draft=api('releases', {
+            'draft': True, 'prerelease': True, 'tag_name': tag, 'target_commitish': 'main',
+            'name':'麻瓜 Magua 2.0.0-alpha.9 · 第 30 批候选（待验收）',
+            'body':'内部草稿。发布前核对三份桌面安装包、安卓同证书覆盖升级、iPhone 离线包、签名指南、完整性清单和最终提交。\n\n候选改动包括好友和群聊搜索、分页与已遗忘内容保护，角色原文笔记预览和单次授权导出。剧情线索核对仅限已接入的编辑器。公开账号同步仍未开放。'
+          })
+          assert draft['draft'] and draft['prerelease'] and draft['tag_name']==tag
+          print('NEW_DRAFT',draft['id'],draft['html_url'])
+          assert api('releases/latest')['tag_name']=='v2.0.0-alpha.8'
+          PY
