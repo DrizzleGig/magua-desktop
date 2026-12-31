@@ -6,9 +6,50 @@
       throw Error("\u6A21\u62DF\u5668\u8D26\u53F7\u8BF7\u6C42\u683C\u5F0F\u9519\u8BEF");
     }
     request.signal.throwIfAborted();
-    const reply = await window.webkit.messageHandlers.maguaLab.postMessage({ op: "post", body: request.body });
+    const send = () => window.webkit.messageHandlers.maguaLab.postMessage({ op: "post", body: request.body });
+    let reply;
+    try {
+      reply = await send();
+      if (window.maguaHoldOnePeerRead === true && reply.status === 200 && isShelfRead(request.body)) {
+        window.maguaHoldOnePeerRead = "withheld";
+        throw Error("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+      }
+    } catch (error) {
+      request.signal.throwIfAborted();
+      if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528" || !isShelfRead(request.body)) throw error;
+      await new Promise((done) => setTimeout(done, 220));
+      request.signal.throwIfAborted();
+      reply = await send();
+    }
     request.signal.throwIfAborted();
     return new Response(reply.body, { status: reply.status, headers: { "Content-Type": "application/json" } });
+  }
+  function isShelfRead(body) {
+    if (typeof body !== "string" || body.length > 65536) return false;
+    let data;
+    try {
+      data = JSON.parse(body);
+    } catch {
+      return false;
+    }
+    if (data?.mode !== "novel" || !Number.isSafeInteger(data.base) || data.base < 0 || !data.token) return false;
+    const fields2 = ["action", "token", "mode", "base", "large", "pages", "delta"];
+    switch (data.action) {
+      case "syncNovel":
+        fields2.push("inspect");
+        break;
+      case "novelHave":
+        break;
+      case "novelRead":
+        fields2.push("keys", "offset");
+        break;
+      case "novelParts":
+        fields2.push("keys");
+        break;
+      default:
+        return false;
+    }
+    return Object.keys(data).every((key2) => fields2.includes(key2));
   }
 
   // apps/companion/friends/recovery.mjs

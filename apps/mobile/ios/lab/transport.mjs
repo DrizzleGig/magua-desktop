@@ -1,0 +1,43 @@
+// esbuild injects this binding only into the simulator account client.
+// The native side owns the loopback address and rejects redirects.
+export async function fetch(url, request) {
+  if (url !== 'magua-lab/account/v1' || request.method !== 'POST' || request.redirect !== 'error') {
+    throw Error('模拟器账号请求格式错误')
+  }
+  request.signal.throwIfAborted()
+  const send = () => window.webkit.messageHandlers.maguaLab.postMessage({op:'post', body:request.body})
+  let reply
+  try {
+    reply = await send()
+    if (window.maguaHoldOnePeerRead === true && reply.status === 200 && isShelfRead(request.body)) {
+      window.maguaHoldOnePeerRead = 'withheld'
+      throw Error('联测服务不可用')
+    }
+  } catch (error) {
+    // A lost response to a read can interrupt peer verification after the
+    // phone has already committed. Never replay a mutation or an HTTP error.
+    request.signal.throwIfAborted()
+    if ((error?.message ?? error) !== '联测服务不可用' || !isShelfRead(request.body)) throw error
+    await new Promise(done=>setTimeout(done,220))
+    request.signal.throwIfAborted()
+    reply = await send()
+  }
+  request.signal.throwIfAborted()
+  return new Response(reply.body, {status:reply.status,headers:{'Content-Type':'application/json'}})
+}
+
+function isShelfRead(body) {
+  if (typeof body !== 'string' || body.length > 65536) return false
+  let data
+  try { data = JSON.parse(body) } catch { return false }
+  if (data?.mode !== 'novel' || !Number.isSafeInteger(data.base) || data.base < 0 || !data.token) return false
+  const fields = ['action','token','mode','base','large','pages','delta']
+  switch (data.action) {
+    case 'syncNovel': fields.push('inspect'); break
+    case 'novelHave': break
+    case 'novelRead': fields.push('keys','offset'); break
+    case 'novelParts': fields.push('keys'); break
+    default: return false
+  }
+  return Object.keys(data).every(key=>fields.includes(key))
+}

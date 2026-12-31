@@ -73,7 +73,17 @@ export async function openIPhone31(send) {
       return true
     }}
   }}
-  const host=await openMobileHost({endpoint:origin,sessions,login,availability,makeId:Book.id,shelves})
+  // A registration can commit after WebKit's timeout. Never register twice.
+  // A successful login with the original credentials is the only confirmation.
+  async function connect(url,id,password,register,options){
+    try{return await login(url,id,password,register,options)}
+    catch(error){
+      if(!register || !foreground || (error?.name!=='TimeoutError' &&
+          (error?.message??error)!=='MAGUA_LAB_REGISTER_TIMEOUT'))throw error
+      return login(url,id,password,false,options)
+    }
+  }
+  const host=await openMobileHost({endpoint:origin,sessions,login:connect,availability,makeId:Book.id,shelves})
   const status=()=>{
     const state=host.status()
     if(!ready&&['online','offline'].includes(state.phase))return {...state,phase:'locked'}

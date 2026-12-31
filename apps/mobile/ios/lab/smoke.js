@@ -191,7 +191,16 @@ try {
     }
     async function checkPeer(expected,cursor,r){
       for(let k=0;k<18;k++){
+        // Exercise exactly one lost *read* response. All original assertions
+        // on chapter identity, content, revision and cursor remain mandatory.
+        const withhold = phase==='relay-resume' && k===0
+        if(withhold)window.maguaHoldOnePeerRead=true
         const update=await peer.sync(base,Book.id)
+        if(withhold){
+          const held=window.maguaHoldOnePeerRead==='withheld'
+          delete window.maguaHoldOnePeerRead
+          if(!held)throw Error('missing read interruption')
+        }
         if(update?.next)base=update.next
         const book=base.records[0], row=book.units[0], mark=base.resume
         if(base.records.length!==1||book.units.length!==2||book.id!==bookId||row.id!==id)throw Error('fork')

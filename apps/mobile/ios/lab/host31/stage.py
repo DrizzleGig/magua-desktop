@@ -51,6 +51,7 @@ s=swap(s,'        guard let file = Bundle.main.url(forResource:"lab-client",with
         hub.addScriptMessageHandler(Native31(page:entry),contentWorld:Native31.world,name:"magua31")
         hub.addUserScript(WKUserScript(source:script,injectionTime:.atDocumentStart,
                                       forMainFrameOnly:true,in:Native31.world))
+        trace("bootstrap registered")
         #else
         guard let file = Bundle.main.url(forResource:"lab-client",withExtension:"js"),''')
 s=swap(s,'forMainFrameOnly:true))','forMainFrameOnly:true))\n        #endif')
