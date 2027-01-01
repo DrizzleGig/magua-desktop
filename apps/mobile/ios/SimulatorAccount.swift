@@ -34,13 +34,23 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    // Simulator inputs must survive a cold launch even if iOS purges tmp.
+    // Only fixed, native filenames in this throwaway simulator are accepted.
+    static func launchInput(_ name: String) -> Data? {
+        guard name == "magua-lab-launch.json" || name == "check31.json",
+              let library = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first else { return nil }
+        let file = library.appendingPathComponent("MaguaSimulatorLab", isDirectory:true).appendingPathComponent(name)
+        guard let data = try? Data(contentsOf:file), !data.isEmpty, data.count <= 128 else { return nil }
+        return data
+    }
+
     static func install(in config:WKWebViewConfiguration, files:URL, session:URLSession) {
         trace("bootstrap begin", reset:true)
-        let source = FileManager.default.temporaryDirectory.appendingPathComponent("magua-lab-launch.json")
-        guard let data = try? Data(contentsOf:source), data.count <= 128,
-              let launch = try? JSONDecoder().decode(Launch.self,from:data), launch.port > 1023,
-              let url = URL(string:"http://127.0.0.1:\(launch.port)/account/v1"),
-              url.host == "127.0.0.1" else { trace("bootstrap launch-invalid"); return }
+        guard let data = launchInput("magua-lab-launch.json") else { trace("bootstrap record-unavailable"); return }
+        guard let launch = try? JSONDecoder().decode(Launch.self,from:data) else { trace("bootstrap record-invalid"); return }
+        guard launch.port > 1023, let url = URL(string:"http://127.0.0.1:\(launch.port)/account/v1"),
+              url.host == "127.0.0.1" else { trace("bootstrap endpoint-invalid"); return }
+        trace("bootstrap library-record")
         trace("bootstrap \(launch.stage.rawValue)")
         guard let file = Bundle.main.url(forResource:"lab-client",withExtension:"js"),
               let script = try? String(contentsOf:file,encoding:.utf8), !script.isEmpty else { trace("bootstrap resource-missing"); return }

@@ -53,13 +53,24 @@ if [[ "$lab" == 1 && ( "$phase" == all || "$phase" == verify ) ]]; then
   (( port > 1023 && port <= 65535 ))
   echo "Simulator lab: loopback listener ready"
 fi
+write_lab_input() {
+  [[ "$lab" == 1 && -d "$home/Library" ]] || return 1
+  case "$1" in magua-lab-launch.json|check31.json) ;; *) return 1 ;; esac
+  local root="$home/Library/MaguaSimulatorLab"
+  mkdir -p "$root"
+  # Commit one complete input before launch. tmp is for results only.
+  (umask 077; cat > "$root/$1.next")
+  [[ -s "$root/$1.next" && $(wc -c < "$root/$1.next") -le 128 ]] || return 1
+  mv -f "$root/$1.next" "$root/$1"
+}
 set_lab_stage() {
   [[ "$lab" == 1 && -d "$home" && "$1" =~ ^(saved|reopened|seed|resume)$ ]] || return 1
   # The previous process has terminated before we prepare the next launch.
   mkdir -p "$home/tmp"
-  printf '{"port":%s,"stage":"%s"}\n' "$port" "$1" > "$home/tmp/magua-lab-launch.json"
+  printf '{"port":%s,"stage":"%s"}\n' "$port" "$1" | write_lab_input magua-lab-launch.json
 }
 check_lab_stage() {
+  grep -qx 'bootstrap library-record' "$home/tmp/lab-init.txt"
   grep -qx "bootstrap $1" "$home/tmp/lab-init.txt"
   grep -qx 'bootstrap registered' "$home/tmp/lab-init.txt"
   echo "Verified simulator launch record: $1"
@@ -362,7 +373,7 @@ if [[ "${MAGUA_HOST_TEST:-}" == 1 ]]; then
     stage=saved
     if [[ "$step" == unlocked || "$step" == cleared ]]; then stage=reopened; fi
     set_lab_stage "$stage"
-    printf '{"step":"%s","fixture":"%s"}\n' "$step" "$fixture" > "$home/tmp/check31.json"
+    printf '{"step":"%s","fixture":"%s"}\n' "$step" "$fixture" | write_lab_input check31.json
     xcrun simctl launch --terminate-running-process "$device" "$bundle"
     for attempt in {1..180}; do
       if [[ -s "$home/tmp/result.txt" ]]; then break; fi

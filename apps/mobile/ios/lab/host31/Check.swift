@@ -7,7 +7,10 @@ extension Native31 {
             try? result.write(to:temp.appendingPathComponent("result.txt"),atomically:true,encoding:.utf8)
         }
         do {
-            let inputs = try JSONDecoder().decode([String:String].self,from:Data(contentsOf:temp.appendingPathComponent("check31.json")))
+            result = "fixture-unavailable"
+            guard let input = SimulatorAccount.launchInput("check31.json") else { return }
+            result = "fixture-invalid"
+            let inputs = try JSONDecoder().decode([String:String].self,from:input)
             guard let step=inputs["step"],let fixture=inputs["fixture"],UUID(uuidString:fixture) != nil,
                   let file=Bundle.main.url(forResource:"host-check",withExtension:"js") else {return}
             let code = try String(contentsOf:file,encoding:.utf8)
