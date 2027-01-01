@@ -7,8 +7,8 @@ try {
   const stage=typeof upgradeStage==='string'?upgradeStage:''
   if(stage&&stage!=='seeded'&&(!Book.localPages()||old))return 'unexpected-storage'
   const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms))
-  const wait=async check=>{
-    for(let i=0;i<160;i++){
+  const wait=async (check,attempts=160)=>{
+    for(let i=0;i<attempts;i++){
       const item=await check()
       if(item)return item
       await pause(90)
@@ -51,6 +51,13 @@ try {
       window.webkit.messageHandlers.magua.postMessage(JSON.stringify({op,mode,id,text,base}))
     }catch{finish(false)}
   })
+  const evidence=async label=>{
+    if(typeof captureUpgradeView==='undefined'||!captureUpgradeView)return
+    step='snapshot-'+label
+    await document.fonts.ready
+    await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))
+    if(await fetchLocal('capture',undefined,label)!=='captured')throw Error('missing snapshot')
+  }
   const load=async mode=>{
     let raw=await fetchLocal('load',mode)
     if(raw==null)return null
@@ -195,15 +202,21 @@ const recovered='\n最后的回信还在码头。\n我明天回来。'
         return q?.value==='未发问题\n第二行仍留在本机。' && q.clientHeight>=48 &&
           q.scrollHeight<=q.clientHeight+1 && q.getBoundingClientRect().bottom<=innerHeight+1
       })
+      await evidence('writing')
     }
     return stage
   }
   if(['review','restore'].includes(stage)){
-    step='draft-open'
-    await action('phone:continue')
-    await wait(()=>get('[data-do="rescueApply"]'))
+    step='draft-proof'
+    if(!await fetchLocal('pageDraftGet','novel',''))return 'missing-recovery-journal'
+    step='draft-entry'
+    await tap(()=>get('[data-do="phone:continue"]:not([disabled])'))
+    step='draft-panel'
+    await wait(()=>get('#sheet [data-do="rescueApply"]'),320)
     if(!get('#sheet').textContent.includes('我明天回来'))return 'draft-not-present'
     if(stage==='review'){
+      await evidence('relaunch')
+      step='draft-export'
       await action('rescueExport')
       await tap(()=>get('#sheet [data-do="close"]'))
       await wait(()=>get('#homePrompt'))

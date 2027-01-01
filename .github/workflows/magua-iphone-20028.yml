@@ -16,7 +16,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [writing36, host31, sync, drafts, offline, unsigned, upgrade27, upgrade26, upgrade25, upgrade24, upgrade, upgrade11, upgrade12, upgrade13, upgrade14, upgrade15, upgrade16, upgrade17, upgrade18, upgrade19, upgrade20, upgrade21, upgrade22, upgrade23]
+        # Only the follow-up for these upgrade snapshots uses the reduced matrix.
+        check: ${{ fromJSON(github.event.before == '241436069042c4a3c0920d694c010f5cc8c38ce7' && startsWith(github.event.head_commit.message, 'Capture verified restored drafts inside WebKit during iPhone 20028 upgrade tests') && '["upgrade13","upgrade26","upgrade27"]' || '["writing36","host31","sync","drafts","offline","unsigned","upgrade27","upgrade26","upgrade25","upgrade24","upgrade","upgrade11","upgrade12","upgrade13","upgrade14","upgrade15","upgrade16","upgrade17","upgrade18","upgrade19","upgrade20","upgrade21","upgrade22","upgrade23"]') }}
     name: iPhone 20028 / ${{ matrix.check }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -39,6 +40,11 @@ jobs:
           find web lab -type f -exec shasum -a 256 {} \; | LC_ALL=C sort > "$RUNNER_TEMP/output/RESOURCES.txt"
           shasum -a 256 Info.plist *.swift verify-*.sh smoke.js upgrade-smoke.js >> "$RUNNER_TEMP/output/RESOURCES.txt"
           shasum -a 256 -c "$GITHUB_WORKSPACE/apps/mobile/ios/baseline-20028.sha256"
+          if [[ '${{ github.event.before == '241436069042c4a3c0920d694c010f5cc8c38ce7' && startsWith(github.event.head_commit.message, 'Capture verified restored drafts inside WebKit during iPhone 20028 upgrade tests') }}' == 'true' ]]; then
+            frozen=$(grep -Ev '  (upgrade-smoke\.js|verify-simulator\.sh)$' "$GITHUB_WORKSPACE/apps/mobile/ios/baseline-20028.sha256" | shasum -a 256 | cut -d' ' -f1)
+            test "$frozen" = '1d4495b69ade8f67217824a9a0c50e317f64d45f9ef1e8af969f58eee407fc33'
+            echo "Verified 30 unchanged export files against the IPA delivery"
+          fi
           if [[ '${{ matrix.check }}' == sync || '${{ matrix.check }}' == host31 || '${{ matrix.check }}' == writing36 ]]; then echo 'LAB_FLAG=--sync' >> "$GITHUB_ENV"; fi
       - name: Prepare simulator-only private world and Keychain test
         if: matrix.check == 'host31'

@@ -118,7 +118,9 @@ compile_app() {
     local installed
     installed=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
     [[ "$installed" =~ ^200[0-9][0-9]$ ]]
-    printf 'const installedBuild = %s;\n' "$installed" > "$app/smoke.js"
+    local capture=false
+    if [[ "$installed" != "$origin" ]]; then capture=true; fi
+    printf 'const installedBuild = %s; const captureUpgradeView = %s;\n' "$installed" "$capture" > "$app/smoke.js"
     cat "$here/upgrade-smoke.js" >> "$app/smoke.js"
   elif [[ "$lab" == 1 ]]; then
     cp lab/smoke.js "$app/"
@@ -200,6 +202,10 @@ if [[ -n "$upgrade" ]]; then
     fi
     home=$(xcrun simctl get_app_container "$device" "$bundle" data)
     [[ -d "$home" && ! -e "$home/tmp/result.txt" ]]
+    capture=
+    if [[ "$expected" == sparsecheck && "$origin" != 20016 ]]; then capture=writing; fi
+    if [[ "$expected" == review && ( "$origin" == 20013 || "$origin" == 20014 ) ]]; then capture=relaunch; fi
+    if [[ -n "$capture" ]]; then test ! -e "$home/tmp/$capture.png"; fi
     export SIMCTL_CHILD_MAGUA_UPGRADE_STAGE="$expected"
     xcrun simctl launch --terminate-running-process "$device" "$bundle"
     for attempt in {1..220}; do
@@ -208,7 +214,13 @@ if [[ -n "$upgrade" ]]; then
     done
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
     if [[ "$expected" =~ ^(seeded|upgraded|reopened|limited|review|restored|blocked|checked|sparsecheck|continued)$ ]] || ! grep -qx "$expected" "$home/tmp/result.txt"; then
-      xcrun simctl io "$device" screenshot "$work/$expected.png"
+      if [[ -n "$capture" ]] && grep -qx "$expected" "$home/tmp/result.txt"; then
+        test -s "$home/tmp/$capture.png"
+        cp "$home/tmp/$capture.png" "$work/$expected.png"
+        echo "Verified WebKit capture after screen updates ($expected)"
+      else
+        xcrun simctl io "$device" screenshot "$work/$expected.png"
+      fi
       if [[ -n "${MAGUA_SCREENS:-}" ]]; then
         mkdir -p "$MAGUA_SCREENS"
         cp "$work/$expected.png" "$MAGUA_SCREENS/"
