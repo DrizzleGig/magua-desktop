@@ -1612,7 +1612,7 @@
     if (reply?.protocol !== "magua-account-v1" || typeof reply.signup !== "boolean") throw Error("\u8D26\u53F7\u670D\u52A1\u7248\u672C\u4E0D\u7B26");
     return { signup: reply.signup };
   }
-  async function login(url, name, password, register = false, { offline = false, remember = false, expectedUid, cache: cache2 = localTicket } = {}) {
+  async function login(url, name, password, register = false, { offline = false, remember = false, expectedUid, confirmRegistration, cache: cache2 = localTicket } = {}) {
     let expired = false, large = false, pages = false;
     let ownCipher;
     const discardShortcut = async () => {
@@ -1623,22 +1623,68 @@
     const attempts = /* @__PURE__ */ new Map();
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
     const interrupted = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
-    const post = async (fields2) => {
+    function readOnly(fields2) {
+      if (!fields2.token || fields2.mode !== "novel" || !Number.isSafeInteger(fields2.base) || fields2.base < 0) return false;
+      const keys = ["token", "action", "mode", "base", "large", "pages", "delta"];
+      switch (fields2.action) {
+        case "syncNovel":
+          if (fields2.inspect !== void 0 && fields2.inspect !== true) return false;
+          keys.push("inspect");
+          break;
+        case "novelHave":
+          break;
+        case "novelRead":
+        case "novelParts":
+          if (!Array.isArray(fields2.keys) || !fields2.keys.length || !fields2.keys.every((k) => typeof k === "string" && k.length > 0)) return false;
+          keys.push("keys");
+          if (fields2.action === "novelRead") keys.push("offset");
+          break;
+        default:
+          return false;
+      }
+      return Object.keys(fields2).every((k) => keys.includes(k));
+    }
+    const post = async (fields2, canRead) => {
       if (expired && fields2.token) throw reauth();
       const recoverable = fields2.token && (fields2.mode === "novel" || fields2.mode === "roleplay");
       const lost = (error) => {
         if (recoverable && (error instanceof TypeError || error?.name === "TimeoutError")) throw interrupted();
         throw error;
       };
-      const response = await fetch(url, {
+      const body = JSON.stringify(fields2);
+      const signal = AbortSignal.timeout(2e4);
+      const send = () => fetch(url, {
         method: "POST",
         credentials: "omit",
         redirect: "error",
         cache: "no-store",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(fields2),
-        signal: AbortSignal.timeout(2e4)
-      }).catch(lost);
+        body,
+        signal
+      });
+      let response;
+      const read = typeof canRead === "function" && body.length <= 65536 && readOnly(fields2);
+      const transient = (e) => e instanceof TypeError || e?.name === "TimeoutError";
+      const retry = async (error) => {
+        if (!read || !transient(error) || signal.aborted || expired || !canRead()) return lost(error);
+        await new Promise((done) => setTimeout(done, 220));
+        if (expired || !canRead()) throw Object.assign(Error("\u540C\u6B65\u5DF2\u6682\u505C"), { code: "ACCOUNT_CHANGED" });
+        if (signal.aborted) throw interrupted();
+        try {
+          return await send();
+        } catch (next) {
+          if (transient(next)) throw Object.assign(interrupted(), { code: "READ_UNCONFIRMED" });
+          throw next;
+        }
+      };
+      try {
+        response = await send();
+      } catch (error) {
+        if (fields2.action === "register" && error?.name === "TimeoutError" && confirmRegistration?.() === true) {
+          return post({ action: "login", name: fields2.name, password: fields2.password });
+        }
+        response = await retry(error);
+      }
       if (fields2.token && response.status === 401) {
         expired = true;
         attempts.clear();
@@ -1710,7 +1756,7 @@
     const localBlocks = transferStore(await digest([url, uid]));
     large = chapters && capabilities.novelLarge === 1;
     pages = large && capabilities.novelPages === 1;
-    const transport = (fields2) => post(large && fields2.mode === "novel" ? { ...fields2, large: 1, ...pages ? { pages: 1, delta: 1 } : {} } : fields2);
+    const transport = (fields2, canRead) => post(large && fields2.mode === "novel" ? { ...fields2, large: 1, ...pages ? { pages: 1, delta: 1 } : {} } : fields2, canRead);
     if (!offline && cache2) {
       try {
         const cipher = remember ? await seal("ticket:" + accountKey, 1, { token, expires: Date.now() + 7 * 864e5, ...chapters ? { novelSync: 2 } : {}, ...large ? { novelLarge: 1 } : {}, ...pages ? { novelPages: 1 } : {} }) : null;
@@ -1722,7 +1768,8 @@
     }
     async function exchange(db, makeId, journal) {
       if (expired) throw reauth();
-      return syncShelf(db, makeId, { post: transport, token, seal, unseal, attempts, journal, origin: url, chapters, large, pages, store: journal?.transfer ?? localBlocks });
+      const request = (fields2) => transport(fields2, journal?.canRead);
+      return syncShelf(db, makeId, { post: request, token, seal, unseal, attempts, journal, origin: url, chapters, large, pages, store: journal?.transfer ?? localBlocks });
     }
     return {
       uid,

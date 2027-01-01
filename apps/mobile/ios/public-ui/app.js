@@ -170,7 +170,7 @@ function error(text) {
 const counts=new WeakMap()
 function status(){
   const el=$('#status')
-  const label=fault?(fault===shelfFailures.get('PAGE_DRAFT')||fault===shelfFailures.get('SPACE_DRAFT')?'恢复稿已存':'保存失败'):pending?'保存中':accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
+  const label=fault?(fault===shelfFailures.get('PAGE_DRAFT')||fault===shelfFailures.get('SPACE_DRAFT')?'恢复稿已存':'保存失败'):pending?'保存中':nativeShelf?nativeText(mode):accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
     current.sync.blocked?'请检查同步':current.sync.queued?'本机已存 · 待同步':'已同步':'已存本机'
   if(el&&el.textContent!==label)el.textContent=label
   const count=$('#count')
@@ -244,7 +244,10 @@ async function persist(){
       while(pending) {
         const tick=pending
         const generation=db.generation+1
-        if(mode==='novel'&&localPages){
+        if(nativeShelf){
+          if(await nativeShelf.save(db)!==true)throw Error('未能确认本机保存')
+          nativeIdle()
+        }else if(mode==='novel'&&localPages){
           const committed=await localPages.save(db,db.generation,current,true)
           if(committed===false){
             if(saveTimer!==undefined)break
@@ -282,7 +285,7 @@ async function persist(){
         if(ok)e={code:(e.cause?.code??e.code)==='LOW_SPACE'?'SPACE_DRAFT':'PAGE_DRAFT'}
         else if(e.code==='PAGE_DRAFT')e=e.cause||{}
       }
-      fault=shelfFailures.get(e.code)||'保存失败，文字仍在本页。请复制保留或点此重试'
+      fault=shelfFailures.get(e.code)||(nativeShelf&&e.code?nativeError(e.code):'')||'保存失败，文字仍在本页。请复制保留或点此重试'
       error(fault)
     }finally{writing=false;status()}
   })()
@@ -303,7 +306,7 @@ function dirty(typing=false){
     else if(preedit!==writingPage)soon(delay)
   }
   pending++
-  if(typing&&mode==='novel'&&localPages?.canProtect?.(current)){
+  if(typing&&mode==='novel'&&(nativeShelf||localPages?.canProtect?.(current))){
     if(fault&&$('#error').firstChild?.textContent===fault)error('')
     fault=''
     status()
@@ -370,6 +373,163 @@ let identity=null, view=[], chosen=null, dashboard=null, pulse, pageNo=0, rememb
 // Public account shelves run separately from the historical pairing service.
 const accountAPI=window.MaguaAccount
 const scopes=['novel','roleplay']
+// Build-time private adapter. Ordinary distributions never consult a device account.
+const nativeWriting=null // trusted writing host
+let nativeSession,nativeShelf,nativeTimer,nativeVisibility=0
+const nativeReady=nativeWriting&&Promise.resolve(nativeWriting).then(session=>{
+  nativeSession=session
+  nativeIndicator()
+  return session
+},()=>null)
+const nativeLabels={
+  current:'已同步',updated:'已同步',pending:'本机已存 · 待同步',offline:'已存本机 · 离线',
+  conflict:'两份稿件均已保留',recover:'先核对恢复稿',waiting:'稍后同步',
+  changed:'版本有变化，请重开',unconfirmed:'本机保存未确认',reauth:'请重新登录',
+  blocked:'同步暂停，请核对',paused:'同步暂停','load-chapters':'需先读取章节'
+}
+function nativeText(s=mode){
+  const info=nativeSession?.status()
+  if(!info)return ''
+  if(info.phase==='locked')return '请登录或离线解锁'
+  if(info.phase==='reauth')return '请重新登录'
+  if(info.phase==='offline')return nativeLabels.offline
+  if(info.phase!=='online')return ''
+  if(!s)return info.spaces.map(k=>space[k][0]+' · '+nativeText(k)).join(' / ')||'未选择同步空间'
+  return nativeLabels[info.results[s]]||'待核对'
+}
+function nativeChatHold(){
+  const state=nativeSession?.status()
+  return state?.phase==='online'&&['updated','current'].includes(state.results.roleplay)?'':
+    '请回首页核对好友同步，再重新打开对话'
+}
+function nativeIndicator(){
+  if(!nativeSession)return
+  const note=$('#accountStatus')
+  if(note&&!mode){
+    note.textContent=nativeText()
+    note.hidden=!note.textContent
+  }
+  if(nativeShelf){
+    status()
+    if(mode==='roleplay')friends?.progress(nativeText('roleplay'),nativeChatHold())
+  }
+}
+function nativeIdle(attempt=0){
+  clearTimeout(nativeTimer)
+  const shelf=nativeShelf
+  if(!shelf)return
+  nativeTimer=setTimeout(async()=>{
+    if(shelf!==nativeShelf||document.hidden||fault||pending||writing)return
+    if(preedit||working){nativeIdle(attempt);return}
+    try{await shelf.checkpoint()}catch{
+      if(shelf===nativeShelf&&mode==='roleplay')friends?.progress('待核对','请核对好友同步')
+      return
+    }
+    if(shelf!==nativeShelf)return
+    nativeIndicator()
+    // Give host-side settlement time to finish. Reconcile the current
+    // generation, never resend a cached upload or credentials. A newer
+    // edit owns its timer and must not be delayed by a previous result.
+    if(timer===nativeTimer&&attempt<2&&!document.hidden&&!pending&&!writing&&!fault){
+      const info=nativeSession.status()
+      if(info.phase==='online'&&info.results[mode]==='pending')nativeIdle(attempt+1)
+    }
+  },[1700,5000,15000][attempt])
+  const timer=nativeTimer
+}
+function nativeError(code){
+  switch(code){
+    case 'ACCOUNT_REAUTH_REQUIRED':return '登录已失效，请重新登录原账号'
+    case 'NOT_SELECTED':return '此空间未授权。请在首页重新登录并选择要同步的空间'
+    case 'OFFLINE_RETAINED':return '连接失败，仍可离线编辑原来的资料'
+    case 'RECOVERY_PENDING':return '有未确认的恢复稿，请先核对原稿'
+    case 'SHELF_CHANGED':return '本机已有新版。请复制当前输入后再核对，未覆盖新版'
+    case 'ACCOUNT_CHANGED':return '账号或设备状态已变化，请先保留当前输入再重新登录'
+    case 'BUSY':return '正在核对资料，请稍后再试'
+    default:return '未能完成操作，请核对网络、账号和本机存储'
+  }
+}
+// The original button is the sole source of a continuation intent.
+// Keep it on this particular form, never in persistent settings or a URL.
+async function nativePanel(action,intent=''){
+  if(mode)return
+  const session=await nativeReady
+  if(!session)throw Error('本机账号存储暂不可用，请稍后重试')
+  if(action==='logout'){
+    await session.leave()
+    closeSheet()
+    return home()
+  }
+  if(action==='refresh'){
+    await session.refresh()
+    nativeIndicator()
+  }
+  if(['login','offline','register'].includes(action)){
+    const password=$('#loginPassword'),name=$('#loginName')
+    if(!password||!name)return
+    const spaces=scopes.filter(k=>$(k==='novel'?'#syncNovel':'#syncRoleplay').checked)
+    const resume=name.dataset.resume
+    if(resume&&!spaces.includes(resume==='continue'?'novel':'roleplay'))
+      throw Error(resume==='continue'?'接着写需要勾选长篇作品':'接着聊需要勾选好友和已发消息')
+    if(!spaces.length)throw Error('请至少选择一个要打开的空间')
+    const input={id:name.value.trim(),password:password.value,action:action==='offline'?'unlock':action,
+      remember:$('#rememberOffline').checked,spaces}
+    password.value=''
+    if(!input.id||input.password.length<12)throw Error('请填写账号和至少 12 位密码')
+    try{await session.enter(input)}catch(e){nativeIndicator();throw Error(nativeError(e.code))}
+    const proceed=modal.open&&name.isConnected&&!document.hidden&&
+      ['online','offline'].includes(session.status().phase)
+    closeSheet()
+    home()
+    if(proceed&&(resume==='continue'||resume==='lastChat'))return handsetAction(resume)
+    return
+  }
+  const state=session.status()
+  if(state.phase==='online')return sheet('我的账号',
+    '<p>'+esc(nativeText())+'</p><small>退出后回到本机游客资料。重新登录可调整同步范围。</small>'+
+    button('cloud:refresh','立即同步','primary wide')+button('cloud:logout','退出账号','flat'))
+  const info=state.phase==='guest'?await session.probe():state
+  const pick=(key,label,checked)=>'<label class="row"><input type="checkbox" id="'+key+'"'+
+    (checked?' checked':'')+'><span class="fill">'+label+'</span></label>'
+  sheet(info.phase==='guest'?'登录与同步':info.phase==='offline'?'重新联网':'登录原账号',
+    '<p>'+(intent==='continue'?'登录或解锁后回到上次写作的位置。':intent==='lastChat'?
+      '登录或解锁后回到上次的对话。':'选择要在这台设备上接着写或聊的内容。')+'未发送的草稿保留在本机。</p>'+
+    '<label>账号<input id="loginName" autocomplete="username" autocapitalize="none" maxlength="32"></label>'+
+    '<label>密码<input type="password" id="loginPassword" autocomplete="current-password" maxlength="128"></label>'+
+    pick('syncNovel','长篇作品和阅读位置',info.spaces.includes('novel'))+
+    pick('syncRoleplay','好友、已发消息和记忆',info.spaces.includes('roleplay'))+
+    pick('rememberOffline','允许此设备离线解锁七天',false)+
+    button('cloud:login','登录并继续','primary wide')+
+    (info.canRegister?button('cloud:register','注册并登录'):'')+
+    (info.phase==='locked'?button('cloud:offline','离线解锁'):'')+
+    (info.phase!=='guest'?button('cloud:logout','退出账号','flat'):''))
+  if(intent)$('#loginName').dataset.resume=intent
+}
+async function nativeLifecycle(visible){
+  if(!nativeWriting)return
+  const tag=++nativeVisibility
+  if(!visible){clearTimeout(nativeTimer);nativeTimer=undefined}
+  try{
+    const session=await nativeReady
+    if(!session||tag!==nativeVisibility)return
+    if(!visible&&writing)await saving
+    if(tag!==nativeVisibility)return
+    await session.lifecycle(visible)
+    if(visible&&nativeShelf&&!pending)nativeIdle()
+    nativeIndicator()
+  }catch{ /* Never fall back to a different shelf on a lifecycle failure. */ }
+}
+if(nativeWriting){
+  window.addEventListener('online',()=>{
+    if(nativeShelf){nativeIdle();return}
+    void nativeSession?.refresh('online').then(nativeIndicator,()=>{})
+  })
+  window.addEventListener('pageshow',()=>void nativeLifecycle(!document.hidden))
+  document.addEventListener('visibilitychange',()=>void nativeLifecycle(!document.hidden))
+  window.addEventListener('pagehide',()=>void nativeLifecycle(false))
+  window.addEventListener('maguaForeground',e=>void nativeLifecycle(e.detail===true))
+}
+
 const notices={novel:'',roleplay:''}
 let scheduled,activeSync,lastEdit=0
 // Never delay a local save. Avoid cloning and sealing a large open shelf
@@ -770,6 +930,7 @@ async function account(action,i){
   await cycle()
 }
 function accountLabel(){
+  if(nativeWriting)return ['online','offline'].includes(nativeSession?.status().phase)?'我的账号':'登录与同步'
   if(accountAPI)return identity?'我的账号 · '+identity.id:'登录与同步'
   if(window.maguaPublicTest)return '公开测试说明'
   return identity?'我的设备 · '+identity.id.slice(0,6):'我的内容与设备'
@@ -970,6 +1131,7 @@ async function library(){
     (view.map((s,i)=>listing('cloud:preview',s.title,s.name+' · 第 '+s.rev+' 版',i)).join('')||'<p>还没有已同步内容。</p>'))
 }
 async function cloud(action,i){
+  if(nativeWriting)return nativePanel(action)
   if(accountAPI)return account(action,i)
   if(window.maguaBrowser)return sheet('网页体验版','<p>仅在当前浏览器中保存。无痕模式、清除数据或浏览器回收空间可能让记录消失，请及时导出备份。建议只用虚构内容。</p><p>长篇在书架点「导入和备份」，好友在聊天列表点「备份」。支持在 Safari 的分享菜单中选择「添加到主屏幕」。进入后请先用虚构内容试写，主屏幕版的资料可能与原浏览器分开。本版没有云同步。自备密钥后，每次点确认才会把预览的内容直接发送给 DeepSeek，可能产生费用。</p>')
   if(phone&&window.maguaPublicTest){
@@ -1284,7 +1446,7 @@ if(phone&&!appleUI){
 }
 
 function phonePreferences(){
-  phone.settings(!!mode,accountAPI||!window.maguaPublicTest?accountLabel():'账号与同步 · 当前仅本机')
+  phone.settings(!!mode,nativeWriting||accountAPI||!window.maguaPublicTest?accountLabel():'账号与同步 · 当前仅本机')
 }
 function phoneHome(){
   guide.end()
@@ -1299,7 +1461,7 @@ function phoneHome(){
       '<div class="shortcuts">'+button('phone:continue',icon('pen')+'接着写','primary')+button('phone:lastChat',icon('roleplay')+'接着聊')+'</div>'+
       '<h2>创作空间</h2><div class="tiles">'+tiles+'</div>'+
       '<div class="utility">'+button('phone:tools',icon('phone')+'<span>手机助手<small>计时、日程与应用</small></span>'+icon('next'),'listing')+
-      button('cloud:devices',icon('profile')+'<span>'+(accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+
+      button('cloud:devices',icon('profile')+'<span>'+(nativeWriting||accountAPI||!window.maguaPublicTest?esc(accountLabel()):'账号与同步')+'<small id="accountStatus" role="status">'+status+'</small></span>'+icon('next'),'listing')+
       button('phone:guide',icon('pen')+'<span>带我操作<small>一步步找到写作、好友和工具</small></span>'+icon('next'),'listing')+'</div></section>'+
       '<footer class="homeTalk">'+agent.bar(journal.draft('home')).replace('id="agentDraft"','id="homePrompt"')+'</footer>'
   }else{
@@ -1333,6 +1495,18 @@ function phoneHome(){
 }
 // On a busy WebView two touch-down events can arrive before the first click.
 // Only honour the second one if the same shortcut actually opens the room.
+// An early touch can still land on the non-interactive background while
+// the selected room is loading. Keep only a preceding explicit field tap.
+// Never consume the gap event, infer its key or replay a touch.
+function rememberChatPress(press,e,field){
+  const elapsed=e.timeStamp-press.fieldAt
+  if(press.focus===true&&e.pointerType==='touch'&&elapsed>=0&&elapsed<=240&&
+     e.clientY>=innerHeight*.54&&e.target.matches('section.home.startSpace')&&
+     document.elementFromPoint(e.clientX,e.clientY)===e.target)return
+  press.focus=touchesComposer(e,field)
+  press.fieldAt=press.focus===true&&e.pointerType==='touch'?e.timeStamp:undefined
+  if(press.focus&&e.cancelable)e.preventDefault()
+}
 let chatPress
 function touchesComposer(e,field){
   if(e.target===field)return true
@@ -1351,16 +1525,21 @@ if(phone&&!appleUI){
     if(!chatPress)return
     const elapsed=e.timeStamp-chatPress.at
     if(elapsed>=0&&elapsed<=240){
-      chatPress.focus=touchesComposer(e,$('#homePrompt'))
-      // A queued second tap must not focus the landing draft before the
-      // role room owns the surface. The request is consumed by lastChat.
-      if(chatPress.focus&&e.cancelable)e.preventDefault()
+      rememberChatPress(chatPress,e,$('#homePrompt'))
     }
     else chatPress=undefined
   },true)
   screenRoot.addEventListener('pointercancel',()=>{chatPress=undefined},true)
 }
 async function handsetAction(name){
+  if(!mode&&nativeWriting&&(name==='continue'||name==='lastChat')){
+    const account=nativeSession||await nativeReady
+    if(!account)throw Error('账号存储暂不可用，本机资料已保留')
+    if(['locked','reauth'].includes(account.status().phase)){
+      chatPress=undefined
+      return nativePanel('devices',name)
+    }
+  }
   if(name==='guide'&&!mode)return sheet('带我操作',
     '<p>选一件事，我会跟着页面标出下一步。只识别麻瓜里的按钮和输入框，由你操作。按返回可随时结束。</p>'+
     Object.entries({account:'登录与同步',write:'开始写一本书',chat:'和角色聊天',tools:'连续操作手机应用',settings:'找到设置'}).map(([key,label])=>button('phone:guide-'+key,label,'listing')).join(''))
@@ -1402,21 +1581,36 @@ async function handsetAction(name){
     if(name==='lastChat'&&!appleUI){
       // A second tap can still hit the landing page while the local chat is being read.
       // Remember only a request for focus, never a message or a send action.
-      let requested=chatPress?.shortcut.isConnected&&chatPress.focus
+      const intent=chatPress?.shortcut.isConnected?chatPress:{}
       chatPress=undefined
       const field=$('#homePrompt')
       const request=e=>{
         if(!e.isTrusted||!field?.isConnected||!e.isPrimary)return
-        requested=touchesComposer(e,field)
-        if(requested)e.preventDefault()
+        rememberChatPress(intent,e,field)
       }
+      const cancel=()=>{intent.focus=false}
+      const background=e=>{if(e.detail===false||document.hidden)cancel()}
+      const back=e=>{if(intent.focus&&e.cancelable){cancel();e.preventDefault()}}
       screenRoot.addEventListener('pointerdown',request,true)
+      screenRoot.addEventListener('pointercancel',cancel,true)
+      window.addEventListener('blur',cancel)
+      window.addEventListener('maguaForeground',background)
+      window.addEventListener('maguaDraftOpeningBack',back)
+      document.addEventListener('visibilitychange',background)
       try{
         await enter(2,true)
-        if(requested&&!document.hidden)friends?.focusDraft(requested)
-      }finally{screenRoot.removeEventListener('pointerdown',request,true)}
+        if(intent.focus&&!document.hidden)friends?.focusDraft(intent.focus)
+      }finally{
+        screenRoot.removeEventListener('pointerdown',request,true)
+        screenRoot.removeEventListener('pointercancel',cancel,true)
+        window.removeEventListener('blur',cancel)
+        window.removeEventListener('maguaForeground',background)
+        window.removeEventListener('maguaDraftOpeningBack',back)
+        document.removeEventListener('visibilitychange',background)
+      }
       return
     }
+    if(name==='lastChat')return enter(2,true)
     await enter(2)
     return friends?.start(name)
   }
@@ -1465,6 +1659,12 @@ async function handsetAction(name){
   if(name==='saveStyle')phonePreferences()
 }
 function home(){
+  if(nativeShelf){
+    clearTimeout(nativeTimer)
+    const previous=nativeShelf
+    nativeShelf=undefined
+    void previous.close().then(nativeIndicator,()=>error('本机提交尚未确认，请核对保存状态'))
+  }
   window.MaguaSpeech?.stop()
   friends?.destroy()
   friends=undefined
@@ -1485,6 +1685,7 @@ function home(){
     links.innerHTML='<a href="../">返回官网</a><a href="../?device=iphone#feedback">反馈体验</a>'
     screenRoot.querySelector('.home').append(links)
   }
+  if(nativeWriting)nativeIndicator()
   if(identity&&!accountAPI){
     const panel=document.createElement('div')
     panel.className='row account'
@@ -1507,9 +1708,14 @@ async function enter(i,resumeChat=false){
   if(accountAPI&&identity&&activeSync)await activeSync
   mode=modes[i]
   try{
-    const [,data]=await Promise.all([loadModel(),call('load')])
-    localPages=pageStore(mode,identity?.uid)
-    db=localPages?Book.pageIndex(data):Book.open(mode,data)
+    if(nativeWriting&&scopes.includes(mode)){
+      const session=await nativeReady
+      if(!session)throw Error('账号未就绪')
+      nativeShelf=await session.open(mode)
+    }
+    const [,data]=await Promise.all([loadModel(),nativeShelf?null:call('load')])
+    localPages=nativeShelf?undefined:pageStore(mode,identity?.uid)
+    db=nativeShelf?nativeShelf.db:localPages?Book.pageIndex(data):Book.open(mode,data)
     rescue=await localPages?.review?.(db)
     if(!rescue&&localPages&&window.maguaReadingFile&&db.records.some(b=>b.units.some(u=>typeof u.text==='string'))){
       legacyReadBase.set(db,db.generation)
@@ -1522,11 +1728,17 @@ async function enter(i,resumeChat=false){
            mark.segment>=0&&mark.segment<=row.text.length)db.phonePosition=mark
       }catch{} // A missing optional reading position cannot block the original.
     }
-    if(!localPages)prepareFirstEdit(db,data)
+    if(!nativeShelf&&!localPages)prepareFirstEdit(db,data)
   }
-  catch{mode=undefined;throw Error('无法读取这个空间，已停止写入并保留原文件')}
+  catch(e){
+    mode=undefined
+    const prior=nativeShelf
+    nativeShelf=undefined
+    await prior?.close().catch(()=>{})
+    throw Error(nativeWriting&&e.code?nativeError(e.code):'无法读取这个空间，已停止写入并保留原文件')
+  }
   if(mode==='roleplay'&&companion&&window.MaguaFriends){
-    friends=window.MaguaFriends({db,guide,call,service,device,resumeChat,save:dirty,saveDevice:saveChatPosition,flush,authenticated:!!identity&&!accountAPI,automatic:accountAPI&&identity?notices[mode]:'',syncHold:accountAPI&&identity?chatHold:'',makeId:Book.id,
+    friends=window.MaguaFriends({db,guide,call,service,device,resumeChat,save:dirty,saveDevice:saveChatPosition,flush,authenticated:!!identity&&!accountAPI,automatic:nativeShelf?nativeText(mode):accountAPI&&identity?notices[mode]:'',syncHold:nativeShelf?nativeChatHold():accountAPI&&identity?chatHold:'',makeId:Book.id,
       leave:target=>{
         friends.destroy()
         friends=undefined
@@ -2100,12 +2312,19 @@ async function dispatch(action,i){
     case 'recentChat':
       if(!identity||mode)return
       await enter(2);return friends?.inboxSync()
-    case 'enter': await enter(i);return
+    case 'enter':
+      if(!mode&&nativeWriting&&scopes.includes(modes[i])){
+        const account=nativeSession||await nativeReady
+        if(['locked','reauth'].includes(account?.status().phase))return nativePanel('devices')
+      }
+      await enter(i);return
     case 'back':
       if(modal.open){closeSheet();return}
       await flush()
-      if(project)catalogue()
-      else home()
+      if(project){
+        catalogue()
+        if(nativeShelf)nativeIdle()
+      }else home()
       return
     case 'listen':{
       const page=$('#page')
@@ -2337,7 +2556,7 @@ document.addEventListener('focusout',e=>{if(e.target.id==='page')rememberWriting
 function pauseWriting(){
   rememberWritingPosition()
   if(pending&&mode==='novel'){
-    if(saveTimer!==undefined){clearTimeout(sideTimer);protectInput()}
+    if(!nativeShelf&&saveTimer!==undefined){clearTimeout(sideTimer);protectInput()}
     void persist()
   }
 }

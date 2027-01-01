@@ -74,7 +74,7 @@ summary{cursor:pointer}
   textarea.page{min-height:144px;height:40vh}.hero{width:86px}
 }
 
-#rememberOffline{appearance:auto;width:20px;height:20px;flex:none;accent-color:var(--accent)}
+:is(#syncNovel,#syncRoleplay,#rememberOffline){appearance:auto;width:20px;height:20px;flex:none;accent-color:var(--accent)}
 
 /* The native activity already removes system bars and the IME from this viewport. */
 .handset{--serif:"Noto Serif CJK SC",serif;--gutter:clamp(14px,5vw,24px);--type:18px;--leading:1.9}
@@ -397,8 +397,8 @@ summary{cursor:pointer}
 .handset:where(.compactPhone) #sheet.phonePage .sectionLabel:first-child{margin-top:2px}
 .handset:where(.compactPhone) #sheet.phonePage .primary{margin:8px 0}
 .handset:where(.compactPhone) #sheet.phonePage label{margin:5px 0}
-.handset #sheet label.row:has(>#rememberOffline){display:flex;flex-wrap:nowrap;min-height:44px;line-height:1.45}
-.handset #sheet #rememberOffline{margin:0}
+.handset #sheet label.row:has(>:is(#syncNovel,#syncRoleplay,#rememberOffline)){display:flex;flex-wrap:nowrap;min-height:44px;line-height:1.45}
+.handset #sheet :is(#syncNovel,#syncRoleplay,#rememberOffline){margin:0}
 .handset:where(.compactPhone) #sheet :is(input:not([type=radio],[type=checkbox]),textarea:not(#agentDraft),select){background:var(--surface);border:1px solid transparent;padding:12px 14px;border-radius:14px}
 .handset:where(.compactPhone) input::placeholder,.handset:where(.compactPhone) textarea::placeholder{color:var(--sub)}
 .handset:where(.compactPhone) #sheet .bad{padding:5px 0}

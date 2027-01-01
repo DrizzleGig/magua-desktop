@@ -5,7 +5,7 @@ const failure = (code, message) => Object.assign(new Error(message), { code })
 const stale = () => failure('ACCOUNT_CHANGED', '登录状态已改变，请在当前账号重新打开')
 const expired = () => failure('ACCOUNT_REAUTH_REQUIRED', '请重新登录原账号，本机内容已保留')
 
-export function createAccountEntry({ availability, login, endpoint, cache, previous, device }) {
+export function createAccountEntry({ availability, login, endpoint, cache, previous, device, canConfirm }) {
   if (endpoint && endpoint !== 'magua-lab/account/v1' &&
       !/^http:\/\/127\.0\.0\.1:(?:[1-9]\d{0,4})\/account\/v1$/.test(endpoint)) {
     throw failure('INVALID_ENDPOINT', '账号服务地址不符合本版配置')
@@ -96,7 +96,9 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
         await device.protect({...ticket, url:endpoint, until:Date.now()+7*86400000})
       } : undefined
       const active = await login(endpoint, name, password, action === 'register', {
-        offline: action === 'unlock', expectedUid: identity?.uid, remember, cache, protect
+        offline: action === 'unlock', expectedUid: identity?.uid, remember, cache, protect,
+        confirmRegistration:action==='register' && !identity ?
+          ()=>authBusy && !identity && (!canConfirm || canConfirm()===true) : undefined
       })
       return activate(active, name)
     } finally { authBusy = false }
@@ -106,7 +108,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
   // leaves the new local edit intact for the next merge.
   // A native bridge instead supplies commitNative. The host transaction must
   // compare the account, device revision, space and shelf generation on disk.
-  async function sync({ owner, db, makeId, journal, apply, commitNative }) {
+  async function sync({ owner, db, makeId, journal, apply, commitNative, canRead }) {
     if (phase === 'reauth') throw expired()
     if (!client || owner !== client.uid || !modes.has(db?.mode)) throw stale()
     if (authBusy || inFlight.has(db.mode)) throw failure('BUSY', '此空间正在同步')
@@ -129,6 +131,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
         return result
       }
       const safeJournal = journal && {load:wrap(journal.load),save:wrap(journal.save),
+        canRead:canRead && (()=>captured===version && phase==='online' && inFlight.get(mode)===lock && canRead()===true),
         transfer:journal.transfer && wrap(journal.transfer),maxBytes:journal.maxBytes}
       const result = await active.sync(db, makeId, safeJournal)
       if (captured !== version || phase !== 'online') throw stale()
@@ -187,5 +190,14 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
   }
   // Host-internal only. Never expose the UID, token or storage handle to content.
   const binding = () => client && ['online','offline'].includes(phase) ? { uid: client.uid, id: client.id } : null
-  return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation })
+  // Drop a partially activated client. Retain the protected slot and require
+  // explicit authentication before the user can open a partition again.
+  function relock() {
+    if (authBusy || !identity || !['online','offline'].includes(phase)) throw stale()
+    version++
+    inFlight.clear()
+    client = null
+    phase = 'locked'
+  }
+  return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation, relock })
 }

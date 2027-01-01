@@ -22,7 +22,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, ...opt
   function cancelPending(mode) {
     clearTimer(mode)
     const active = work.get(mode)
-    if (active) active.paused = true
+    if (active) {active.paused = true; active.interrupted = true}
   }
   function reset() {
     session++
@@ -62,6 +62,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, ...opt
       const commit = (native ? view.commitNative : view.apply).bind(view)
       const outcome = await entry.sync({
         owner:uid, db:view.db, makeId, journal:view.journal,
+        canRead:()=>current() && !batch.paused && !batch.interrupted,
         [native ? 'commitNative' : 'apply']:change => {
           if (!current()) throw changed()
           return commit(change)
@@ -129,5 +130,9 @@ export function createAccountHost({device, shelves, makeId, onSettlement, ...opt
     return batch.promise
   }
   const wake=(mode,reason)=>start(mode,reason,'recover')
-  return Object.freeze({status:entry.status, probe:entry.probe, enter, resume, leave, wake, cancelPending})
+  function relock(){
+    entry.relock()
+    reset()
+  }
+  return Object.freeze({status:entry.status, probe:entry.probe, enter, resume, leave, wake, cancelPending, relock})
 }

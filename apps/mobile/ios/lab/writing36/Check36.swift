@@ -1,0 +1,24 @@
+#if MAGUA_HOST31 && MAGUA_SYNC_LAB && MAGUA_SMOKE && targetEnvironment(simulator)
+extension Native31 {
+    @MainActor static func verify(_ web:WKWebView) async {
+        var result = "writing-input"
+        defer {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("result.txt")
+            try? result.write(to:file,atomically:true,encoding:.utf8)
+        }
+        do {
+            guard let data = SimulatorAccount.launchInput("check31.json"),
+                  let args = try JSONSerialization.jsonObject(with:data) as? [String:String],
+                  let step = args["step"], ["registered","resumed","chatted","verified"].contains(step),
+                  let fixture = args["fixture"], UUID(uuidString:fixture) != nil,
+                  let file = Bundle.main.url(forResource:"host-check",withExtension:"js") else { return }
+            let code = try String(contentsOf:file,encoding:.utf8)
+            result = "writing-script"
+            if let answer = try await web.callAsyncJavaScript(code,arguments:["step":step,"fixture":fixture],in:nil,contentWorld:.page) as? String,
+               answer.utf8.count <= 56, answer.range(of:"^[a-z-]+$",options:.regularExpression) != nil {
+                result = answer
+            }
+        } catch { return }
+    }
+}
+#endif
