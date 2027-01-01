@@ -391,7 +391,7 @@ if [[ "${MAGUA_HOST_TEST:-}" == 1 ]]; then
       if [[ -s "$home/tmp/result.txt" ]]; then break; fi
       sleep 1
     done
-    grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+    grep -E '^(bootstrap|http|transport|fixture|registration-ms|login-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     check_lab_stage "$stage"
     if [[ "$stage" == reopened ]]; then ! grep -q '^http ' "$home/tmp/lab-init.txt" || exit 1; fi
     if ! grep -qx "$step" "$home/tmp/result.txt"; then
@@ -449,7 +449,7 @@ except sqlite3.Error:
 PY
     fi
     if [[ -s "$home/tmp/lab-init.txt" ]]; then
-      grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+      grep -E '^(bootstrap|http|transport|fixture|registration-ms|login-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     fi
   fi
   echo "Capturing $expected"
@@ -530,7 +530,7 @@ if [[ "$lab" == 1 ]]; then
     done
     xcrun simctl terminate "$device" "$bundle"
     if [[ -s "$home/tmp/result.txt" ]]; then grep -E '^[a-z-]{1,50}$' "$home/tmp/result.txt" || true; fi
-    grep -E '^(bootstrap|http|transport|fixture|registration-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
+    grep -E '^(bootstrap|http|transport|fixture|registration-ms|login-ms) [a-z0-9-]{1,32}$' "$home/tmp/lab-init.txt" || true
     check_lab_stage "$stage"
     if [[ -f "$home/tmp/slots.txt" ]]; then
       echo "Durable $stage slots: $(tr '\n' ' ' < "$home/tmp/slots.txt")"
@@ -539,6 +539,7 @@ if [[ "$lab" == 1 ]]; then
       test ! -s "$home/tmp/result.txt"
       [[ $(cat "$home/tmp/slots.txt") == $'0\n1\n2\n3' ]]
       [[ $(grep '^fixture ' "$home/tmp/lab-init.txt") == $'fixture register\nfixture withheld\nfixture login' ]]
+      [[ $(grep -Ec '^login-ms [0-9]+$' "$home/tmp/lab-init.txt") == 1 ]]
       echo 'Registration receipt withheld after HTTP 200, one login confirmed the original account'
       echo 'Terminated after durable fourth block, before delivery of its receipt'
     else

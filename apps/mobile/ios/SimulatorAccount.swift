@@ -97,15 +97,19 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         // Let a slow first registration finish before one confirming login.
         // A 15 s native timeout can otherwise race the uncommitted insert.
         if registering { request.timeoutInterval = 45 }
+        // Use the account client's deadline for a single login. Never replay it.
+        let loggingIn = action == "login"
+        if loggingIn { request.timeoutInterval = 20 }
         let began = ProcessInfo.processInfo.systemUptime
         if registering { Self.trace("fixture register") }
-        if action == "login" { Self.trace("fixture login") }
+        if loggingIn { Self.trace("fixture login") }
         let transferStage = stage
         session.dataTask(with:request) { data, response, failure in
             DispatchQueue.main.async {
-                if registering {
+                if registering || loggingIn {
                     let elapsed = Int((ProcessInfo.processInfo.systemUptime - began) * 1000)
-                    Self.trace("registration-ms \(elapsed)")
+                    let metric = registering ? "registration-ms" : "login-ms"
+                    Self.trace("\(metric) \(elapsed)")
                 }
                 if let error = failure as? URLError {
                     Self.trace("transport \(error.code.rawValue)")
