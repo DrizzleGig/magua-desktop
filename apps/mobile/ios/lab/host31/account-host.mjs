@@ -14,6 +14,13 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
   const entry = createAccountEntry({...options,device})
   const work = new Map()
   const timers = new Map()
+  // Only a code is retained, never an error, database or request. A lost
+  // local acknowledgement needs a deliberate check of a new disk snapshot.
+  const review = new Map()
+  function reviewState(code) {
+    if (code === 'COMMIT_UNCONFIRMED') return 'unconfirmed'
+    if (code === 'RECOVERY_PENDING') return 'recover'
+  }
   let session = 0
   function clearTimer(mode) {
     clearTimeout(timers.get(mode))
@@ -31,6 +38,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
     session++
     for (const mode of timers.keys()) clearTimer(mode)
     work.clear()
+    review.clear()
   }
   async function enter(input) {
     const status = await entry.enter(input)
@@ -72,10 +80,12 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
           // A response may arrive after sleep. Keep its durable journal,
           // but never publish into a partition captured before suspension.
           if (batch.paused) return false
+          batch.publishing = true
           return commit(change)
         }
       })
       if (batch.paused && current()) return {state:'pending'}
+      batch.publishing = false
       if (shelves.checkCurrent) await shelves.checkCurrent(uid,mode)
       if (!current()) throw changed()
       if (batch.paused) return {state:'pending'}
@@ -98,7 +108,8 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       try { state=(await pending).state }
       catch (error) {
         if (error?.code==='ACCOUNT_CHANGED') return
-        state=entry.status().phase==='reauth'?'reauth':'pending'
+        if (entry.status().phase==='reauth') state='reauth'
+        else state=reviewState(review.get(mode) ?? error?.code) ?? 'pending'
       }
       if (epoch===session && !drain?.paused && onSettlement) onSettlement({mode,state})
     },interrupted ? 2500 : 1200)
@@ -135,14 +146,35 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       if (reason === 'saved' || reason === 'online') active.again = true
       return active.promise
     }
+    const held = review.get(mode)
+    if (held && reason !== 'manual') {
+      return Promise.reject(Object.assign(new Error('请先核对本机存稿'),{code:held}))
+    }
     const batch = {again:false}, epoch = session
     work.set(mode,batch)
     batch.promise = Promise.resolve().then(()=>reconcile(mode,uid,epoch,batch)).then(outcome=>{
-      if (budget!=='stop' && !batch.paused && outcome.state==='pending' && epoch===session && entry.binding()?.uid===uid)
+      if (held && epoch===session && !batch.paused && entry.binding()?.uid===uid &&
+          ['current','updated','conflict'].includes(outcome.state)) review.delete(mode)
+      if (!review.has(mode) && budget!=='stop' && !batch.paused && outcome.state==='pending' && epoch===session && entry.binding()?.uid===uid)
         settle(mode,uid,epoch)
       return outcome
     },error=>{
-      if (budget==='recover' && error?.code==='SYNC_INTERRUPTED' && !batch.paused &&
+      // Once native publication has started, a broken transport cannot
+      // tell us whether the local transaction reached durable storage.
+      if (batch.publishing && (['DEVICE_STORE_UNAVAILABLE','STORAGE','SYNC_INTERRUPTED','READ_UNCONFIRMED',
+          'TIMEOUT','ETIMEDOUT'].includes(error?.code) || error?.name==='TimeoutError' ||
+          (error instanceof TypeError && !error.code))) {
+        // Keep the storage adapter's error code available to native callers.
+        const code = ['DEVICE_STORE_UNAVAILABLE','STORAGE'].includes(error?.code)
+          ? error.code : 'COMMIT_UNCONFIRMED'
+        error=Object.assign(new Error('本机保存尚未确认，请核对原稿'),{code,commitUnconfirmed:true})
+      }
+      // Record this even if sleep raced a native commit. Another wake
+      // after the queued resume must still respect the missing receipt.
+      const stop = error?.commitUnconfirmed ? 'COMMIT_UNCONFIRMED' : error?.code
+      if (reviewState(stop) && epoch===session && entry.binding()?.uid===uid)
+        review.set(mode,stop)
+      if (!review.has(mode) && budget==='recover' && error?.code==='SYNC_INTERRUPTED' && !batch.paused &&
           epoch===session && entry.binding()?.uid===uid && entry.status().phase==='online') {
         settle(mode,uid,epoch,true)
       }

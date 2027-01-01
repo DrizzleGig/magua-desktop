@@ -1,4 +1,4 @@
-name: Magua iPhone 20029 (sync-novel-41)
+name: Magua iPhone 20029 (sync-novel-42)
 on:
   push:
     branches: [test/iphone-20029]
@@ -26,7 +26,7 @@ jobs:
             apps/desktop/resources
             apps/mobile/ios
             apps/mobile/apple-web
-      - name: Verify and export paired 41 resources
+      - name: Verify and export paired 42 resources
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/output"
@@ -184,7 +184,8 @@ jobs:
         run: bash "$RUNNER_TEMP/${{ (matrix.check == 'host31' || matrix.check == 'writing36') && 'private' || 'phone' }}/verify-simulator.sh" ${LAB_FLAG:-} compile
       - name: Create and boot a fresh iPhone
         if: matrix.check == 'offline' || matrix.check == 'sync' || matrix.check == 'host31' || matrix.check == 'writing36' || matrix.check == 'drafts'
-        timeout-minutes: 10
+        # A newly created iOS runtime can spend over ten minutes migrating system data.
+        timeout-minutes: 20
         run: |
           set -euo pipefail
           bash "$RUNNER_TEMP/phone/verify-simulator.sh" start

@@ -1465,6 +1465,11 @@
     const entry = createAccountEntry({ ...options, device });
     const work = /* @__PURE__ */ new Map();
     const timers = /* @__PURE__ */ new Map();
+    const review = /* @__PURE__ */ new Map();
+    function reviewState(code) {
+      if (code === "COMMIT_UNCONFIRMED") return "unconfirmed";
+      if (code === "RECOVERY_PENDING") return "recover";
+    }
     let session = 0;
     function clearTimer(mode) {
       clearTimeout(timers.get(mode));
@@ -1482,6 +1487,7 @@
       session++;
       for (const mode of timers.keys()) clearTimer(mode);
       work.clear();
+      review.clear();
     }
     async function enter(input) {
       const status = await entry.enter(input);
@@ -1519,10 +1525,12 @@
           [native ? "commitNative" : "apply"]: (change) => {
             if (!current()) throw changed();
             if (batch.paused) return false;
+            batch.publishing = true;
             return commit(change);
           }
         });
         if (batch.paused && current()) return { state: "pending" };
+        batch.publishing = false;
         if (shelves.checkCurrent) await shelves.checkCurrent(uid, mode);
         if (!current()) throw changed();
         if (batch.paused) return { state: "pending" };
@@ -1544,7 +1552,8 @@
           state = (await pending).state;
         } catch (error) {
           if (error?.code === "ACCOUNT_CHANGED") return;
-          state = entry.status().phase === "reauth" ? "reauth" : "pending";
+          if (entry.status().phase === "reauth") state = "reauth";
+          else state = reviewState(review.get(mode) ?? error?.code) ?? "pending";
         }
         if (epoch === session && !drain?.paused && onSettlement) onSettlement({ mode, state });
       }, interrupted ? 2500 : 1200);
@@ -1579,14 +1588,33 @@
         if (reason === "saved" || reason === "online") active.again = true;
         return active.promise;
       }
+      const held = review.get(mode);
+      if (held && reason !== "manual") {
+        return Promise.reject(Object.assign(new Error("\u8BF7\u5148\u6838\u5BF9\u672C\u673A\u5B58\u7A3F"), { code: held }));
+      }
       const batch = { again: false }, epoch = session;
       work.set(mode, batch);
       batch.promise = Promise.resolve().then(() => reconcile(mode, uid, epoch, batch)).then((outcome) => {
-        if (budget !== "stop" && !batch.paused && outcome.state === "pending" && epoch === session && entry.binding()?.uid === uid)
+        if (held && epoch === session && !batch.paused && entry.binding()?.uid === uid && ["current", "updated", "conflict"].includes(outcome.state)) review.delete(mode);
+        if (!review.has(mode) && budget !== "stop" && !batch.paused && outcome.state === "pending" && epoch === session && entry.binding()?.uid === uid)
           settle(mode, uid, epoch);
         return outcome;
       }, (error) => {
-        if (budget === "recover" && error?.code === "SYNC_INTERRUPTED" && !batch.paused && epoch === session && entry.binding()?.uid === uid && entry.status().phase === "online") {
+        if (batch.publishing && ([
+          "DEVICE_STORE_UNAVAILABLE",
+          "STORAGE",
+          "SYNC_INTERRUPTED",
+          "READ_UNCONFIRMED",
+          "TIMEOUT",
+          "ETIMEDOUT"
+        ].includes(error?.code) || error?.name === "TimeoutError" || error instanceof TypeError && !error.code)) {
+          const code = ["DEVICE_STORE_UNAVAILABLE", "STORAGE"].includes(error?.code) ? error.code : "COMMIT_UNCONFIRMED";
+          error = Object.assign(new Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F"), { code, commitUnconfirmed: true });
+        }
+        const stop = error?.commitUnconfirmed ? "COMMIT_UNCONFIRMED" : error?.code;
+        if (reviewState(stop) && epoch === session && entry.binding()?.uid === uid)
+          review.set(mode, stop);
+        if (!review.has(mode) && budget === "recover" && error?.code === "SYNC_INTERRUPTED" && !batch.paused && epoch === session && entry.binding()?.uid === uid && entry.status().phase === "online") {
           settle(mode, uid, epoch, true);
         }
         throw error;

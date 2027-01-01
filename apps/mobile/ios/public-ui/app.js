@@ -528,9 +528,12 @@ async function nativePanel(action,intent=''){
     return
   }
   const state=session.status()
+  const review=state.spaces.some(key=>['recover','unconfirmed'].includes(state.results[key]))
+  const detail=review?'请先核对本机正文和恢复稿。确认后再同步，未发出的草稿仍留在本机。':
+    '退出后回到本机游客资料。重新登录可调整同步范围。'
   if(state.phase==='online')return sheet('我的账号',
-    '<p id="nativeAccountNote" role="status">'+esc(nativeText())+'</p><small>退出后回到本机游客资料。重新登录可调整同步范围。</small>'+
-    button('cloud:refresh','立即同步','primary wide')+button('cloud:logout','退出账号','flat'))
+    '<p id="nativeAccountNote" role="status">'+esc(nativeText())+'</p><small>'+detail+'</small>'+
+    button('cloud:refresh',review?'核对后同步':'立即同步','primary wide')+button('cloud:logout','退出账号','flat'))
   const info=state.phase==='guest'?await session.probe():state
   const pick=(key,label,checked)=>'<label class="row"><input type="checkbox" id="'+key+'"'+
     (checked?' checked':'')+'><span class="fill">'+label+'</span></label>'

@@ -1671,6 +1671,11 @@
     const entry = createAccountEntry({ ...options, device });
     const work = /* @__PURE__ */ new Map();
     const timers = /* @__PURE__ */ new Map();
+    const review = /* @__PURE__ */ new Map();
+    function reviewState(code) {
+      if (code === "COMMIT_UNCONFIRMED") return "unconfirmed";
+      if (code === "RECOVERY_PENDING") return "recover";
+    }
     let session = 0;
     function clearTimer(mode) {
       clearTimeout(timers.get(mode));
@@ -1688,6 +1693,7 @@
       session++;
       for (const mode of timers.keys()) clearTimer(mode);
       work.clear();
+      review.clear();
     }
     async function enter(input) {
       const status = await entry.enter(input);
@@ -1725,10 +1731,12 @@
           [native ? "commitNative" : "apply"]: (change) => {
             if (!current()) throw changed2();
             if (batch.paused) return false;
+            batch.publishing = true;
             return commit(change);
           }
         });
         if (batch.paused && current()) return { state: "pending" };
+        batch.publishing = false;
         if (shelves.checkCurrent) await shelves.checkCurrent(uid, mode);
         if (!current()) throw changed2();
         if (batch.paused) return { state: "pending" };
@@ -1750,7 +1758,8 @@
           state = (await pending).state;
         } catch (error) {
           if (error?.code === "ACCOUNT_CHANGED") return;
-          state = entry.status().phase === "reauth" ? "reauth" : "pending";
+          if (entry.status().phase === "reauth") state = "reauth";
+          else state = reviewState(review.get(mode) ?? error?.code) ?? "pending";
         }
         if (epoch === session && !drain?.paused && onSettlement) onSettlement({ mode, state });
       }, interrupted2 ? 2500 : 1200);
@@ -1785,14 +1794,33 @@
         if (reason === "saved" || reason === "online") active.again = true;
         return active.promise;
       }
+      const held = review.get(mode);
+      if (held && reason !== "manual") {
+        return Promise.reject(Object.assign(new Error("\u8BF7\u5148\u6838\u5BF9\u672C\u673A\u5B58\u7A3F"), { code: held }));
+      }
       const batch = { again: false }, epoch = session;
       work.set(mode, batch);
       batch.promise = Promise.resolve().then(() => reconcile(mode, uid, epoch, batch)).then((outcome) => {
-        if (budget !== "stop" && !batch.paused && outcome.state === "pending" && epoch === session && entry.binding()?.uid === uid)
+        if (held && epoch === session && !batch.paused && entry.binding()?.uid === uid && ["current", "updated", "conflict"].includes(outcome.state)) review.delete(mode);
+        if (!review.has(mode) && budget !== "stop" && !batch.paused && outcome.state === "pending" && epoch === session && entry.binding()?.uid === uid)
           settle(mode, uid, epoch);
         return outcome;
       }, (error) => {
-        if (budget === "recover" && error?.code === "SYNC_INTERRUPTED" && !batch.paused && epoch === session && entry.binding()?.uid === uid && entry.status().phase === "online") {
+        if (batch.publishing && ([
+          "DEVICE_STORE_UNAVAILABLE",
+          "STORAGE",
+          "SYNC_INTERRUPTED",
+          "READ_UNCONFIRMED",
+          "TIMEOUT",
+          "ETIMEDOUT"
+        ].includes(error?.code) || error?.name === "TimeoutError" || error instanceof TypeError && !error.code)) {
+          const code = ["DEVICE_STORE_UNAVAILABLE", "STORAGE"].includes(error?.code) ? error.code : "COMMIT_UNCONFIRMED";
+          error = Object.assign(new Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F"), { code, commitUnconfirmed: true });
+        }
+        const stop = error?.commitUnconfirmed ? "COMMIT_UNCONFIRMED" : error?.code;
+        if (reviewState(stop) && epoch === session && entry.binding()?.uid === uid)
+          review.set(mode, stop);
+        if (!review.has(mode) && budget === "recover" && error?.code === "SYNC_INTERRUPTED" && !batch.paused && epoch === session && entry.binding()?.uid === uid && entry.status().phase === "online") {
           settle(mode, uid, epoch, true);
         }
         throw error;
@@ -3970,7 +3998,7 @@
   // ../../../../companion/account/device-sync.mjs
   init_home39();
   var allowed = /* @__PURE__ */ new Set(["novel", "roleplay"]);
-  var outcomes = /* @__PURE__ */ new Set(["waiting", "updated", "current", "conflict", "load-chapters", "pending", "reauth", "offline", "paused", "locked", "disabled", "restart", "guest"]);
+  var outcomes = /* @__PURE__ */ new Set(["waiting", "updated", "current", "conflict", "load-chapters", "pending", "reauth", "offline", "paused", "locked", "disabled", "restart", "guest", "unconfirmed", "recover", "blocked"]);
   var fail2 = (code) => {
     throw Object.assign(Error("\u8BF7\u6838\u5BF9\u5F53\u524D\u8D26\u53F7\u548C\u540C\u6B65\u7A7A\u95F4"), { code });
   };
@@ -3984,6 +4012,7 @@
     return outcomes.has(state) ? state : "pending";
   }
   function failure2(error) {
+    if (error?.commitUnconfirmed === true) return "unconfirmed";
     switch (error?.code) {
       case "EDITOR_ACTIVE":
         return "waiting";
@@ -4215,7 +4244,7 @@
     editor.observeSettlement?.((mode, state) => {
       if (!active || changing || mounted || drain || resuming || results[mode] !== "pending") return;
       const info = api.status();
-      if (info.phase === "online" && info.spaces.includes(mode) && ["current", "updated", "conflict", "load-chapters"].includes(state)) results[mode] = state;
+      if (info.phase === "online" && info.spaces.includes(mode) && ["current", "updated", "conflict", "load-chapters", "recover", "unconfirmed", "blocked"].includes(state)) results[mode] = state;
     });
     function status() {
       const { phase, spaces, canRegister } = api.status();
@@ -4299,7 +4328,7 @@
         for (const mode of api.status().spaces) {
           if (!current() || changing) break;
           if (results[mode] !== "pending") continue;
-          const { state } = await api.wake(mode, "manual");
+          const { state } = await api.wake(mode, "foreground");
           if (!current() || !api.status().spaces.includes(mode)) break;
           if (state === "stale") break;
           results[mode] = state;
