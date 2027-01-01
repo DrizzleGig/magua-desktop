@@ -38,7 +38,7 @@ const Book = (() => {
   }
   function change(u, text, checkpoint = false) {
     if (u.text === text) return
-    if (checkpoint && u.history[0]!==u.text) u.history = [u.text,...u.history].slice(0,10)
+    if (checkpoint && revisionText(u.history[0])!==u.text) u.history = [u.text,...u.history].slice(0,10)
     u.text = text
     u.revision++
   }
@@ -207,10 +207,13 @@ const Book = (() => {
     return bytes
   }
   function unitBytes(u){
-    if(typeof u.text!=='string'||!Array.isArray(u.history)||!u.history.every(h=>typeof h==='string'))
+    if(typeof u.text!=='string'||!Array.isArray(u.history)||!u.history.every(h=>revisionText(h)!==undefined))
       return encoded(JSON.stringify(u)).length
     let size=encoded(JSON.stringify({...u,text:'',history:[]})).length+quotedBytes(u.text)-2
-    for(const h of u.history)size+=quotedBytes(h)
+    for(const h of u.history){
+      size+=quotedBytes(revisionText(h))
+      if(typeof h!=='string')size+=encoded(JSON.stringify({text:'',revision:h.revision})).length-2
+    }
     return size+Math.max(0,u.history.length-1)
   }
   function fitsPages(db){
@@ -313,8 +316,39 @@ const Book = (() => {
    return left.concat(right.reverse())
   }
   const pieceHash=async value=>hex(await sha256(encoded(JSON.stringify(value))))
+  // Mixed mobile/desktop undo. Only the exact legacy {text, revision}
+  // shape can be split. Unknown entries stay on the lossless original path.
+  function revisionText(item){
+    if(typeof item==='string')return item
+    if(item&&!Array.isArray(item)&&typeof item.text==='string'&&Number.isSafeInteger(item.revision)&&item.revision>0&&
+       Object.keys(item).length===2&&Object.hasOwn(item,'text')&&Object.hasOwn(item,'revision'))return item.text
+    return undefined
+  }
+  function copyRevision(item){
+    return typeof item==='string'||revisionText(item)===undefined?item:{...item}
+  }
+  function sameRevision(a,b){
+    return typeof a==='string'?a===b:revisionText(a)!==undefined&&revisionText(a)===revisionText(b)&&a.revision===b.revision
+  }
+  // Keep the legacy tuple byte-for-byte for ordinary history. A 36 reader
+  // rejects a fourth slot before editing, instead of dropping revision ids.
+  function historyVersions(tuple){
+    const old=tuple[0]?.history
+    if(!Array.isArray(old))failPage()
+    if(tuple.length===3&&!old.length)return
+    const extra=tuple[3]
+    if(tuple.length===4&&(old.length||extra?.format!=='mixed-1'||Object.keys(extra).length!==2))failPage()
+    // The experimental Android writer kept the map in the first slot.
+    const versions=tuple.length===3?old:extra.revisions
+    if(!Array.isArray(versions)||versions.length!==tuple[2].length-1||
+       !versions.some(x=>x!==null)||versions.some(x=>x!==null&&(!Number.isSafeInteger(x)||x<1)))failPage()
+    return versions
+  }
   async function preparePieces(unit,prior,reuse,stable){
-    const {id,name,text,notes,revision,sync,history}=unit
+    const {id,name,text,notes,revision,sync}=unit
+    const history=unit.history.map(revisionText)
+    const revisions=unit.history.some(item=>typeof item!=='string')?
+      unit.history.map(item=>typeof item==='string'?null:item.revision):[]
     const known=new Set((prior?.parts||[]).map(p=>p[0]))
     const pieces=[],layout=[],writes=[],used=new Map()
     let expanded=encoded(JSON.stringify({...unit,text:'',history:[]})).length
@@ -332,7 +366,11 @@ const Book = (() => {
         hash:prior.parts[j][0],length:prior.parts[j][2],size:prior.parts[j][1]
       })):await splitText(value,reference,pieceHash,i===0?stable:undefined)
       const list=[]
-      if(i)expanded+=i===1?2:3
+      if(i){
+        expanded+=i===1?2:3
+        const rev=revisions[i-1]
+        if(rev!=null)expanded+=encoded(JSON.stringify({text:'',revision:rev})).length-2
+      }
       for(const span of spans){
         let n=used.get(span.hash)
         if(n===undefined){
@@ -349,7 +387,9 @@ const Book = (() => {
       if(expanded>160*MiB)tooBig()
       reference=spans
     }
-    const raw=JSON.stringify([{...unit,text:null,history:[]},pieces,layout])
+    const tuple=[{...unit,text:null,history:[]},pieces,layout]
+    if(revisions.length)tuple.push({format:'mixed-1',revisions})
+    const raw=JSON.stringify(tuple)
     const bytes=encoded(raw)
     const size=pieces.reduce((sum,p)=>sum+p[1],bytes.length)
     if(size>40*MiB)tooBig()
@@ -406,11 +446,11 @@ const Book = (() => {
     }
     function sample(u){
       const {text,history,...rest}=u
-      return {text,history:history.slice(),rest:JSON.stringify(rest)}
+      return {text,history:history.map(copyRevision),rest:JSON.stringify(rest)}
     }
     function same(a,b){
       return a&&a.text===b.text&&a.rest===b.rest&&a.history.length===b.history.length&&
-        a.history.every((value,i)=>typeof value==='string'&&value===b.history[i])
+        a.history.every((value,i)=>sameRevision(value,b.history[i]))
     }
     // Keep one immutable string per unique history block. A slice alone
     // can pin its entire parent, so detach new blocks before retaining them.
@@ -418,10 +458,11 @@ const Book = (() => {
     const historyBlocks=new WeakMap()
     function shareHistory(u,snap,page){
       if(!page.parts||!snap.history.length||Object.isFrozen(u.history)||snap.history.length!==u.history.length||
-         !snap.history.every((h,i)=>h===u.history[i]))return
+         !snap.history.every((h,i)=>sameRevision(h,u.history[i])))return
       const previous=historyBlocks.get(u)
       const leaves=new Map()
-      for(const [i,h] of snap.history.entries()){
+      for(const [i,item] of snap.history.entries()){
+        const h=revisionText(item)
         let text='',offset=0
         for(const j of page.layout[i+1]){
           const [key,,length]=page.parts[j]
@@ -431,7 +472,11 @@ const Book = (() => {
           text+=part
           offset+=length
         }
-        u.history[i]=snap.history[i]=text
+        if(typeof item==='string')u.history[i]=snap.history[i]=text
+        else{
+          snap.history[i]={...item,text}
+          u.history[i]={...item,text}
+        }
       }
       historyBlocks.set(u,leaves)
     }
@@ -464,8 +509,9 @@ const Book = (() => {
       if(bytes.length!==(page.parts?page.stored:page.size)||hex(await sha256(bytes))!==page.key)failPage()
       let u=JSON.parse(raw)
       if(page.parts){
-        if(!Array.isArray(u)||u.length!==3||JSON.stringify(u[1])!==JSON.stringify(page.parts)||
+        if(!Array.isArray(u)||![3,4].includes(u.length)||JSON.stringify(u[1])!==JSON.stringify(page.parts)||
            JSON.stringify(u[2])!==JSON.stringify(page.layout))failPage()
+        const revisions=historyVersions(u)
         let projectionParts=projectionBuffer(page,u[0])
         const values=[]
         // Modern bridges pair replies by request id. Overlap a
@@ -506,6 +552,9 @@ const Book = (() => {
           for(const i of list)value+=values[i]
           return value
         })
+        if(revisions)for(const [i,revision] of revisions.entries()){
+          if(revision!==null)history[i]={text:history[i],revision}
+        }
         u={...u[0],text,history}
         if(history.length)historyBlocks.set(u,new Map(page.parts.map(([key],i)=>[key,values[i]])))
         const projection=projectionParts?.bytes??encoded(JSON.stringify({id:u.id,name:u.name,text,notes:u.notes,revision:u.revision}))
@@ -715,18 +764,19 @@ const Book = (() => {
           if(u.text===null)return checkRow(u)
           const snap=sample(u)
           if(same(samples.get(u),snap))return saved.get(u)
+          const strings=snap.history.every(h=>typeof h==='string')
+          const valid=strings||(pieces&&snap.history.every(h=>revisionText(h)!==undefined))
+          const large=valid&&snap.history.reduce((n,h)=>n+revisionText(h).length,snap.text.length)>=262144
           const offload=typeof window!=='undefined'&&typeof window.MaguaNative?.saveShelf==='function'&&
-            typeof Worker==='function'&&snap.history.every(value=>typeof value==='string')&&
-            snap.history.reduce((n,h)=>n+h.length,snap.text.length)>=262144
-          const split=pieces&&snap.history.every(value=>typeof value==='string')&&
-            (saved.get(u)?.page.parts!==undefined||snap.history.reduce((n,h)=>n+h.length,snap.text.length)>=262144)
+            typeof Worker==='function'&&large
+          const split=pieces&&valid&&(large||(strings&&saved.get(u)?.page.parts!==undefined))
           const copy=offload||split?Object.assign(JSON.parse(JSON.stringify({...u,text:null,history:null})),
             {text:snap.text,history:snap.history}):null
           const prior=saved.get(u)?.page
           const sampleBefore=samples.get(u)
-          const known=prior?.parts&&sampleBefore?[sampleBefore.text,...sampleBefore.history]:[]
-          const reuse=split?snap.history.map(value=>known.indexOf(value)):[]
-          if(split)copy.history=snap.history.map((text,n)=>reuse[n]>=0?'':text)
+          const known=prior?.parts&&sampleBefore?[sampleBefore.text,...sampleBefore.history.map(revisionText)]:[]
+          const reuse=split?snap.history.map(value=>known.indexOf(revisionText(value))):[]
+          if(split)copy.history=snap.history.map((h,n)=>reuse[n]<0?h:typeof h==='string'?'':{...h,text:''})
           const stable=split&&prior?.parts&&sampleBefore?stableEnds(u,sampleBefore.text,snap.text):undefined
           jobs.push({u,units:()=>units,i,snap,offload,job:copy?{unit:copy,pieces:split,prior,reuse,stable,compact:android&&!pieces}:null,
             raw:copy?null:JSON.stringify(android&&!pieces?compactPage(u):u)})
@@ -805,7 +855,7 @@ const Book = (() => {
         if(u.text===null)continue
         const unit=copy.records[b].units[i]
         unit.text=u.text
-        unit.history=u.history.slice()
+        unit.history=u.history.map(copyRevision)
       }
       return copy
     }
@@ -847,8 +897,8 @@ const Book = (() => {
         const copy=record(mode,r.title+' · 副本',r.source)
         copy.units=r.units.map(u=>{
           const next=unit(u.name,u.text)
-          if (!u.history.every(x=>typeof x==='string') || !u.messages.every(x=>Array.isArray(x)&&x.length===2&&x.every(t=>typeof t==='string')))throw Error('快照记录不完整')
-          Object.assign(next,{input:u.input,notes:u.notes,messages:u.messages,history:u.history.slice(0,10)})
+          if (!u.history.every(x=>typeof x==='string'||(mode==='novel'&&revisionText(x)!==undefined)) || !u.messages.every(x=>Array.isArray(x)&&x.length===2&&x.every(t=>typeof t==='string')))throw Error('快照记录不完整')
+          Object.assign(next,{input:u.input,notes:u.notes,messages:u.messages,history:u.history.slice(0,10).map(revisionText)})
           // IDs and revision ownership never transfer from an imported archive.
           if (u.proposal!==null) {
             if(typeof u.proposal?.text!=='string') throw Error('候选格式无效')
@@ -1079,6 +1129,6 @@ const Book = (() => {
       }
     }
   }
-  return {id, findInChapter, textPages, shelfLimit, pageIndex, pageStorage, fitsPages, localPages, previewImport, modes, unit, record, open, baseline, eligible, change, accept, aliasReport, androidShelf, androidBase, characterCounter}
+  return {id, revisionText, findInChapter, textPages, shelfLimit, pageIndex, pageStorage, fitsPages, localPages, previewImport, modes, unit, record, open, baseline, eligible, change, accept, aliasReport, androidShelf, androidBase, characterCounter}
 })()
 if (typeof module !== 'undefined') module.exports = Book

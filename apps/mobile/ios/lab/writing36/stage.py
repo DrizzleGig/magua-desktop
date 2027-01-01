@@ -31,7 +31,7 @@ else:
     # Substitute the simulator-only account origin during bundling; leave the shared source intact.
     sp.run(['node','-e',r"""const fs=require('node:fs')
     require('esbuild').build({entryPoints:['private36.mjs'],outfile:process.argv[1],
-      target:'safari16',platform:'browser',bundle:true,inject:['../transport.mjs'],format:'iife',legalComments:'none',
+      target:'safari16',platform:'browser',bundle:true,inject:['./home39.mjs'],format:'iife',legalComments:'none',
       plugins:[{name:'simulator-only',setup(build){
         build.onLoad({filter:/[\\/]account-entry\.mjs$/},args=>{
           const text=fs.readFileSync(args.path,'utf8')
@@ -48,7 +48,10 @@ swap('verify-simulator.sh','if [[ "$step" == unlocked || "$step" == cleared ]]',
 swap('verify-simulator.sh','echo "Private host and Keychain: $step"','echo "Verified writing session and scoped resume: $step"')
 swap('verify-simulator.sh',"""    if [[ "$step" == bound ]]; then
       echo 'Batch 33: lost roleplay receipt, automatic settlement, one message and revision verified'
-    fi""","""    if [[ "$step" == verified ]]; then
+    fi""","""    if [[ "$step" == registered ]]; then
+      echo 'Verified automatic home recovery after interrupted reads without an online event'
+    fi
+    if [[ "$step" == verified ]]; then
       echo 'Verified offline chapter and chat resume, restored cursor, new character, original account and logout'
     fi""")
 assert index(original)==before

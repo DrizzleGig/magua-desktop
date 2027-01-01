@@ -155,19 +155,43 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
     } catch (error) {
       if (captured !== version) throw stale()
       if (error?.code === 'ACCOUNT_REAUTH_REQUIRED' || active.reauthRequired) {
-        phase = 'reauth'
-        version++
-        inFlight.clear()
-        if (device) {
-          authBusy = true
-          try { await invalidate() } finally { authBusy = false }
-        }
-        throw expired()
+        await requireLogin()
       }
       throw error
     } finally {
       if (inFlight.get(mode) === lock) inFlight.delete(mode)
     }
+  }
+  async function requireLogin() {
+    phase = 'reauth'
+    version++
+    inFlight.clear()
+    if (device) {
+      const held = authBusy
+      authBusy = true
+      try { await invalidate() } finally { authBusy = held }
+    }
+    throw expired()
+  }
+  // Account actions are explicit. Never retry an uncertain request or borrow
+  // a shelf just to detect that this device has itself been revoked.
+  async function revokeOthers() {
+    if (phase === 'reauth') throw expired()
+    if (phase !== 'online' || !identity || client?.uid !== identity.uid ||
+        typeof client.revokeOthers !== 'function') throw stale()
+    if (authBusy || inFlight.size) throw failure('BUSY', '请先完成当前账号操作')
+    const active = client, captured = version
+    authBusy = true
+    try {
+      await active.revokeOthers()
+      if (captured !== version || phase !== 'online') throw stale()
+      if (active.reauthRequired) throw expired()
+      return {done:true}
+    } catch (error) {
+      if (captured !== version) throw stale()
+      if (error?.code === 'ACCOUNT_REAUTH_REQUIRED' || active.reauthRequired) await requireLogin()
+      throw error
+    } finally { authBusy = false }
   }
   async function leave() {
     if (authBusy) throw failure('BUSY', '请先完成当前账号操作')
@@ -199,5 +223,5 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
     client = null
     phase = 'locked'
   }
-  return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation, relock })
+  return Object.freeze({ status, probe, enter, resume, leave, revokeOthers, sync, binding, retryInvalidation, relock })
 }

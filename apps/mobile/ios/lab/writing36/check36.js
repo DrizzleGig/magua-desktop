@@ -31,6 +31,7 @@ try{
   mark='world'
   await wait(()=>q('#homePrompt'))
   expect(!window.writing36&&!window.iphone31&&!window.webkit.messageHandlers.magua31&&!window.webkit.messageHandlers.maguaLab)
+  expect(!window.startHomeCheck&&!window.finishHomeCheck)
   const state=await send('status')
   expect(!('uid' in state||'token' in state||'ticket' in state))
   expect(state.phase===(step==='registered'?'guest':'locked'))
@@ -90,14 +91,36 @@ try{
       el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
       el.setRangeText(more,body.length,body.length,'end')
       el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:''}))
-    }else type(el,body)
+    }else{
+      mark='scope-refusal'
+      expect(!(await wire('resumePending')).ok)
+      type(el,body)
+    }
     mark='save'
-    await wait(()=>q('#status')?.textContent.includes(resume?'离线':'已同步'))
+    await wait(()=>q('#status')?.textContent.includes(resume?'离线':'待同步'))
     el.blur()
     await tap('back')
     await wait(()=>!q('#page')&&q('#screen.shelf'))
     await tap('back')
     await wait(()=>q('#homePrompt'))
+    if(register){
+      mark='pending-home'
+      await wait(()=>q('#accountStatus')?.textContent.includes('待同步'))
+      let online=false
+      const changed=()=>{online=true}
+      window.addEventListener('online',changed)
+      try{
+        expect(!(await wire('resumePending',{mode:'novel'})).ok)
+        mark='automatic-home'
+        await wait(()=>{
+          const text=q('#accountStatus')?.textContent
+          return text?.includes('已同步')&&!text.includes('待同步')
+        })
+        expect(!online)
+        const info=await send('status')
+        expect(['updated','current'].includes(info.results.novel))
+      }finally{window.removeEventListener('online',changed)}
+    }
     mark='chapter-check'
     const x=await send('open','novel')
     const text=body+(resume?more:'')

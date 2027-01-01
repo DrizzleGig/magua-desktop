@@ -11,6 +11,9 @@ export function bindWritingPort(session){
     switch(op){
       case 'status':return session.status()
       case 'probe':return session.probe()
+      case 'resumePending':
+        if(value!==null||view)reject()
+        return session.resumePending()
       case 'refresh':
         if(value!=null&&!['online','manual'].includes(value))reject()
         return session.refresh(value)

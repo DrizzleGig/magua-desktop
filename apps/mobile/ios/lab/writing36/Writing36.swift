@@ -14,7 +14,7 @@ final class Writing36: NSObject, WKScriptMessageHandlerWithReply {
               url.isFileURL, url.standardizedFileURL == page.standardizedFileURL,
               let web = message.webView, let args = message.body as? [Any], args.count == 2,
               let op = args.first as? String,
-              ["status","probe","refresh","lifecycle","enter","leave","open",
+              ["status","probe","resumePending","refresh","lifecycle","enter","leave","open",
                "save","checkpoint","close"].contains(op) else {
             replyHandler(nil,denied); return
         }

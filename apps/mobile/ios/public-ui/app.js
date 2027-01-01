@@ -170,7 +170,7 @@ function error(text) {
 const counts=new WeakMap()
 function status(){
   const el=$('#status')
-  const label=fault?(fault===shelfFailures.get('PAGE_DRAFT')||fault===shelfFailures.get('SPACE_DRAFT')?'恢复稿已存':'保存失败'):pending?'保存中':nativeShelf?nativeText(mode):accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
+  const label=!fault&&mode==='novel'&&preedit?.isConnected?'待确认':fault?(fault===shelfFailures.get('PAGE_DRAFT')||fault===shelfFailures.get('SPACE_DRAFT')?'恢复稿已存':'保存失败'):pending?'保存中':nativeShelf?nativeText(mode):accountAPI&&identity&&notices[mode]?notices[mode]:current?.sync?.automatic?
     current.sync.blocked?'请检查同步':current.sync.queued?'本机已存 · 待同步':'已同步':'已存本机'
   if(el&&el.textContent!==label)el.textContent=label
   const count=$('#count')
@@ -404,6 +404,8 @@ function nativeChatHold(){
 }
 function nativeIndicator(){
   if(!nativeSession)return
+  const accountNote=$('#nativeAccountNote')
+  if(accountNote&&!mode)accountNote.textContent=nativeText()
   const note=$('#accountStatus')
   if(note&&!mode){
     note.textContent=nativeText()
@@ -414,6 +416,32 @@ function nativeIndicator(){
     if(mode==='roleplay')friends?.progress(nativeText('roleplay'),nativeChatHold())
   }
 }
+// The host already makes a short recovery attempt. At home the page
+// has no editor timer, and some WebViews never dispatch an online event.
+let homeRetry, nativeForeground=true
+function stopHomeRetry(){
+  clearTimeout(homeRetry)
+  homeRetry=undefined
+}
+function retryHome(attempt=0){
+  stopHomeRetry()
+  const host=nativeSession,screen=session
+  const canRetry=()=>{
+    if(!nativeForeground||document.hidden||mode||nativeShelf||screen!==session||
+        host!==nativeSession||typeof host?.resumePending!=='function')return false
+    const info=host.status()
+    return info.phase==='online'&&info.spaces.some(k=>info.results[k]==='pending')
+  }
+  if(!canRetry())return
+  const timer=homeRetry=setTimeout(async()=>{
+    if(timer!==homeRetry||screen!==session||mode||!nativeForeground||document.hidden)return
+    if(!canRetry()){nativeIndicator();return}
+    try{await host.resumePending()}catch{return}
+    if(timer!==homeRetry||screen!==session||mode||!nativeForeground||document.hidden)return
+    nativeIndicator()
+    if(attempt<1)retryHome(attempt+1)
+  },attempt?15000:5000)
+}
 function nativeIdle(attempt=0){
   clearTimeout(nativeTimer)
   const shelf=nativeShelf
@@ -421,9 +449,12 @@ function nativeIdle(attempt=0){
   nativeTimer=setTimeout(async()=>{
     if(shelf!==nativeShelf||document.hidden||fault||pending||writing)return
     if(preedit||working){nativeIdle(attempt);return}
-    try{await shelf.checkpoint()}catch{
-      if(shelf===nativeShelf&&mode==='roleplay')friends?.progress('待核对','请核对好友同步')
-      return
+    try{await shelf.checkpoint()}catch(error){
+      if(shelf!==nativeShelf)return
+      nativeIndicator()
+      if(mode==='roleplay')friends?.progress('待核对','请核对好友同步')
+      // Retry only an interrupted observation of an already settled merge.
+      if(error?.code!=='READ_UNCONFIRMED')return
     }
     if(shelf!==nativeShelf)return
     nativeIndicator()
@@ -456,6 +487,7 @@ async function nativePanel(action,intent=''){
   const session=await nativeReady
   if(!session)throw Error('本机账号存储暂不可用，请稍后重试')
   if(action==='logout'){
+    stopHomeRetry()
     await session.leave()
     closeSheet()
     return home()
@@ -463,6 +495,7 @@ async function nativePanel(action,intent=''){
   if(action==='refresh'){
     await session.refresh()
     nativeIndicator()
+    retryHome()
   }
   if(['login','offline','register'].includes(action)){
     const password=$('#loginPassword'),name=$('#loginName')
@@ -486,7 +519,7 @@ async function nativePanel(action,intent=''){
   }
   const state=session.status()
   if(state.phase==='online')return sheet('我的账号',
-    '<p>'+esc(nativeText())+'</p><small>退出后回到本机游客资料。重新登录可调整同步范围。</small>'+
+    '<p id="nativeAccountNote" role="status">'+esc(nativeText())+'</p><small>退出后回到本机游客资料。重新登录可调整同步范围。</small>'+
     button('cloud:refresh','立即同步','primary wide')+button('cloud:logout','退出账号','flat'))
   const info=state.phase==='guest'?await session.probe():state
   const pick=(key,label,checked)=>'<label class="row"><input type="checkbox" id="'+key+'"'+
@@ -507,6 +540,8 @@ async function nativePanel(action,intent=''){
 }
 async function nativeLifecycle(visible){
   if(!nativeWriting)return
+  nativeForeground=visible
+  stopHomeRetry()
   const tag=++nativeVisibility
   if(!visible){clearTimeout(nativeTimer);nativeTimer=undefined}
   try{
@@ -515,14 +550,16 @@ async function nativeLifecycle(visible){
     if(!visible&&writing)await saving
     if(tag!==nativeVisibility)return
     await session.lifecycle(visible)
+    if(tag!==nativeVisibility)return
     if(visible&&nativeShelf&&!pending)nativeIdle()
+    if(visible&&!mode)retryHome()
     nativeIndicator()
   }catch{ /* Never fall back to a different shelf on a lifecycle failure. */ }
 }
 if(nativeWriting){
   window.addEventListener('online',()=>{
     if(nativeShelf){nativeIdle();return}
-    void nativeSession?.refresh('online').then(nativeIndicator,()=>{})
+    void nativeSession?.refresh('online').then(()=>{nativeIndicator();retryHome()},()=>{})
   })
   window.addEventListener('pageshow',()=>void nativeLifecycle(!document.hidden))
   document.addEventListener('visibilitychange',()=>void nativeLifecycle(!document.hidden))
@@ -1663,7 +1700,7 @@ function home(){
     clearTimeout(nativeTimer)
     const previous=nativeShelf
     nativeShelf=undefined
-    void previous.close().then(nativeIndicator,()=>error('本机提交尚未确认，请核对保存状态'))
+    void previous.close().then(()=>{nativeIndicator();if(!mode)retryHome()},()=>error('本机提交尚未确认，请核对保存状态'))
   }
   window.MaguaSpeech?.stop()
   friends?.destroy()
@@ -1685,7 +1722,7 @@ function home(){
     links.innerHTML='<a href="../">返回官网</a><a href="../?device=iphone#feedback">反馈体验</a>'
     screenRoot.querySelector('.home').append(links)
   }
-  if(nativeWriting)nativeIndicator()
+  if(nativeWriting){nativeIndicator();retryHome()}
   if(identity&&!accountAPI){
     const panel=document.createElement('div')
     panel.className='row account'
@@ -1702,6 +1739,7 @@ function home(){
   window.scrollTo(0,0)
 }
 async function enter(i,resumeChat=false){
+  stopHomeRetry()
   if(journal&&journal.current().version!==journal.current().written)await journal.current().flush()
   agent?.reset()
   if(modal.open)closeSheet()
@@ -2404,8 +2442,17 @@ async function dispatch(action,i){
     case 'discard':sheet('放弃这份候选？','<p>当前内容保持不变。</p>'+button('confirmDiscard','放弃候选'));return
     case 'confirmDiscard':current.proposal=null;dirty();break
     case 'history':
-      sheet('最近十次修改',current.history.map((text,j)=>'<div class="block">'+esc(phone&&text.length>4096?text.slice(0,140)+' … '+text.slice(-140):text||'空白')+'</div>'+button('restore','恢复此版','',j)).join('')||'<p>尚无历史版本</p>');return
-    case 'restore':Book.change(current,current.history[i],true);changed();break
+      sheet('最近十次修改',current.history.map((item,j)=>{
+        const text=Book.revisionText(item)
+        if(text===undefined)return '<div class="block">暂不能读取，已保留原记录</div>'
+        const preview=phone&&text.length>4096?text.slice(0,140)+' … '+text.slice(-140):text||'空白'
+        return '<div class="block">'+esc(preview)+'</div>'+button('restore','恢复此版','',j)
+      }).join('')||'<p>尚无历史版本</p>');return
+    case 'restore':{
+      const text=Book.revisionText(current.history[i])
+      if(text===undefined)throw Error('此历史版本格式无法读取，原稿已保留')
+      Book.change(current,text,true);changed();break
+    }
     case 'transfer':{
       const allow=mode!=='roleplay'
       sheet('导入和备份','<small>本区最多保存 '+((Book.shelfLimit?.(mode)??8*1024*1024)/1048576)+' MiB。'+(localPages?'单章连同历史和草稿最多 40 MiB。':'')+'快照包含对话、历史和未发送文字。'+(db.friends?'旧分线快照不含好友、群聊和好友原著。':'')+'明文文件请妥善保管。</small>'+
@@ -2578,6 +2625,7 @@ document.addEventListener('input',e=>{
     else current.proposal.text=value
   }else if(id==='page'){
     if(phone&&mode==='novel'&&(preedit===e.target||e.isComposing))return
+    finishingIME.delete(e.target)
     let parts=segments.get(e.target)
     const previous=current.text
     // Some keyboards emit another input after compositionend with no change.
@@ -2622,16 +2670,28 @@ async function run(action,i){
   try{await dispatch(action,i)}catch(e){error(e.message)}
   finally{working=false;guide?.update()}
 }
+// Some keyboards blur the editor before delivering the final
+// compositionend. Keep no candidate text and never infer a missing key.
+const finishingIME=new WeakMap()
 let composing=false
 for(const type of ['compositionstart','compositionend','focusout']){
   document.addEventListener(type,e=>{
     if(phone&&e.target.id==='page'){
       if(type==='compositionstart'){
+        finishingIME.delete(e.target)
         preedit=e.target
+        if(mode==='novel')status()
         cancelAnimationFrame(tailFrame)
       }else{
-        if(preedit===e.target){
+        const prior=finishingIME.get(e.target)
+        const late=type==='compositionend'&&prior?.session===session&&prior.id===current?.id&&
+          prior.revision===current?.revision&&typeof e.data==='string'&&e.data.length>0
+        if(type==='compositionend')finishingIME.delete(e.target)
+        if(preedit===e.target||late){
+          if(type==='focusout'&&mode==='novel'&&current)
+            finishingIME.set(e.target,{session,id:current.id,revision:current.revision})
           preedit=undefined
+          if(mode==='novel')status()
           // Some WebViews only deliver the final value on compositionend.
           if(type==='compositionend'&&mode==='novel'&&current&&e.target.isConnected&&
             e.target.value!==(segments.get(e.target)?.value??current.text.replace(/\r\n?/g,'\n'))){

@@ -12,6 +12,7 @@ export async function attachWritingPage(send){
   return Object.freeze({
     status:()=>state,
     probe:()=>call('probe'),
+    resumePending:()=>call('resumePending'),
     leave:()=>call('leave'),
     refresh:reason=>call('refresh',reason??'manual'),
     enter:input=>call('enter',input),

@@ -149,7 +149,7 @@
         }
         function change(u, text, checkpoint = false) {
           if (u.text === text) return;
-          if (checkpoint && u.history[0] !== u.text) u.history = [u.text, ...u.history].slice(0, 10);
+          if (checkpoint && revisionText(u.history[0]) !== u.text) u.history = [u.text, ...u.history].slice(0, 10);
           u.text = text;
           u.revision++;
         }
@@ -299,10 +299,13 @@
           return bytes2;
         }
         function unitBytes(u) {
-          if (typeof u.text !== "string" || !Array.isArray(u.history) || !u.history.every((h) => typeof h === "string"))
+          if (typeof u.text !== "string" || !Array.isArray(u.history) || !u.history.every((h) => revisionText(h) !== void 0))
             return encoded(JSON.stringify(u)).length;
           let size = encoded(JSON.stringify({ ...u, text: "", history: [] })).length + quotedBytes(u.text) - 2;
-          for (const h of u.history) size += quotedBytes(h);
+          for (const h of u.history) {
+            size += quotedBytes(revisionText(h));
+            if (typeof h !== "string") size += encoded(JSON.stringify({ text: "", revision: h.revision })).length - 2;
+          }
           return size + Math.max(0, u.history.length - 1);
         }
         function fitsPages(db) {
@@ -396,8 +399,31 @@
           return left.concat(right.reverse());
         }
         const pieceHash = async (value) => hex(await sha256(encoded(JSON.stringify(value))));
+        function revisionText(item) {
+          if (typeof item === "string") return item;
+          if (item && !Array.isArray(item) && typeof item.text === "string" && Number.isSafeInteger(item.revision) && item.revision > 0 && Object.keys(item).length === 2 && Object.hasOwn(item, "text") && Object.hasOwn(item, "revision")) return item.text;
+          return void 0;
+        }
+        function copyRevision(item) {
+          return typeof item === "string" || revisionText(item) === void 0 ? item : { ...item };
+        }
+        function sameRevision(a, b) {
+          return typeof a === "string" ? a === b : revisionText(a) !== void 0 && revisionText(a) === revisionText(b) && a.revision === b.revision;
+        }
+        function historyVersions(tuple) {
+          const old = tuple[0]?.history;
+          if (!Array.isArray(old)) failPage();
+          if (tuple.length === 3 && !old.length) return;
+          const extra = tuple[3];
+          if (tuple.length === 4 && (old.length || extra?.format !== "mixed-1" || Object.keys(extra).length !== 2)) failPage();
+          const versions = tuple.length === 3 ? old : extra.revisions;
+          if (!Array.isArray(versions) || versions.length !== tuple[2].length - 1 || !versions.some((x) => x !== null) || versions.some((x) => x !== null && (!Number.isSafeInteger(x) || x < 1))) failPage();
+          return versions;
+        }
         async function preparePieces(unit2, prior, reuse, stable) {
-          const { id: id2, name, text, notes, revision, sync, history } = unit2;
+          const { id: id2, name, text, notes, revision, sync } = unit2;
+          const history = unit2.history.map(revisionText);
+          const revisions = unit2.history.some((item) => typeof item !== "string") ? unit2.history.map((item) => typeof item === "string" ? null : item.revision) : [];
           const known = new Set((prior?.parts || []).map((p) => p[0]));
           const pieces = [], layout = [], writes = [], used = /* @__PURE__ */ new Map();
           let expanded = encoded(JSON.stringify({ ...unit2, text: "", history: [] })).length;
@@ -415,7 +441,11 @@
               size: prior.parts[j][1]
             })) : await splitText2(value, reference, pieceHash, i === 0 ? stable : void 0);
             const list = [];
-            if (i) expanded += i === 1 ? 2 : 3;
+            if (i) {
+              expanded += i === 1 ? 2 : 3;
+              const rev = revisions[i - 1];
+              if (rev != null) expanded += encoded(JSON.stringify({ text: "", revision: rev })).length - 2;
+            }
             for (const span of spans) {
               let n = used.get(span.hash);
               if (n === void 0) {
@@ -432,7 +462,9 @@
             if (expanded > 160 * MiB) tooBig();
             reference = spans;
           }
-          const raw = JSON.stringify([{ ...unit2, text: null, history: [] }, pieces, layout]);
+          const tuple = [{ ...unit2, text: null, history: [] }, pieces, layout];
+          if (revisions.length) tuple.push({ format: "mixed-1", revisions });
+          const raw = JSON.stringify(tuple);
           const bytes2 = encoded(raw);
           const size = pieces.reduce((sum, p) => sum + p[1], bytes2.length);
           if (size > 40 * MiB) tooBig();
@@ -502,17 +534,18 @@
           }
           function sample(u) {
             const { text, history, ...rest } = u;
-            return { text, history: history.slice(), rest: JSON.stringify(rest) };
+            return { text, history: history.map(copyRevision), rest: JSON.stringify(rest) };
           }
           function same2(a, b) {
-            return a && a.text === b.text && a.rest === b.rest && a.history.length === b.history.length && a.history.every((value, i) => typeof value === "string" && value === b.history[i]);
+            return a && a.text === b.text && a.rest === b.rest && a.history.length === b.history.length && a.history.every((value, i) => sameRevision(value, b.history[i]));
           }
           const historyBlocks = /* @__PURE__ */ new WeakMap();
           function shareHistory(u, snap, page) {
-            if (!page.parts || !snap.history.length || Object.isFrozen(u.history) || snap.history.length !== u.history.length || !snap.history.every((h, i) => h === u.history[i])) return;
+            if (!page.parts || !snap.history.length || Object.isFrozen(u.history) || snap.history.length !== u.history.length || !snap.history.every((h, i) => sameRevision(h, u.history[i]))) return;
             const previous = historyBlocks.get(u);
             const leaves = /* @__PURE__ */ new Map();
-            for (const [i, h] of snap.history.entries()) {
+            for (const [i, item] of snap.history.entries()) {
+              const h = revisionText(item);
               let text = "", offset = 0;
               for (const j of page.layout[i + 1]) {
                 const [key2, , length] = page.parts[j];
@@ -522,7 +555,11 @@
                 text += part;
                 offset += length;
               }
-              u.history[i] = snap.history[i] = text;
+              if (typeof item === "string") u.history[i] = snap.history[i] = text;
+              else {
+                snap.history[i] = { ...item, text };
+                u.history[i] = { ...item, text };
+              }
             }
             historyBlocks.set(u, leaves);
           }
@@ -552,7 +589,8 @@
             if (bytes2.length !== (page.parts ? page.stored : page.size) || hex(await sha256(bytes2)) !== page.key) failPage();
             let u = JSON.parse(raw);
             if (page.parts) {
-              if (!Array.isArray(u) || u.length !== 3 || JSON.stringify(u[1]) !== JSON.stringify(page.parts) || JSON.stringify(u[2]) !== JSON.stringify(page.layout)) failPage();
+              if (!Array.isArray(u) || ![3, 4].includes(u.length) || JSON.stringify(u[1]) !== JSON.stringify(page.parts) || JSON.stringify(u[2]) !== JSON.stringify(page.layout)) failPage();
+              const revisions = historyVersions(u);
               let projectionParts = projectionBuffer(page, u[0]);
               const values = [];
               const readPiece = async (index) => {
@@ -587,6 +625,9 @@
                 for (const i of list) value += values[i];
                 return value;
               });
+              if (revisions) for (const [i, revision] of revisions.entries()) {
+                if (revision !== null) history[i] = { text: history[i], revision };
+              }
               u = { ...u[0], text, history };
               if (history.length) historyBlocks.set(u, new Map(page.parts.map(([key2], i) => [key2, values[i]])));
               const projection = projectionParts?.bytes ?? encoded(JSON.stringify({ id: u.id, name: u.name, text, notes: u.notes, revision: u.revision }));
@@ -794,17 +835,20 @@
                 if (u.text === null) return checkRow(u);
                 const snap = sample(u);
                 if (same2(samples.get(u), snap)) return saved.get(u);
-                const offload = typeof window !== "undefined" && typeof window.MaguaNative?.saveShelf === "function" && typeof Worker === "function" && snap.history.every((value) => typeof value === "string") && snap.history.reduce((n, h) => n + h.length, snap.text.length) >= 262144;
-                const split = pieces && snap.history.every((value) => typeof value === "string") && (saved.get(u)?.page.parts !== void 0 || snap.history.reduce((n, h) => n + h.length, snap.text.length) >= 262144);
+                const strings = snap.history.every((h) => typeof h === "string");
+                const valid3 = strings || pieces && snap.history.every((h) => revisionText(h) !== void 0);
+                const large = valid3 && snap.history.reduce((n, h) => n + revisionText(h).length, snap.text.length) >= 262144;
+                const offload = typeof window !== "undefined" && typeof window.MaguaNative?.saveShelf === "function" && typeof Worker === "function" && large;
+                const split = pieces && valid3 && (large || strings && saved.get(u)?.page.parts !== void 0);
                 const copy = offload || split ? Object.assign(
                   JSON.parse(JSON.stringify({ ...u, text: null, history: null })),
                   { text: snap.text, history: snap.history }
                 ) : null;
                 const prior = saved.get(u)?.page;
                 const sampleBefore = samples.get(u);
-                const known = prior?.parts && sampleBefore ? [sampleBefore.text, ...sampleBefore.history] : [];
-                const reuse = split ? snap.history.map((value) => known.indexOf(value)) : [];
-                if (split) copy.history = snap.history.map((text, n) => reuse[n] >= 0 ? "" : text);
+                const known = prior?.parts && sampleBefore ? [sampleBefore.text, ...sampleBefore.history.map(revisionText)] : [];
+                const reuse = split ? snap.history.map((value) => known.indexOf(revisionText(value))) : [];
+                if (split) copy.history = snap.history.map((h, n) => reuse[n] < 0 ? h : typeof h === "string" ? "" : { ...h, text: "" });
                 const stable = split && prior?.parts && sampleBefore ? stableEnds(u, sampleBefore.text, snap.text) : void 0;
                 jobs.push({
                   u,
@@ -883,7 +927,7 @@
               if (u.text === null) continue;
               const unit2 = copy.records[b].units[i];
               unit2.text = u.text;
-              unit2.history = u.history.slice();
+              unit2.history = u.history.map(copyRevision);
             }
             return copy;
           }
@@ -926,8 +970,8 @@
               const copy = record(mode, r.title + " \xB7 \u526F\u672C", r.source);
               copy.units = r.units.map((u) => {
                 const next2 = unit(u.name, u.text);
-                if (!u.history.every((x) => typeof x === "string") || !u.messages.every((x) => Array.isArray(x) && x.length === 2 && x.every((t) => typeof t === "string"))) throw Error("\u5FEB\u7167\u8BB0\u5F55\u4E0D\u5B8C\u6574");
-                Object.assign(next2, { input: u.input, notes: u.notes, messages: u.messages, history: u.history.slice(0, 10) });
+                if (!u.history.every((x) => typeof x === "string" || mode === "novel" && revisionText(x) !== void 0) || !u.messages.every((x) => Array.isArray(x) && x.length === 2 && x.every((t) => typeof t === "string"))) throw Error("\u5FEB\u7167\u8BB0\u5F55\u4E0D\u5B8C\u6574");
+                Object.assign(next2, { input: u.input, notes: u.notes, messages: u.messages, history: u.history.slice(0, 10).map(revisionText) });
                 if (u.proposal !== null) {
                   if (typeof u.proposal?.text !== "string") throw Error("\u5019\u9009\u683C\u5F0F\u65E0\u6548");
                   next2.proposal = { text: u.proposal.text, external: true };
@@ -1155,7 +1199,7 @@
             }
           };
         }
-        return { id, findInChapter, textPages, shelfLimit, pageIndex, pageStorage, fitsPages, localPages, previewImport, modes: modes4, unit, record, open, baseline, eligible, change, accept, aliasReport, androidShelf, androidBase, characterCounter };
+        return { id, revisionText, findInChapter, textPages, shelfLimit, pageIndex, pageStorage, fitsPages, localPages, previewImport, modes: modes4, unit, record, open, baseline, eligible, change, accept, aliasReport, androidShelf, androidBase, characterCounter };
       })();
       if (typeof module !== "undefined") module.exports = Book2;
     }
@@ -1337,22 +1381,45 @@
       } catch (error) {
         if (captured !== version) throw stale();
         if (error?.code === "ACCOUNT_REAUTH_REQUIRED" || active.reauthRequired) {
-          phase = "reauth";
-          version++;
-          inFlight.clear();
-          if (device) {
-            authBusy = true;
-            try {
-              await invalidate();
-            } finally {
-              authBusy = false;
-            }
-          }
-          throw expired();
+          await requireLogin();
         }
         throw error;
       } finally {
         if (inFlight.get(mode) === lock) inFlight.delete(mode);
+      }
+    }
+    async function requireLogin() {
+      phase = "reauth";
+      version++;
+      inFlight.clear();
+      if (device) {
+        const held = authBusy;
+        authBusy = true;
+        try {
+          await invalidate();
+        } finally {
+          authBusy = held;
+        }
+      }
+      throw expired();
+    }
+    async function revokeOthers() {
+      if (phase === "reauth") throw expired();
+      if (phase !== "online" || !identity || client?.uid !== identity.uid || typeof client.revokeOthers !== "function") throw stale();
+      if (authBusy || inFlight.size) throw failure("BUSY", "\u8BF7\u5148\u5B8C\u6210\u5F53\u524D\u8D26\u53F7\u64CD\u4F5C");
+      const active = client, captured = version;
+      authBusy = true;
+      try {
+        await active.revokeOthers();
+        if (captured !== version || phase !== "online") throw stale();
+        if (active.reauthRequired) throw expired();
+        return { done: true };
+      } catch (error) {
+        if (captured !== version) throw stale();
+        if (error?.code === "ACCOUNT_REAUTH_REQUIRED" || active.reauthRequired) await requireLogin();
+        throw error;
+      } finally {
+        authBusy = false;
       }
     }
     async function leave() {
@@ -1384,14 +1451,14 @@
       client = null;
       phase = "locked";
     }
-    return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation, relock });
+    return Object.freeze({ status, probe, enter, resume, leave, revokeOthers, sync, binding, retryInvalidation, relock });
   }
 
   // account-host.mjs
   var changed = () => Object.assign(new Error("\u8D26\u53F7\u6216\u8D44\u6599\u5E93\u5DF2\u6539\u53D8"), { code: "ACCOUNT_CHANGED" });
   var modes2 = /* @__PURE__ */ new Set(["novel", "roleplay"]);
   var events = /* @__PURE__ */ new Set(["login", "online", "foreground", "manual", "saved"]);
-  function createAccountHost({ device, shelves, makeId, onSettlement, ...options }) {
+  function createAccountHost({ device, shelves, makeId, onSettlement, allowRevokeOthers = false, ...options }) {
     for (const fn of [device?.forget, device?.invalidate, shelves?.capture, makeId]) {
       if (typeof fn !== "function") throw new TypeError("\u7F3A\u5C11\u8D26\u53F7\u5B58\u50A8\u9002\u914D\u5668");
     }
@@ -1517,7 +1584,17 @@
       entry.relock();
       reset();
     }
-    return Object.freeze({ status: entry.status, probe: entry.probe, enter, resume, leave, wake, cancelPending, relock });
+    return Object.freeze({
+      status: entry.status,
+      probe: entry.probe,
+      enter,
+      resume,
+      leave,
+      wake,
+      cancelPending,
+      relock,
+      ...allowRevokeOthers === true ? { revokeOthers: entry.revokeOthers, retryInvalidation: entry.retryInvalidation } : {}
+    });
   }
 
   // account-mobile.mjs

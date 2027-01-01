@@ -7,7 +7,7 @@ const events = new Set(['login', 'online', 'foreground', 'manual', 'saved'])
 // Host-side only. The renderer never supplies the identity, db, URL or journal.
 // device owns durable ticket invalidation. shelves.capture returns a committed
 // snapshot, its own bound journal and exactly one guarded commit operation.
-export function createAccountHost({device, shelves, makeId, onSettlement, ...options}) {
+export function createAccountHost({device, shelves, makeId, onSettlement, allowRevokeOthers = false, ...options}) {
   for (const fn of [device?.forget,device?.invalidate,shelves?.capture,makeId]) {
     if (typeof fn !== 'function') throw new TypeError('缺少账号存储适配器')
   }
@@ -134,5 +134,6 @@ export function createAccountHost({device, shelves, makeId, onSettlement, ...opt
     entry.relock()
     reset()
   }
-  return Object.freeze({status:entry.status, probe:entry.probe, enter, resume, leave, wake, cancelPending, relock})
+  return Object.freeze({status:entry.status, probe:entry.probe, enter, resume, leave, wake, cancelPending, relock,
+    ...(allowRevokeOthers === true ? {revokeOthers:entry.revokeOthers,retryInvalidation:entry.retryInvalidation} : {})})
 }

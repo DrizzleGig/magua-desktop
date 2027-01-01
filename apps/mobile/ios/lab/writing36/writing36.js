@@ -105,6 +105,43 @@
   var init_transport = __esm({
     "../transport.mjs"() {
       "use strict";
+      init_home39();
+    }
+  });
+
+  // home39.mjs
+  async function fetch2(url, request) {
+    if (probe?.blocked) {
+      probe.drops++;
+      throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+    }
+    return fetch(url, request);
+  }
+  var probe;
+  var init_home39 = __esm({
+    "home39.mjs"() {
+      "use strict";
+      init_transport();
+      window.startHomeCheck = () => {
+        if (probe) throw Error("already active");
+        const dispatch = window.writing36;
+        probe = { blocked: false, closed: false, drops: 0, resumes: 0 };
+        window.writing36 = async (message) => {
+          const [op, arg] = message;
+          if (op === "resumePending" && arg === null && probe.closed) {
+            probe.blocked = false;
+            probe.resumes++;
+          }
+          const result = await dispatch(message);
+          if (result.ok && !probe.resumes) {
+            if (op === "save") probe.blocked = true;
+            if (op === "close" && probe.blocked) probe.closed = true;
+          }
+          return result;
+        };
+        return "armed";
+      };
+      window.finishHomeCheck = () => probe?.drops >= 2 && probe.closed && probe.resumes === 1 ? "recovered" : "missing";
     }
   });
 
@@ -112,7 +149,7 @@
   var require_book = __commonJS({
     "../../../web/book.js"(exports, module) {
       "use strict";
-      init_transport();
+      init_home39();
       var Book2 = (() => {
         const modes7 = ["novel", "fanfic", "roleplay", "creative"];
         const id = () => Array.from(crypto.getRandomValues(new Uint32Array(4)), (x) => x.toString(16).padStart(8, "0")).join("");
@@ -149,7 +186,7 @@
         }
         function change(u, text, checkpoint = false) {
           if (u.text === text) return;
-          if (checkpoint && u.history[0] !== u.text) u.history = [u.text, ...u.history].slice(0, 10);
+          if (checkpoint && revisionText(u.history[0]) !== u.text) u.history = [u.text, ...u.history].slice(0, 10);
           u.text = text;
           u.revision++;
         }
@@ -299,10 +336,13 @@
           return bytes3;
         }
         function unitBytes(u) {
-          if (typeof u.text !== "string" || !Array.isArray(u.history) || !u.history.every((h) => typeof h === "string"))
+          if (typeof u.text !== "string" || !Array.isArray(u.history) || !u.history.every((h) => revisionText(h) !== void 0))
             return encoded(JSON.stringify(u)).length;
           let size = encoded(JSON.stringify({ ...u, text: "", history: [] })).length + quotedBytes(u.text) - 2;
-          for (const h of u.history) size += quotedBytes(h);
+          for (const h of u.history) {
+            size += quotedBytes(revisionText(h));
+            if (typeof h !== "string") size += encoded(JSON.stringify({ text: "", revision: h.revision })).length - 2;
+          }
           return size + Math.max(0, u.history.length - 1);
         }
         function fitsPages(db) {
@@ -396,8 +436,31 @@
           return left.concat(right.reverse());
         }
         const pieceHash = async (value) => hex(await sha256(encoded(JSON.stringify(value))));
+        function revisionText(item) {
+          if (typeof item === "string") return item;
+          if (item && !Array.isArray(item) && typeof item.text === "string" && Number.isSafeInteger(item.revision) && item.revision > 0 && Object.keys(item).length === 2 && Object.hasOwn(item, "text") && Object.hasOwn(item, "revision")) return item.text;
+          return void 0;
+        }
+        function copyRevision(item) {
+          return typeof item === "string" || revisionText(item) === void 0 ? item : { ...item };
+        }
+        function sameRevision(a, b) {
+          return typeof a === "string" ? a === b : revisionText(a) !== void 0 && revisionText(a) === revisionText(b) && a.revision === b.revision;
+        }
+        function historyVersions(tuple) {
+          const old = tuple[0]?.history;
+          if (!Array.isArray(old)) failPage();
+          if (tuple.length === 3 && !old.length) return;
+          const extra = tuple[3];
+          if (tuple.length === 4 && (old.length || extra?.format !== "mixed-1" || Object.keys(extra).length !== 2)) failPage();
+          const versions = tuple.length === 3 ? old : extra.revisions;
+          if (!Array.isArray(versions) || versions.length !== tuple[2].length - 1 || !versions.some((x) => x !== null) || versions.some((x) => x !== null && (!Number.isSafeInteger(x) || x < 1))) failPage();
+          return versions;
+        }
         async function preparePieces(unit2, prior, reuse, stable) {
-          const { id: id2, name, text, notes, revision, sync, history } = unit2;
+          const { id: id2, name, text, notes, revision, sync } = unit2;
+          const history = unit2.history.map(revisionText);
+          const revisions = unit2.history.some((item) => typeof item !== "string") ? unit2.history.map((item) => typeof item === "string" ? null : item.revision) : [];
           const known = new Set((prior?.parts || []).map((p) => p[0]));
           const pieces = [], layout = [], writes = [], used = /* @__PURE__ */ new Map();
           let expanded = encoded(JSON.stringify({ ...unit2, text: "", history: [] })).length;
@@ -415,7 +478,11 @@
               size: prior.parts[j][1]
             })) : await splitText2(value, reference, pieceHash, i === 0 ? stable : void 0);
             const list = [];
-            if (i) expanded += i === 1 ? 2 : 3;
+            if (i) {
+              expanded += i === 1 ? 2 : 3;
+              const rev = revisions[i - 1];
+              if (rev != null) expanded += encoded(JSON.stringify({ text: "", revision: rev })).length - 2;
+            }
             for (const span of spans) {
               let n = used.get(span.hash);
               if (n === void 0) {
@@ -432,7 +499,9 @@
             if (expanded > 160 * MiB2) tooBig();
             reference = spans;
           }
-          const raw = JSON.stringify([{ ...unit2, text: null, history: [] }, pieces, layout]);
+          const tuple = [{ ...unit2, text: null, history: [] }, pieces, layout];
+          if (revisions.length) tuple.push({ format: "mixed-1", revisions });
+          const raw = JSON.stringify(tuple);
           const bytes3 = encoded(raw);
           const size = pieces.reduce((sum, p) => sum + p[1], bytes3.length);
           if (size > 40 * MiB2) tooBig();
@@ -502,17 +571,18 @@
           }
           function sample(u) {
             const { text, history, ...rest } = u;
-            return { text, history: history.slice(), rest: JSON.stringify(rest) };
+            return { text, history: history.map(copyRevision), rest: JSON.stringify(rest) };
           }
           function same2(a, b) {
-            return a && a.text === b.text && a.rest === b.rest && a.history.length === b.history.length && a.history.every((value, i) => typeof value === "string" && value === b.history[i]);
+            return a && a.text === b.text && a.rest === b.rest && a.history.length === b.history.length && a.history.every((value, i) => sameRevision(value, b.history[i]));
           }
           const historyBlocks = /* @__PURE__ */ new WeakMap();
           function shareHistory(u, snap, page) {
-            if (!page.parts || !snap.history.length || Object.isFrozen(u.history) || snap.history.length !== u.history.length || !snap.history.every((h, i) => h === u.history[i])) return;
+            if (!page.parts || !snap.history.length || Object.isFrozen(u.history) || snap.history.length !== u.history.length || !snap.history.every((h, i) => sameRevision(h, u.history[i]))) return;
             const previous = historyBlocks.get(u);
             const leaves = /* @__PURE__ */ new Map();
-            for (const [i, h] of snap.history.entries()) {
+            for (const [i, item] of snap.history.entries()) {
+              const h = revisionText(item);
               let text = "", offset = 0;
               for (const j of page.layout[i + 1]) {
                 const [key2, , length] = page.parts[j];
@@ -522,7 +592,11 @@
                 text += part2;
                 offset += length;
               }
-              u.history[i] = snap.history[i] = text;
+              if (typeof item === "string") u.history[i] = snap.history[i] = text;
+              else {
+                snap.history[i] = { ...item, text };
+                u.history[i] = { ...item, text };
+              }
             }
             historyBlocks.set(u, leaves);
           }
@@ -552,7 +626,8 @@
             if (bytes3.length !== (page.parts ? page.stored : page.size) || hex(await sha256(bytes3)) !== page.key) failPage();
             let u = JSON.parse(raw);
             if (page.parts) {
-              if (!Array.isArray(u) || u.length !== 3 || JSON.stringify(u[1]) !== JSON.stringify(page.parts) || JSON.stringify(u[2]) !== JSON.stringify(page.layout)) failPage();
+              if (!Array.isArray(u) || ![3, 4].includes(u.length) || JSON.stringify(u[1]) !== JSON.stringify(page.parts) || JSON.stringify(u[2]) !== JSON.stringify(page.layout)) failPage();
+              const revisions = historyVersions(u);
               let projectionParts = projectionBuffer(page, u[0]);
               const values = [];
               const readPiece = async (index) => {
@@ -587,6 +662,9 @@
                 for (const i of list) value += values[i];
                 return value;
               });
+              if (revisions) for (const [i, revision] of revisions.entries()) {
+                if (revision !== null) history[i] = { text: history[i], revision };
+              }
               u = { ...u[0], text, history };
               if (history.length) historyBlocks.set(u, new Map(page.parts.map(([key2], i) => [key2, values[i]])));
               const projection = projectionParts?.bytes ?? encoded(JSON.stringify({ id: u.id, name: u.name, text, notes: u.notes, revision: u.revision }));
@@ -794,17 +872,20 @@
                 if (u.text === null) return checkRow(u);
                 const snap = sample(u);
                 if (same2(samples.get(u), snap)) return saved.get(u);
-                const offload = typeof window !== "undefined" && typeof window.MaguaNative?.saveShelf === "function" && typeof Worker === "function" && snap.history.every((value) => typeof value === "string") && snap.history.reduce((n, h) => n + h.length, snap.text.length) >= 262144;
-                const split = pieces && snap.history.every((value) => typeof value === "string") && (saved.get(u)?.page.parts !== void 0 || snap.history.reduce((n, h) => n + h.length, snap.text.length) >= 262144);
+                const strings = snap.history.every((h) => typeof h === "string");
+                const valid3 = strings || pieces && snap.history.every((h) => revisionText(h) !== void 0);
+                const large = valid3 && snap.history.reduce((n, h) => n + revisionText(h).length, snap.text.length) >= 262144;
+                const offload = typeof window !== "undefined" && typeof window.MaguaNative?.saveShelf === "function" && typeof Worker === "function" && large;
+                const split = pieces && valid3 && (large || strings && saved.get(u)?.page.parts !== void 0);
                 const copy = offload || split ? Object.assign(
                   JSON.parse(JSON.stringify({ ...u, text: null, history: null })),
                   { text: snap.text, history: snap.history }
                 ) : null;
                 const prior = saved.get(u)?.page;
                 const sampleBefore = samples.get(u);
-                const known = prior?.parts && sampleBefore ? [sampleBefore.text, ...sampleBefore.history] : [];
-                const reuse = split ? snap.history.map((value) => known.indexOf(value)) : [];
-                if (split) copy.history = snap.history.map((text, n) => reuse[n] >= 0 ? "" : text);
+                const known = prior?.parts && sampleBefore ? [sampleBefore.text, ...sampleBefore.history.map(revisionText)] : [];
+                const reuse = split ? snap.history.map((value) => known.indexOf(revisionText(value))) : [];
+                if (split) copy.history = snap.history.map((h, n) => reuse[n] < 0 ? h : typeof h === "string" ? "" : { ...h, text: "" });
                 const stable = split && prior?.parts && sampleBefore ? stableEnds(u, sampleBefore.text, snap.text) : void 0;
                 jobs.push({
                   u,
@@ -883,7 +964,7 @@
               if (u.text === null) continue;
               const unit2 = copy.records[b].units[i];
               unit2.text = u.text;
-              unit2.history = u.history.slice();
+              unit2.history = u.history.map(copyRevision);
             }
             return copy;
           }
@@ -926,8 +1007,8 @@
               const copy = record(mode, r.title + " \xB7 \u526F\u672C", r.source);
               copy.units = r.units.map((u) => {
                 const next2 = unit(u.name, u.text);
-                if (!u.history.every((x) => typeof x === "string") || !u.messages.every((x) => Array.isArray(x) && x.length === 2 && x.every((t) => typeof t === "string"))) throw Error("\u5FEB\u7167\u8BB0\u5F55\u4E0D\u5B8C\u6574");
-                Object.assign(next2, { input: u.input, notes: u.notes, messages: u.messages, history: u.history.slice(0, 10) });
+                if (!u.history.every((x) => typeof x === "string" || mode === "novel" && revisionText(x) !== void 0) || !u.messages.every((x) => Array.isArray(x) && x.length === 2 && x.every((t) => typeof t === "string"))) throw Error("\u5FEB\u7167\u8BB0\u5F55\u4E0D\u5B8C\u6574");
+                Object.assign(next2, { input: u.input, notes: u.notes, messages: u.messages, history: u.history.slice(0, 10).map(revisionText) });
                 if (u.proposal !== null) {
                   if (typeof u.proposal?.text !== "string") throw Error("\u5019\u9009\u683C\u5F0F\u65E0\u6548");
                   next2.proposal = { text: u.proposal.text, external: true };
@@ -1155,24 +1236,24 @@
             }
           };
         }
-        return { id, findInChapter, textPages, shelfLimit, pageIndex, pageStorage, fitsPages, localPages, previewImport, modes: modes7, unit, record, open, baseline, eligible, change, accept, aliasReport, androidShelf, androidBase, characterCounter };
+        return { id, revisionText, findInChapter, textPages, shelfLimit, pageIndex, pageStorage, fitsPages, localPages, previewImport, modes: modes7, unit, record, open, baseline, eligible, change, accept, aliasReport, androidShelf, androidBase, characterCounter };
       })();
       if (typeof module !== "undefined") module.exports = Book2;
     }
   });
 
   // private36.mjs
-  init_transport();
+  init_home39();
   var import_book = __toESM(require_book(), 1);
 
   // ../../../../companion/account/page-editor.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/android-pages.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/native-mobile.mjs
-  init_transport();
+  init_home39();
   var modes = /* @__PURE__ */ new Set(["novel", "roleplay"]);
   var positive = (n) => Number.isSafeInteger(n) && n >= 0;
   var fault = (code) => Object.assign(Error("\u8BF7\u4FDD\u7559\u672C\u673A\u8D44\u6599\uFF0C\u91CD\u65B0\u6838\u5BF9\u8D26\u53F7\u4E0E\u5B58\u50A8\u72B6\u6001"), { code });
@@ -1335,16 +1416,16 @@
   }
 
   // ../../../../companion/account/native-phone.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/account-mobile.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/account-host.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/account-entry.mjs
-  init_transport();
+  init_home39();
   var modes2 = /* @__PURE__ */ new Set(["novel", "roleplay"]);
   var failure = (code, message) => Object.assign(new Error(message), { code });
   var stale = () => failure("ACCOUNT_CHANGED", "\u767B\u5F55\u72B6\u6001\u5DF2\u6539\u53D8\uFF0C\u8BF7\u5728\u5F53\u524D\u8D26\u53F7\u91CD\u65B0\u6253\u5F00");
@@ -1382,7 +1463,7 @@
       canRegister: !authBusy && !identity && access === "signup",
       cacheWarning: Boolean(client?.cacheWarning)
     });
-    async function probe() {
+    async function probe2() {
       if (!endpoint) return status();
       const request = ++probeId;
       let next;
@@ -1506,22 +1587,45 @@
       } catch (error) {
         if (captured !== version) throw stale();
         if (error?.code === "ACCOUNT_REAUTH_REQUIRED" || active.reauthRequired) {
-          phase = "reauth";
-          version++;
-          inFlight.clear();
-          if (device) {
-            authBusy = true;
-            try {
-              await invalidate();
-            } finally {
-              authBusy = false;
-            }
-          }
-          throw expired();
+          await requireLogin();
         }
         throw error;
       } finally {
         if (inFlight.get(mode) === lock) inFlight.delete(mode);
+      }
+    }
+    async function requireLogin() {
+      phase = "reauth";
+      version++;
+      inFlight.clear();
+      if (device) {
+        const held = authBusy;
+        authBusy = true;
+        try {
+          await invalidate();
+        } finally {
+          authBusy = held;
+        }
+      }
+      throw expired();
+    }
+    async function revokeOthers() {
+      if (phase === "reauth") throw expired();
+      if (phase !== "online" || !identity || client?.uid !== identity.uid || typeof client.revokeOthers !== "function") throw stale();
+      if (authBusy || inFlight.size) throw failure("BUSY", "\u8BF7\u5148\u5B8C\u6210\u5F53\u524D\u8D26\u53F7\u64CD\u4F5C");
+      const active = client, captured = version;
+      authBusy = true;
+      try {
+        await active.revokeOthers();
+        if (captured !== version || phase !== "online") throw stale();
+        if (active.reauthRequired) throw expired();
+        return { done: true };
+      } catch (error) {
+        if (captured !== version) throw stale();
+        if (error?.code === "ACCOUNT_REAUTH_REQUIRED" || active.reauthRequired) await requireLogin();
+        throw error;
+      } finally {
+        authBusy = false;
       }
     }
     async function leave() {
@@ -1553,14 +1657,14 @@
       client = null;
       phase = "locked";
     }
-    return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation, relock });
+    return Object.freeze({ status, probe: probe2, enter, resume, leave, revokeOthers, sync, binding, retryInvalidation, relock });
   }
 
   // ../../../../companion/account/account-host.mjs
   var changed2 = () => Object.assign(new Error("\u8D26\u53F7\u6216\u8D44\u6599\u5E93\u5DF2\u6539\u53D8"), { code: "ACCOUNT_CHANGED" });
   var modes3 = /* @__PURE__ */ new Set(["novel", "roleplay"]);
   var events = /* @__PURE__ */ new Set(["login", "online", "foreground", "manual", "saved"]);
-  function createAccountHost({ device, shelves, makeId, onSettlement, ...options }) {
+  function createAccountHost({ device, shelves, makeId, onSettlement, allowRevokeOthers = false, ...options }) {
     for (const fn of [device?.forget, device?.invalidate, shelves?.capture, makeId]) {
       if (typeof fn !== "function") throw new TypeError("\u7F3A\u5C11\u8D26\u53F7\u5B58\u50A8\u9002\u914D\u5668");
     }
@@ -1631,13 +1735,13 @@
       }
       return { state: "pending" };
     }
-    function settle(mode, uid, epoch, interrupted = false) {
+    function settle(mode, uid, epoch, interrupted2 = false) {
       const timer = setTimeout(async () => {
         if (timers.get(mode) !== timer) return;
         timers.delete(mode);
         if (epoch !== session || entry.binding()?.uid !== uid) return;
         let state;
-        const pending = start(mode, "saved", interrupted ? "merge" : "stop");
+        const pending = start(mode, "saved", interrupted2 ? "merge" : "stop");
         const drain = work.get(mode);
         try {
           state = (await pending).state;
@@ -1646,7 +1750,7 @@
           state = entry.status().phase === "reauth" ? "reauth" : "pending";
         }
         if (epoch === session && !drain?.paused && onSettlement) onSettlement({ mode, state });
-      }, interrupted ? 2500 : 1200);
+      }, interrupted2 ? 2500 : 1200);
       timer.unref?.();
       timers.set(mode, timer);
     }
@@ -1686,7 +1790,17 @@
       entry.relock();
       reset();
     }
-    return Object.freeze({ status: entry.status, probe: entry.probe, enter, resume, leave, wake, cancelPending, relock });
+    return Object.freeze({
+      status: entry.status,
+      probe: entry.probe,
+      enter,
+      resume,
+      leave,
+      wake,
+      cancelPending,
+      relock,
+      ...allowRevokeOthers === true ? { revokeOthers: entry.revokeOthers, retryInvalidation: entry.retryInvalidation } : {}
+    });
   }
 
   // ../../../../companion/account/account-mobile.mjs
@@ -1781,19 +1895,19 @@
   }
 
   // ../../../../companion/account/client.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/chapters.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/transfer.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/projection.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/friends/recovery.mjs
-  init_transport();
+  init_home39();
   var suffix = " \xB7 \u53E6\u4E00\u53F0\u8BBE\u5907";
   var same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   function key(person, room, copy) {
@@ -1884,10 +1998,10 @@
   }
 
   // ../../../../companion/friends/library.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/friends/persona.mjs
-  init_transport();
+  init_home39();
   var fields = {
     persona: ["\u89D2\u8272\u6027\u683C\u548C\u8BF4\u8BDD\u4E60\u60EF", 2400, "\u5E73\u65F6\u8BDD\u5C11\uFF0C\u719F\u4E86\u4F1A\u5F00\u73A9\u7B11\u3002\u559C\u6B22\u8BF4\u201C\u8D70\u554A\u201D\u3002"],
     identity: ["\u6211\u662F\u8C01", 120, "\u59D3\u540D\u3001\u6027\u522B\u3001\u4EE3\u8BCD\uFF0C\u6309\u9700\u586B\u5199"],
@@ -1911,12 +2025,12 @@
   }
 
   // ../../../../companion/friends/stickers.mjs
-  init_transport();
+  init_home39();
   var labels = ["\u6536\u5230\u5566", "\u62B1\u62B1", "\u7B49\u4F60\u5440", "\u7B11\u51FA\u58F0", "\u60F3\u4E00\u60F3", "\u665A\u5B89"];
   var stickers = labels.map((x) => "[\u8868\u60C5\xB7" + x + "]");
 
   // ../../../../companion/friends/growth.mjs
-  init_transport();
+  init_home39();
   var excluded = /(?:密码|口令|密钥|验证码|电话|住址|身份证|银行卡|手机号|不要记|别记|不用记|不许记|忘记|忘掉|保密|秘密|https?:|[a-z0-9_-]{16}|\d{6}|@|病历|诊断|卡号|住在|定位|邮箱|护照|支付|登录码|令牌|API\s*key|[０-９]{6})/iu;
   function appointment(line) {
     const match = line.match(/^(我们约好|我们说好|说好|约好|我们改到|改到|改成|取消|不用)(?:了)?[，, ]?((?:下周|这周|周|星期)[一二三四五六日天]|今天|明天|后天)(?:早上|中午|下午|晚上|傍晚)?[，, ]?((?:一起)?(?:去|到|在|见|喝|看|吃|写|改|聊|打|爬|逛)[\p{L}\d《》·]{1,24}?)(?:了)?$/u);
@@ -2050,10 +2164,10 @@
   }
 
   // ../../../../companion/friends/natural.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/friend-record.mjs
-  init_transport();
+  init_home39();
   function conversation(raw) {
     function expect(ok) {
       if (!ok) throw Object.assign(Error("\u804A\u5929\u526F\u672C\u4E0D\u5B8C\u6574\u6216\u8FC7\u957F"), { status: 400 });
@@ -2109,10 +2223,10 @@
   }
 
   // ../../../../companion/friends/backup.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/friends/album.mjs
-  init_transport();
+  init_home39();
   var jpeg = /^data:image\/jpeg;base64,[a-zA-Z0-9+/]+={0,2}$/;
   var valid2 = (id) => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
   function imageOK(uri) {
@@ -3128,7 +3242,7 @@
   }
 
   // ../../../../companion/account/sync.mjs
-  init_transport();
+  init_home39();
   var roleplaySync = 2;
   var differs = (a, b) => JSON.stringify(a) !== JSON.stringify(b);
   function checkWithdrawals(previous, hashes) {
@@ -3189,21 +3303,21 @@
     const body = { action, token, mode, base: base.rev };
     let reply, priorIndex, legacy;
     if (split && dirty) {
-      const probe = await post({ ...body, inspect: true });
-      if (!Number.isSafeInteger(probe.rev) || probe.rev < base.rev) throw Error("\u7248\u672C\u5F02\u5E38\uFF0C\u539F\u7A3F\u5DF2\u4FDD\u7559");
-      if (probe.rev === base.rev) {
-        priorIndex = probe;
-        if (reuse && probe.novelSync !== 2) return { need: Object.keys(reuse) };
-        if (probe.rev > 0 && probe.novelSync === 1) {
-          const previous = await unseal(mode, probe.rev, probe.data);
+      const probe2 = await post({ ...body, inspect: true });
+      if (!Number.isSafeInteger(probe2.rev) || probe2.rev < base.rev) throw Error("\u7248\u672C\u5F02\u5E38\uFF0C\u539F\u7A3F\u5DF2\u4FDD\u7559");
+      if (probe2.rev === base.rev) {
+        priorIndex = probe2;
+        if (reuse && probe2.novelSync !== 2) return { need: Object.keys(reuse) };
+        if (probe2.rev > 0 && probe2.novelSync === 1) {
+          const previous = await unseal(mode, probe2.rev, probe2.data);
           legacy = project(restore(db, previous, makeId, false));
           const prior2 = await fingerprints(legacy);
           if (Object.keys(prior2).some((k) => prior2[k] !== base.hashes[k]))
             throw Error("\u65E7\u4E66\u67B6\u7248\u672C\u4E0E\u672C\u673A\u8BB0\u5F55\u4E0D\u7B26\uFF0C\u539F\u7A3F\u5DF2\u4FDD\u7559");
         }
       } else {
-        if (!probe.data) throw Error("\u7AE0\u8282\u6E05\u5355\u7F3A\u5931\uFF0C\u539F\u7A3F\u5DF2\u4FDD\u7559");
-        reply = probe;
+        if (!probe2.data) throw Error("\u7AE0\u8282\u6E05\u5355\u7F3A\u5931\uFF0C\u539F\u7A3F\u5DF2\u4FDD\u7559");
+        reply = probe2;
       }
     }
     if (chat && dirty && base.rev > 0 && checkWithdrawals(base.hashes, hashes)) {
@@ -3220,9 +3334,9 @@
       } else reply = prior2;
     }
     if (!reply && !split && dirty && tags.length) {
-      const probe = await post(body);
-      if (probe.data) reply = probe;
-      else if (probe.rev !== base.rev) throw Error("\u670D\u52A1\u8FD4\u56DE\u7248\u672C\u9519\u8BEF");
+      const probe2 = await post(body);
+      if (probe2.data) reply = probe2;
+      else if (probe2.rev !== base.rev) throw Error("\u670D\u52A1\u8FD4\u56DE\u7248\u672C\u9519\u8BEF");
     }
     if (!reply) {
       if (dirty) {
@@ -3298,7 +3412,7 @@
   }
 
   // ../../../../companion/account/ticket.mjs
-  init_transport();
+  init_home39();
   function store(key2, record, expectedCipher) {
     return new Promise((resolve, reject) => {
       const open = indexedDB.open("magua-local-unlock", 1);
@@ -3342,7 +3456,7 @@
   // ../../../../companion/account/client.mjs
   var pack = (mode, rev, uid) => bytes(JSON.stringify(["magua-1", uid, mode, rev]));
   async function availability(url) {
-    const response = await fetch(url, {
+    const response = await fetch2(url, {
       method: "POST",
       credentials: "omit",
       redirect: "error",
@@ -3366,7 +3480,7 @@
     };
     const attempts = /* @__PURE__ */ new Map();
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
-    const interrupted = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
+    const interrupted2 = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
     function readOnly(fields2) {
       if (!fields2.token || fields2.mode !== "novel" || !Number.isSafeInteger(fields2.base) || fields2.base < 0) return false;
       const keys2 = ["token", "action", "mode", "base", "large", "pages", "delta"];
@@ -3392,12 +3506,12 @@
       if (expired2 && fields2.token) throw reauth();
       const recoverable = fields2.token && (fields2.mode === "novel" || fields2.mode === "roleplay");
       const lost = (error) => {
-        if (recoverable && (error instanceof TypeError || error?.name === "TimeoutError")) throw interrupted();
+        if (recoverable && (error instanceof TypeError || error?.name === "TimeoutError")) throw interrupted2();
         throw error;
       };
       const body = JSON.stringify(fields2);
       const signal = AbortSignal.timeout(2e4);
-      const send = () => fetch(url, {
+      const send = () => fetch2(url, {
         method: "POST",
         credentials: "omit",
         redirect: "error",
@@ -3413,11 +3527,11 @@
         if (!read || !transient(error) || signal.aborted || expired2 || !canRead()) return lost(error);
         await new Promise((done) => setTimeout(done, 220));
         if (expired2 || !canRead()) throw Object.assign(Error("\u540C\u6B65\u5DF2\u6682\u505C"), { code: "ACCOUNT_CHANGED" });
-        if (signal.aborted) throw interrupted();
+        if (signal.aborted) throw interrupted2();
         try {
           return await send();
         } catch (next) {
-          if (transient(next)) throw Object.assign(interrupted(), { code: "READ_UNCONFIRMED" });
+          if (transient(next)) throw Object.assign(interrupted2(), { code: "READ_UNCONFIRMED" });
           throw next;
         }
       };
@@ -3453,7 +3567,7 @@
       if (fields2.action === "syncRoleplay" && [400, 426].includes(response.status)) {
         throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
       }
-      if (recoverable && [408, 502, 503, 504].includes(response.status) && !response.headers?.has("Retry-After")) throw interrupted();
+      if (recoverable && [408, 502, 503, 504].includes(response.status) && !response.headers?.has("Retry-After")) throw interrupted2();
       if (!response.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
       return response.json().catch(lost);
     };
@@ -3575,7 +3689,7 @@
   }
 
   // ../../../../companion/account/mobile-session-store.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/native-phone.mjs
   var modes4 = /* @__PURE__ */ new Set(["novel", "roleplay"]);
@@ -3727,7 +3841,15 @@
       } else if (op === "replace" && result === "ok") stamp = sign(JSON.parse(args.text));
       return result;
     }
-    const phone = await makePhone({ endpoint, send: accountIO, Book: Book2, onSettlement });
+    let observe;
+    const phone = await makePhone({ endpoint, send: accountIO, Book: Book2, onSettlement(event) {
+      if (active && !changing && current?.grant.has(event.mode)) observe?.(event.mode, event.state);
+      onSettlement?.(event);
+    } });
+    function observeSettlement(listener) {
+      if (observe || typeof listener !== "function") throw changed4();
+      observe = listener;
+    }
     async function transition(work) {
       if (changing) throw changed4();
       changing = true;
@@ -3773,7 +3895,7 @@
       if (!active) epoch++;
       return phone.lifecycle(active, { deferSync: deferSync === true });
     }
-    async function capture(mode) {
+    async function capture(mode, { verifyReceipt = false } = {}) {
       const start = epoch, authority = current;
       const allowed2 = (m) => {
         const status = phone.status();
@@ -3794,7 +3916,12 @@
       const view = await local.shelves.capture(authority.owner, mode, authority.revision);
       const generation = view.db.generation;
       const retained = Object.fromEntries(reserved.filter((k) => Object.hasOwn(view.db, k)).map((k) => [k, view.db[k]]));
-      const hasPending = !!(await view.journal.load() || retained.pendingUpload);
+      let hasPending = !!(await view.journal.load() || retained.pendingUpload);
+      const receipt = retained.online;
+      if (verifyReceipt && hasPending && Number.isSafeInteger(receipt?.rev) && receipt.rev > 0 && receipt.hashes) {
+        const hashes = await fingerprints(project(view.db), retained.reuse);
+        hasPending = JSON.stringify(hashes) !== JSON.stringify(receipt.hashes);
+      }
       const db = structuredClone(view.db);
       for (const field of reserved) delete db[field];
       guard();
@@ -3810,14 +3937,14 @@
         return ok;
       } });
     }
-    return Object.freeze({ host: Object.freeze({ ...phone, enter, leave, lifecycle }), capture });
+    return Object.freeze({ host: Object.freeze({ ...phone, enter, leave, lifecycle }), capture, observeSettlement });
   }
 
   // ../../../../companion/account/writing-session.mjs
-  init_transport();
+  init_home39();
 
   // ../../../../companion/account/device-sync.mjs
-  init_transport();
+  init_home39();
   var allowed = /* @__PURE__ */ new Set(["novel", "roleplay"]);
   var outcomes = /* @__PURE__ */ new Set(["waiting", "updated", "current", "conflict", "load-chapters", "pending", "reauth", "offline", "paused", "locked", "disabled", "restart", "guest"]);
   var fail2 = (code) => {
@@ -4016,6 +4143,9 @@
   function fail3(code) {
     throw Object.assign(Error("\u8BF7\u4FDD\u7559\u5F53\u524D\u8F93\u5165\uFF0C\u6838\u5BF9\u8D26\u53F7\u4E0E\u672C\u673A\u7248\u672C"), { code });
   }
+  function interrupted(error) {
+    return ["READ_UNCONFIRMED", "SYNC_INTERRUPTED", "TIMEOUT", "ETIMEDOUT"].includes(error?.code) || error?.name === "TimeoutError" || error instanceof TypeError && !error.code;
+  }
   function matches(a, b, root = true) {
     if (Object.is(a, b)) return true;
     if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
@@ -4027,7 +4157,12 @@
     if (typeof editor.capture !== "function" || typeof editor.host.lifecycle !== "function") fail3("INVALID_HOST");
     let mounted, changing = false, active = true, epoch = 0, drain;
     let saved = 0, started = 0;
-    let results = {};
+    let results = {}, resuming;
+    editor.observeSettlement?.((mode, state) => {
+      if (!active || changing || mounted || drain || resuming || results[mode] !== "pending") return;
+      const info = api.status();
+      if (info.phase === "online" && info.spaces.includes(mode) && ["current", "updated", "conflict", "load-chapters"].includes(state)) results[mode] = state;
+    });
     function status() {
       const { phase, spaces, canRegister } = api.status();
       return { phase, spaces, canRegister, results: { ...results } };
@@ -4036,6 +4171,7 @@
       if (changing || mounted || !active) fail3("BUSY");
       changing = true;
       try {
+        if (resuming) await resuming;
         if (drain) await drain;
         if (!active) fail3("BUSY");
         return await fn();
@@ -4066,12 +4202,36 @@
       }
       started = saved;
       const task = api.wake(mode, reason).then(({ state }) => {
-        if (at === epoch) results[mode] = started !== saved && ["updated", "current"].includes(state) ? "pending" : state;
+        if (at === epoch && !mounted?.uncertain) {
+          const success = ["updated", "current", "conflict"].includes(state);
+          results[mode] = success && (mounted || started !== saved) ? "pending" : state;
+        }
         return state;
       }).finally(() => {
         if (drain === task) drain = null;
       });
       drain = task;
+      return task;
+    }
+    function resumePending() {
+      if (resuming) return resuming;
+      if (!active || changing || mounted || drain) return Promise.resolve(status());
+      const stamp = epoch;
+      const current = () => active && stamp === epoch && !mounted && api.status().phase === "online";
+      const task = Promise.resolve().then(async () => {
+        for (const mode of api.status().spaces) {
+          if (!current() || changing) break;
+          if (results[mode] !== "pending") continue;
+          const { state } = await api.wake(mode, "manual");
+          if (!current() || !api.status().spaces.includes(mode)) break;
+          if (state === "stale") break;
+          results[mode] = state;
+        }
+        return status();
+      }).finally(() => {
+        if (resuming === task) resuming = void 0;
+      });
+      resuming = task;
       return task;
     }
     async function refresh(reason = "manual") {
@@ -4116,6 +4276,14 @@
           results[mode] = "changed";
           fail3("SHELF_CHANGED");
         }
+        function accepted(base) {
+          slot2.uncertain = null;
+          slot2.base = base;
+          slot2.generation++;
+          saved++;
+          results[mode] = api.status().phase === "offline" ? "offline" : "pending";
+          return true;
+        }
         async function save(value) {
           check3();
           if (slot2.busy) fail3("BUSY");
@@ -4133,46 +4301,71 @@
             guard();
             const seen = v.db.generation;
             if (slot2.uncertain && seen === slot2.uncertain.generation + 1 && matches(v.db, slot2.uncertain)) {
-              if (matches(v.db, snapshot2)) {
-                slot2.uncertain = null;
-                slot2.base = v.db;
-                slot2.generation++;
-                saved++;
-                results[mode] = api.status().phase === "offline" ? "offline" : "pending";
-                return true;
-              }
+              if (matches(v.db, snapshot2)) return accepted(v.db);
             } else if (seen !== slot2.base.generation && !matches(v.db, slot2.base)) changed5();
             snapshot2.generation = seen;
+            results[mode] = "unconfirmed";
             slot2.uncertain = snapshot2;
-            if (await v.edit(snapshot2) !== true) changed5();
+            try {
+              if (await v.edit(snapshot2) !== true) changed5();
+            } catch (error) {
+              if (!interrupted(error) && !["COMMIT_UNCONFIRMED", "DEVICE_STORE_UNAVAILABLE"].includes(error?.code)) throw error;
+              guard();
+              const proof = await editor.capture(mode);
+              guard();
+              if (proof.db.generation === seen + 1 && matches(proof.db, snapshot2)) {
+                slot2.view = proof;
+                return accepted(proof.db);
+              }
+              if (proof.db.generation !== seen || !matches(proof.db, slot2.base)) changed5();
+              throw error;
+            }
             guard();
-            slot2.uncertain = null;
-            slot2.base = { ...snapshot2, generation: seen + 1 };
-            slot2.generation++;
-            saved++;
-            results[mode] = api.status().phase === "offline" ? "offline" : "pending";
-            return true;
+            return accepted({ ...snapshot2, generation: seen + 1 });
           } finally {
             slot2.busy = false;
           }
         }
-        async function reconcile(reason) {
+        let observation, checking;
+        function reconcile(reason) {
+          if (checking && checking.stamp === epoch && checking.before === saved) return checking.task;
+          const job = { stamp: epoch, before: saved };
+          checking = job;
+          job.task = settle(reason, job).finally(() => {
+            if (checking === job) checking = null;
+          });
+          return job.task;
+        }
+        async function settle(reason, { stamp, before }) {
           check3();
           if (slot2.busy || slot2.uncertain) return "waiting";
           if (api.status().phase !== "online") return "offline";
           slot2.view = null;
-          const before = saved, stamp = epoch;
-          const state = await wake(mode, reason);
           const idle = () => active && slot2 === mounted && stamp === epoch && before === saved && !slot2.busy && !slot2.uncertain;
-          if (!idle() || !["updated", "current", "conflict"].includes(state)) return state;
+          const retry = observation?.stamp === stamp && observation.before === before;
+          const state = retry ? observation.state : await wake(mode, reason);
+          if (!idle()) return "waiting";
+          if (!["updated", "current", "conflict"].includes(state)) return state;
           results[mode] = "pending";
-          const fresh = await editor.capture(mode);
-          if (!idle()) return state;
+          observation = { stamp, before, state };
+          let fresh;
+          try {
+            fresh = await editor.capture(mode, { verifyReceipt: true });
+          } catch (error) {
+            if (!idle()) return "waiting";
+            if (interrupted(error)) fail3("READ_UNCONFIRMED");
+            throw error;
+          }
+          if (!idle()) return "waiting";
+          check3();
+          if (api.status().phase !== "online") return "offline";
+          observation = null;
           if (fresh.db.generation !== slot2.base.generation && !matches(fresh.db, slot2.base)) {
             slot2.stale = true;
             results[mode] = "changed";
             return "changed";
           }
+          if (fresh.hasPending) return "pending";
           slot2.view = fresh;
           results[mode] = state;
           return state;
@@ -4208,13 +4401,14 @@
       enter,
       open,
       refresh,
+      resumePending,
       leave,
       lifecycle
     });
   }
 
   // writing-port.mjs
-  init_transport();
+  init_home39();
   function bindWritingPort(session) {
     let view, key2, active = true;
     const allowedErrors = /* @__PURE__ */ new Set([
@@ -4239,6 +4433,9 @@
           return session.status();
         case "probe":
           return session.probe();
+        case "resumePending":
+          if (value !== null || view) reject();
+          return session.resumePending();
         case "refresh":
           if (value != null && !["online", "manual"].includes(value)) reject();
           return session.refresh(value);
