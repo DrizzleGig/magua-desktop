@@ -4,8 +4,8 @@ try {
   const $ = selector => document.querySelector(selector)
   const button = name => $('[data-do="'+name+'"]')
   const pause = () => new Promise(done=>setTimeout(done,70))
-  async function wait(read) {
-    for (let i=0;i<650;i++) {
+  async function wait(read, polls=650) {
+    for (let i=0;i<polls;i++) {
       if (read()) return
       await pause()
     }
@@ -172,7 +172,10 @@ try {
     await tap('phone:more')
     phase='cursor-share'
     await tap('phone:sharePosition')
-    await wait(()=>!$('#sheet[open]')&&$('#status').textContent==='已同步')
+    // A pair of 15 s shelf reads can time out twice, with backoff, before
+    // the device can confirm the cursor. Observe recovery without another tap.
+    // Keep the exact peer checks below and fail closed on a persistent outage.
+    await wait(()=>!$('#sheet[open]')&&$('#status').textContent==='已同步',1300)
     phase='cursor-readback'
     for(let i=0;i<12;i++){
       const update=await peer.sync(base,Book.id)
