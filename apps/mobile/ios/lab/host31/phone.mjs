@@ -48,7 +48,6 @@ export async function openIPhone31(send) {
       load:()=>io('proofRead'),
       async save(text){if(await io('proofWrite',{text,base:generation})!=='ok')fail('STORAGE')}
     },
-    apply:()=>fail('NATIVE_REQUIRED'),
     async commitNative(change){
       if(!ready||!enabled.has(mode)||change.owner!==owner||change.mode!==mode||
          change.generation!==generation||change.next.mode!==mode)fail()
@@ -101,6 +100,9 @@ export async function openIPhone31(send) {
         for(const mode of enabled)host.cancelPending(mode)
         return {state:'paused'}
       }
+      // A failed Keychain write after a 401 still needs a foreground wake.
+      // The reauth path only drains invalidation. It must never open a shelf.
+      if(host.status().phase==='reauth')return host.wake('novel','foreground')
       if(!ready||host.status().phase!=='online')return {state:status().phase}
       // Refresh only the spaces explicitly opted into after login.
       const states=await Promise.all([...enabled].map(mode=>this.wake(mode,'foreground')))
@@ -135,6 +137,7 @@ export async function openIPhone31(send) {
     async wake(mode,reason){
       if(!modes.has(mode))fail()
       if(!foreground)return {state:'paused'}
+      if(host.status().phase==='reauth'&&reason==='manual')return host.wake(mode,reason)
       if(!ready||!enabled.has(mode))return {state:ready?'disabled':status().phase}
       try{
         const {state}=await host.wake(mode,reason)

@@ -10,13 +10,22 @@
     let reply;
     try {
       reply = await send();
+      if (window.maguaLoseChatAck === true && reply.status === 200 && window.webkit.messageHandlers.magua31) {
+        const fields2 = JSON.parse(request.body);
+        if (fields2.action === "syncRoleplay" && fields2.data) {
+          window.maguaLoseChatAck = "withheld";
+          throw Error("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+        }
+      }
       if (window.maguaHoldOnePeerRead === true && reply.status === 200 && isShelfRead(request.body)) {
         window.maguaHoldOnePeerRead = "withheld";
         throw Error("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
       }
     } catch (error) {
       request.signal.throwIfAborted();
-      if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528" || !isShelfRead(request.body)) throw error;
+      if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528") throw error;
+      if (window.webkit.messageHandlers.magua31) throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+      if (!isShelfRead(request.body)) throw error;
       await new Promise((done) => setTimeout(done, 220));
       request.signal.throwIfAborted();
       reply = await send();
@@ -1567,7 +1576,7 @@
           };
           tx.oncomplete = () => {
             db.close();
-            resolve(conditional ? void 0 : request.result);
+            resolve(conditional ? request.result?.cipher === expectedCipher : request.result);
           };
           tx.onabort = tx.onerror = () => {
             db.close();
@@ -1605,12 +1614,18 @@
     const discardShortcut = async () => {
       if (!cache2) return;
       if (cache2 !== localTicket) return cache2(accountKey, null);
-      if (ownCipher) await cache2(accountKey, null, ownCipher);
+      return ownCipher ? cache2(accountKey, null, ownCipher) : false;
     };
     const attempts = /* @__PURE__ */ new Map();
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
+    const interrupted = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
     const post = async (fields2) => {
       if (expired && fields2.token) throw reauth();
+      const recoverable = fields2.token && (fields2.mode === "novel" || fields2.mode === "roleplay");
+      const lost = (error) => {
+        if (recoverable && (error instanceof TypeError || error?.name === "TimeoutError")) throw interrupted();
+        throw error;
+      };
       const response = await fetch(url, {
         method: "POST",
         credentials: "omit",
@@ -1619,7 +1634,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(fields2),
         signal: AbortSignal.timeout(2e4)
-      });
+      }).catch(lost);
       if (fields2.token && response.status === 401) {
         expired = true;
         attempts.clear();
@@ -1644,8 +1659,9 @@
       if (fields2.action === "syncRoleplay" && [400, 426].includes(response.status)) {
         throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
       }
+      if (recoverable && [408, 502, 503, 504].includes(response.status) && !response.headers?.has("Retry-After")) throw interrupted();
       if (!response.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
-      return response.json();
+      return response.json().catch(lost);
     };
     name = name.trim().toLowerCase();
     if (!/^[a-z0-9_]{4,32}$/.test(name) || password.length < 12 || password.length > 128) throw Error("\u8D26\u53F7\u9700 4 \u81F3 32 \u4F4D\u82F1\u6587\u3001\u6570\u5B57\u6216\u4E0B\u5212\u7EBF\uFF0C\u5BC6\u7801\u9700 12 \u81F3 128 \u4F4D");
@@ -1728,11 +1744,13 @@
       async revokeOthers() {
         await post({ action: "revokeOthers", token });
       },
-      async logout() {
+      async logout({ preserveTransfer = false } = {}) {
         const removal = discardShortcut();
-        const revoked = post({ action: "logout", token }).catch(() => null);
-        if (large) await clearTransfer(localBlocks);
-        await removal;
+        const revoked = offline ? null : post({ action: "logout", token }).catch(() => null);
+        expired = true;
+        attempts.clear();
+        const removed = await removal;
+        if (large && !preserveTransfer && removed !== false) await clearTransfer(localBlocks);
         return revoked;
       },
       async sync(db, makeId, journal) {

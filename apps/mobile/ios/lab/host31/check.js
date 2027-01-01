@@ -38,7 +38,22 @@ try{
     }}
     mark='first-save'
     expect(await io(row,'save',JSON.stringify(data),0)==='ok','first-save')
-    expect((await wake()).state==='updated','first-upload')
+    window.maguaLoseChatAck=true
+    mark='first-upload'
+    const started=Date.now()
+    expect((await wake()).error==='SYNC_INTERRUPTED'&&window.maguaLoseChatAck==='withheld','ack-not-lost')
+    delete window.maguaLoseChatAck
+    // No second wake: the account host must reconcile the committed write by
+    // itself and advance the local generation without duplicating the message.
+    mark='auto-settlement'
+    let saved
+    for(let i=0;i<180;i++){
+      await new Promise(resolve=>setTimeout(resolve,300))
+      saved=JSON.parse(await io(row,'load'))
+      if(saved?.online?.rev===1)break
+    }
+    expect(Date.now()-started>=2300&&saved?.online?.rev===1&&saved.generation===2,'settlement')
+    expect(saved.friends.rooms[person].messages.length===1,'duplicate-message')
     await verifyPrivate(row)
   }else if(step==='unlocked'){
     expect(state.phase==='locked','locked')

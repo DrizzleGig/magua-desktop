@@ -17,7 +17,7 @@ window.iphone31=async function(action,input={}){
       case 'wake':return await host.wake(input.mode,input.reason)
     }
   }catch(e){
-    const safe=['RECOVERY_PENDING','DEVICE_STORE_UNAVAILABLE','LOCAL_ONLY','OTHER_ACCOUNT','ACCOUNT_CHANGED','ACCOUNT_REAUTH_REQUIRED','BUSY','STORAGE']
+    const safe=['SYNC_INTERRUPTED','RECOVERY_PENDING','DEVICE_STORE_UNAVAILABLE','LOCAL_ONLY','OTHER_ACCOUNT','ACCOUNT_CHANGED','ACCOUNT_REAUTH_REQUIRED','BUSY','STORAGE']
     return {error:safe.includes(e?.code)?e.code:'CHECK_ACCOUNT_OR_STORAGE'}
   }
   return {error:'INVALID_ACTION'}

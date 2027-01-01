@@ -15,6 +15,21 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
   let client = null, version = 0, phase = identity ? previous.reauth ? 'reauth' : 'locked' : 'guest'
   let authBusy = false, probeId = 0, access = endpoint ? 'unchecked' : 'local-only'
   const inFlight = new Map()
+  // A locked keychain may reject the first write after a 401. Never upload
+  // while waiting for the device to make local storage available again.
+  let pendingInvalidation = false, retrying
+  async function invalidate() {
+    pendingInvalidation = true
+    await device.invalidate({...identity})
+    pendingInvalidation = false
+  }
+  function retryInvalidation() {
+    if (retrying) return retrying
+    if (!pendingInvalidation || phase !== 'reauth' || authBusy) return Promise.resolve()
+    authBusy = true
+    retrying = invalidate().finally(() => { authBusy = false; retrying = undefined })
+    return retrying
+  }
   const status = () => Object.freeze({
     phase, access, id: identity?.id ?? null, localAvailable: true,
     canRegister: !authBusy && !identity && access === 'signup',
@@ -37,6 +52,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
     version++
     inFlight.clear()
     client = active
+    pendingInvalidation = false
     identity = { uid: active.uid, id: active.id }
     phase = active.offline ? 'offline' : 'online'
     return status()
@@ -54,7 +70,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
           !ticket.deviceKey || !ticket.token) throw stale()
       if (ticket.until <= Date.now()) {
         phase = 'reauth'
-        await device.invalidate({...identity})
+        await invalidate()
         throw expired()
       }
       const active = await login(endpoint, identity.id, '', false, {
@@ -88,13 +104,18 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
   // The host, never a model, supplies a shelf bound to the signed-in uid.
   // 'apply' is a synchronous compare-and-swap in the host. A changed generation
   // leaves the new local edit intact for the next merge.
+  // A native bridge instead supplies commitNative. The host transaction must
+  // compare the account, device revision, space and shelf generation on disk.
   async function sync({ owner, db, makeId, journal, apply, commitNative }) {
     if (phase === 'reauth') throw expired()
     if (!client || owner !== client.uid || !modes.has(db?.mode)) throw stale()
     if (authBusy || inFlight.has(db.mode)) throw failure('BUSY', '此空间正在同步')
     if (phase === 'offline') return { state: 'offline' }
     const active = client, captured = version, mode = db.mode, generation = db.generation
-    if (!Number.isSafeInteger(generation) || generation < 0 || typeof apply !== 'function') throw stale()
+    const native = commitNative !== undefined
+    if (!Number.isSafeInteger(generation) || generation < 0 ||
+        (native ? typeof commitNative !== 'function' || apply !== undefined :
+          typeof apply !== 'function' || apply.constructor?.name === 'AsyncFunction')) throw stale()
     const lock = Symbol(mode)
     inFlight.set(mode, lock)
     try {
@@ -116,12 +137,17 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
       if (result.need) return { state: 'load-chapters', need: result.need }
       if (result.next?.mode !== mode) throw stale()
       const change = { owner, mode, generation, next: result.next }
-      // iPhone only. Keep the ordinary synchronous contract. Never accept a
-      // Promise as a receipt, and check the session again after the native CAS.
       guard()
-      const committed = commitNative ? await commitNative(change) : apply(change)
+      const receipt = native ? await commitNative(change) : apply(change)
       guard()
-      if (committed !== true) return { state: 'local-changed' }
+      if (!native && typeof receipt?.then === 'function') {
+        // An accidental asynchronous write has an unknown result. Do not retry it.
+        Promise.resolve(receipt).catch(()=>{})
+        throw failure('COMMIT_UNCONFIRMED','本机保存尚未确认，请核对原稿')
+      }
+      if (receipt === false) return { state: 'local-changed' }
+      if (receipt !== true) throw failure('COMMIT_UNCONFIRMED','本机保存尚未确认，请核对原稿')
+      if (native && (db.generation !== generation || db.mode !== mode)) return { state: 'local-changed' }
       return { state: result.conflict ? 'conflict' : result.retry ? 'retry' : 'updated' }
     } catch (error) {
       if (captured !== version) throw stale()
@@ -131,7 +157,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
         inFlight.clear()
         if (device) {
           authBusy = true
-          try { await device.invalidate({...identity}) } finally { authBusy = false }
+          try { await invalidate() } finally { authBusy = false }
         }
         throw expired()
       }
@@ -154,11 +180,12 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
       }
       if (old) await old.logout()
       client = identity = null
+      pendingInvalidation = false
       phase = 'guest'
     } finally { authBusy = false }
     return status()
   }
   // Host-internal only. Never expose the UID, token or storage handle to content.
   const binding = () => client && ['online','offline'].includes(phase) ? { uid: client.uid, id: client.id } : null
-  return Object.freeze({ status, probe, enter, resume, leave, sync, binding })
+  return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation })
 }

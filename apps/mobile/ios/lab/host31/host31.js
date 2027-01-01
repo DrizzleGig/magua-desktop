@@ -48,13 +48,22 @@
     let reply;
     try {
       reply = await send();
+      if (window.maguaLoseChatAck === true && reply.status === 200 && window.webkit.messageHandlers.magua31) {
+        const fields2 = JSON.parse(request.body);
+        if (fields2.action === "syncRoleplay" && fields2.data) {
+          window.maguaLoseChatAck = "withheld";
+          throw Error("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+        }
+      }
       if (window.maguaHoldOnePeerRead === true && reply.status === 200 && isShelfRead(request.body)) {
         window.maguaHoldOnePeerRead = "withheld";
         throw Error("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
       }
     } catch (error) {
       request.signal.throwIfAborted();
-      if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528" || !isShelfRead(request.body)) throw error;
+      if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528") throw error;
+      if (window.webkit.messageHandlers.magua31) throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+      if (!isShelfRead(request.body)) throw error;
       await new Promise((done) => setTimeout(done, 220));
       request.signal.throwIfAborted();
       reply = await send();
@@ -1176,6 +1185,22 @@
     let client = null, version = 0, phase = identity ? previous.reauth ? "reauth" : "locked" : "guest";
     let authBusy = false, probeId = 0, access = endpoint ? "unchecked" : "local-only";
     const inFlight = /* @__PURE__ */ new Map();
+    let pendingInvalidation = false, retrying;
+    async function invalidate() {
+      pendingInvalidation = true;
+      await device.invalidate({ ...identity });
+      pendingInvalidation = false;
+    }
+    function retryInvalidation() {
+      if (retrying) return retrying;
+      if (!pendingInvalidation || phase !== "reauth" || authBusy) return Promise.resolve();
+      authBusy = true;
+      retrying = invalidate().finally(() => {
+        authBusy = false;
+        retrying = void 0;
+      });
+      return retrying;
+    }
     const status = () => Object.freeze({
       phase,
       access,
@@ -1202,6 +1227,7 @@
       version++;
       inFlight.clear();
       client = active;
+      pendingInvalidation = false;
       identity = { uid: active.uid, id: active.id };
       phase = active.offline ? "offline" : "online";
       return status();
@@ -1216,7 +1242,7 @@
         if (!ticket || ticket.uid !== identity.uid || ticket.name !== identity.id || ticket.url !== endpoint || !Number.isSafeInteger(ticket.until) || !ticket.deviceKey || !ticket.token) throw stale();
         if (ticket.until <= Date.now()) {
           phase = "reauth";
-          await device.invalidate({ ...identity });
+          await invalidate();
           throw expired();
         }
         const active = await login2(endpoint, identity.id, "", false, {
@@ -1263,7 +1289,8 @@
       if (authBusy || inFlight.has(db.mode)) throw failure("BUSY", "\u6B64\u7A7A\u95F4\u6B63\u5728\u540C\u6B65");
       if (phase === "offline") return { state: "offline" };
       const active = client, captured = version, mode = db.mode, generation = db.generation;
-      if (!Number.isSafeInteger(generation) || generation < 0 || typeof apply !== "function") throw stale();
+      const native = commitNative !== void 0;
+      if (!Number.isSafeInteger(generation) || generation < 0 || (native ? typeof commitNative !== "function" || apply !== void 0 : typeof apply !== "function" || apply.constructor?.name === "AsyncFunction")) throw stale();
       const lock = Symbol(mode);
       inFlight.set(mode, lock);
       try {
@@ -1290,9 +1317,16 @@
         if (result.next?.mode !== mode) throw stale();
         const change = { owner, mode, generation, next: result.next };
         guard();
-        const committed = commitNative ? await commitNative(change) : apply(change);
+        const receipt = native ? await commitNative(change) : apply(change);
         guard();
-        if (committed !== true) return { state: "local-changed" };
+        if (!native && typeof receipt?.then === "function") {
+          Promise.resolve(receipt).catch(() => {
+          });
+          throw failure("COMMIT_UNCONFIRMED", "\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F");
+        }
+        if (receipt === false) return { state: "local-changed" };
+        if (receipt !== true) throw failure("COMMIT_UNCONFIRMED", "\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F");
+        if (native && (db.generation !== generation || db.mode !== mode)) return { state: "local-changed" };
         return { state: result.conflict ? "conflict" : result.retry ? "retry" : "updated" };
       } catch (error) {
         if (captured !== version) throw stale();
@@ -1303,7 +1337,7 @@
           if (device) {
             authBusy = true;
             try {
-              await device.invalidate({ ...identity });
+              await invalidate();
             } finally {
               authBusy = false;
             }
@@ -1329,6 +1363,7 @@
         }
         if (old) await old.logout();
         client = identity = null;
+        pendingInvalidation = false;
         phase = "guest";
       } finally {
         authBusy = false;
@@ -1336,7 +1371,7 @@
       return status();
     }
     const binding = () => client && ["online", "offline"].includes(phase) ? { uid: client.uid, id: client.id } : null;
-    return Object.freeze({ status, probe, enter, resume, leave, sync, binding });
+    return Object.freeze({ status, probe, enter, resume, leave, sync, binding, retryInvalidation });
   }
 
   // account-host.mjs
@@ -1351,13 +1386,18 @@
     const work = /* @__PURE__ */ new Map();
     const timers = /* @__PURE__ */ new Map();
     let session = 0;
-    function cancelPending(mode) {
+    function clearTimer(mode) {
       clearTimeout(timers.get(mode));
       timers.delete(mode);
     }
+    function cancelPending(mode) {
+      clearTimer(mode);
+      const active = work.get(mode);
+      if (active) active.paused = true;
+    }
     function reset() {
       session++;
-      for (const mode of timers.keys()) cancelPending(mode);
+      for (const mode of timers.keys()) clearTimer(mode);
       work.clear();
     }
     async function enter(input) {
@@ -1381,63 +1421,81 @@
         batch.again = false;
         if (!current()) throw changed();
         const view = await shelves.capture(uid, mode);
-        if (!current() || view?.owner !== uid || view.db?.mode !== mode || typeof view.apply !== "function" || typeof view.journal?.load !== "function" || typeof view.journal?.save !== "function") throw changed();
+        if (batch.paused && current()) return { state: "pending" };
+        if (!current() || view?.owner !== uid || view.db?.mode !== mode || typeof view.journal?.load !== "function" || typeof view.journal?.save !== "function") throw changed();
+        const native = view.commitNative !== void 0;
+        if (native ? typeof view.commitNative !== "function" || view.apply !== void 0 : typeof view.apply !== "function" || view.apply.constructor?.name === "AsyncFunction") throw changed();
+        const commit = (native ? view.commitNative : view.apply).bind(view);
         const outcome = await entry.sync({
           owner: uid,
           db: view.db,
           makeId,
           journal: view.journal,
-          apply: (change) => current() && view.apply(change),
-          commitNative: view.commitNative && ((change) => current() && view.commitNative(change))
+          [native ? "commitNative" : "apply"]: (change) => {
+            if (!current()) throw changed();
+            return commit(change);
+          }
         });
+        if (shelves.checkCurrent) await shelves.checkCurrent(uid, mode);
         if (!current()) throw changed();
         if (outcome.state === "load-chapters" || outcome.state === "conflict") return outcome;
         const retry = batch.again || ["retry", "local-changed"].includes(outcome.state);
         if (!retry) return outcome;
+        if (batch.paused) return { state: "pending" };
       }
       return { state: "pending" };
     }
-    function settle(mode, uid, epoch) {
+    function settle(mode, uid, epoch, interrupted = false) {
       const timer = setTimeout(async () => {
         if (timers.get(mode) !== timer) return;
         timers.delete(mode);
         if (epoch !== session || entry.binding()?.uid !== uid) return;
         let state;
+        const pending = start(mode, "saved", interrupted ? "merge" : "stop");
+        const drain = work.get(mode);
         try {
-          state = (await start(mode, "saved", false)).state;
+          state = (await pending).state;
         } catch (error) {
           if (error?.code === "ACCOUNT_CHANGED") return;
           state = entry.status().phase === "reauth" ? "reauth" : "pending";
         }
-        if (epoch === session && onSettlement) onSettlement({ mode, state });
-      }, 1200);
+        if (epoch === session && !drain?.paused && onSettlement) onSettlement({ mode, state });
+      }, interrupted ? 2500 : 1200);
       timer.unref?.();
       timers.set(mode, timer);
     }
-    function start(mode, reason, automatic) {
+    function start(mode, reason, budget) {
       if (!modes2.has(mode) || !events.has(reason)) return Promise.reject(changed());
       const phase = entry.status().phase;
+      if (phase === "reauth" && (reason === "foreground" || reason === "manual"))
+        return entry.retryInvalidation().then(() => ({ state: "reauth" }));
       if (phase !== "online") return Promise.resolve({ state: phase });
       const uid = entry.binding()?.uid;
       if (!uid) return Promise.reject(changed());
-      cancelPending(mode);
+      clearTimer(mode);
       const active = work.get(mode);
       if (active) {
+        active.paused = false;
         if (reason === "saved" || reason === "online") active.again = true;
         return active.promise;
       }
       const batch = { again: false }, epoch = session;
       work.set(mode, batch);
       batch.promise = Promise.resolve().then(() => reconcile(mode, uid, epoch, batch)).then((outcome) => {
-        if (automatic && outcome.state === "pending" && epoch === session && entry.binding()?.uid === uid)
+        if (budget !== "stop" && !batch.paused && outcome.state === "pending" && epoch === session && entry.binding()?.uid === uid)
           settle(mode, uid, epoch);
         return outcome;
+      }, (error) => {
+        if (budget === "recover" && error?.code === "SYNC_INTERRUPTED" && !batch.paused && epoch === session && entry.binding()?.uid === uid && entry.status().phase === "online") {
+          settle(mode, uid, epoch, true);
+        }
+        throw error;
       }).finally(() => {
         if (work.get(mode) === batch) work.delete(mode);
       });
       return batch.promise;
     }
-    const wake = (mode, reason) => start(mode, reason, true);
+    const wake = (mode, reason) => start(mode, reason, "recover");
     return Object.freeze({ status: entry.status, probe: entry.probe, enter, resume, leave, wake, cancelPending });
   }
 
@@ -1497,8 +1555,7 @@
       if (!valid(active) || active.id !== name || row.identity && !matched(active)) throw changed2();
       if (offline) {
         if (!active.offline || !await current()) throw changed2();
-        return { ...active, logout: async () => {
-        } };
+        return active;
       }
       try {
         if (active.offline || active.cacheWarning || (options.remember ? !validTicket(staged, active.uid) : staged !== null)) throw unavailable();
@@ -1506,7 +1563,7 @@
         staged = null;
         return active;
       } catch (error) {
-        await active.logout().catch(() => {
+        await active.logout({ preserveTransfer: true }).catch(() => {
         });
         throw error;
       }
@@ -1521,6 +1578,9 @@
       makeId,
       cache: null,
       shelves: {
+        async checkCurrent(uid) {
+          if (row.identity?.uid !== uid || !await current()) throw changed2();
+        },
         async capture(uid, mode) {
           if (row.identity?.uid !== uid || !await current()) throw changed2();
           return shelves.capture(uid, mode, row.revision);
@@ -3073,7 +3133,7 @@
           };
           tx.oncomplete = () => {
             db.close();
-            resolve(conditional ? void 0 : request.result);
+            resolve(conditional ? request.result?.cipher === expectedCipher : request.result);
           };
           tx.onabort = tx.onerror = () => {
             db.close();
@@ -3111,12 +3171,18 @@
     const discardShortcut = async () => {
       if (!cache) return;
       if (cache !== localTicket) return cache(accountKey, null);
-      if (ownCipher) await cache(accountKey, null, ownCipher);
+      return ownCipher ? cache(accountKey, null, ownCipher) : false;
     };
     const attempts = /* @__PURE__ */ new Map();
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
+    const interrupted = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
     const post = async (fields2) => {
       if (expired2 && fields2.token) throw reauth();
+      const recoverable = fields2.token && (fields2.mode === "novel" || fields2.mode === "roleplay");
+      const lost = (error) => {
+        if (recoverable && (error instanceof TypeError || error?.name === "TimeoutError")) throw interrupted();
+        throw error;
+      };
       const response = await fetch(url, {
         method: "POST",
         credentials: "omit",
@@ -3125,7 +3191,7 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(fields2),
         signal: AbortSignal.timeout(2e4)
-      });
+      }).catch(lost);
       if (fields2.token && response.status === 401) {
         expired2 = true;
         attempts.clear();
@@ -3150,8 +3216,9 @@
       if (fields2.action === "syncRoleplay" && [400, 426].includes(response.status)) {
         throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
       }
+      if (recoverable && [408, 502, 503, 504].includes(response.status) && !response.headers?.has("Retry-After")) throw interrupted();
       if (!response.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
-      return response.json();
+      return response.json().catch(lost);
     };
     name = name.trim().toLowerCase();
     if (!/^[a-z0-9_]{4,32}$/.test(name) || password.length < 12 || password.length > 128) throw Error("\u8D26\u53F7\u9700 4 \u81F3 32 \u4F4D\u82F1\u6587\u3001\u6570\u5B57\u6216\u4E0B\u5212\u7EBF\uFF0C\u5BC6\u7801\u9700 12 \u81F3 128 \u4F4D");
@@ -3234,11 +3301,13 @@
       async revokeOthers() {
         await post({ action: "revokeOthers", token });
       },
-      async logout() {
+      async logout({ preserveTransfer = false } = {}) {
         const removal = discardShortcut();
-        const revoked = post({ action: "logout", token }).catch(() => null);
-        if (large) await clearTransfer(localBlocks);
-        await removal;
+        const revoked = offline ? null : post({ action: "logout", token }).catch(() => null);
+        expired2 = true;
+        attempts.clear();
+        const removed = await removal;
+        if (large && !preserveTransfer && removed !== false) await clearTransfer(localBlocks);
         return revoked;
       },
       async sync(db, makeId, journal) {
@@ -3313,7 +3382,6 @@
             if (await io("proofWrite", { text, base: generation }) !== "ok") fail("STORAGE");
           }
         },
-        apply: () => fail("NATIVE_REQUIRED"),
         async commitNative(change) {
           if (!ready || !enabled.has(mode) || change.owner !== owner || change.mode !== mode || change.generation !== generation || change.next.mode !== mode) fail();
           let committed = false;
@@ -3367,6 +3435,7 @@
           for (const mode of enabled) host.cancelPending(mode);
           return { state: "paused" };
         }
+        if (host.status().phase === "reauth") return host.wake("novel", "foreground");
         if (!ready || host.status().phase !== "online") return { state: status().phase };
         const states = await Promise.all([...enabled].map((mode) => this.wake(mode, "foreground")));
         return { state: states.some((item) => item.state !== "current") ? "check" : "current" };
@@ -3401,6 +3470,7 @@
       async wake(mode, reason) {
         if (!modes3.has(mode)) fail();
         if (!foreground) return { state: "paused" };
+        if (host.status().phase === "reauth" && reason === "manual") return host.wake(mode, reason);
         if (!ready || !enabled.has(mode)) return { state: ready ? "disabled" : status().phase };
         try {
           const { state } = await host.wake(mode, reason);
@@ -3442,7 +3512,7 @@
           return await host.wake(input.mode, input.reason);
       }
     } catch (e) {
-      const safe = ["RECOVERY_PENDING", "DEVICE_STORE_UNAVAILABLE", "LOCAL_ONLY", "OTHER_ACCOUNT", "ACCOUNT_CHANGED", "ACCOUNT_REAUTH_REQUIRED", "BUSY", "STORAGE"];
+      const safe = ["SYNC_INTERRUPTED", "RECOVERY_PENDING", "DEVICE_STORE_UNAVAILABLE", "LOCAL_ONLY", "OTHER_ACCOUNT", "ACCOUNT_CHANGED", "ACCOUNT_REAUTH_REQUIRED", "BUSY", "STORAGE"];
       return { error: safe.includes(e?.code) ? e.code : "CHECK_ACCOUNT_OR_STORAGE" };
     }
     return { error: "INVALID_ACTION" };

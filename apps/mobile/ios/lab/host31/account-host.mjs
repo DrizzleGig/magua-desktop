@@ -6,7 +6,7 @@ const events = new Set(['login', 'online', 'foreground', 'manual', 'saved'])
 
 // Host-side only. The renderer never supplies the identity, db, URL or journal.
 // device owns durable ticket invalidation. shelves.capture returns a committed
-// snapshot, its own bound journal and a synchronous transactional compare-and-swap.
+// snapshot, its own bound journal and exactly one guarded commit operation.
 export function createAccountHost({device, shelves, makeId, onSettlement, ...options}) {
   for (const fn of [device?.forget,device?.invalidate,shelves?.capture,makeId]) {
     if (typeof fn !== 'function') throw new TypeError('缺少账号存储适配器')
@@ -15,13 +15,18 @@ export function createAccountHost({device, shelves, makeId, onSettlement, ...opt
   const work = new Map()
   const timers = new Map()
   let session = 0
-  function cancelPending(mode) {
+  function clearTimer(mode) {
     clearTimeout(timers.get(mode))
     timers.delete(mode)
   }
+  function cancelPending(mode) {
+    clearTimer(mode)
+    const active = work.get(mode)
+    if (active) active.paused = true
+  }
   function reset() {
     session++
-    for (const mode of timers.keys()) cancelPending(mode)
+    for (const mode of timers.keys()) clearTimer(mode)
     work.clear()
   }
   async function enter(input) {
@@ -47,61 +52,82 @@ export function createAccountHost({device, shelves, makeId, onSettlement, ...opt
       batch.again = false
       if (!current()) throw changed()
       const view = await shelves.capture(uid,mode)
+      if (batch.paused && current()) return {state:'pending'}
       if (!current() || view?.owner !== uid || view.db?.mode !== mode ||
-          typeof view.apply !== 'function' || typeof view.journal?.load !== 'function' ||
+          typeof view.journal?.load !== 'function' ||
           typeof view.journal?.save !== 'function') throw changed()
+      const native = view.commitNative !== undefined
+      if (native ? typeof view.commitNative !== 'function' || view.apply !== undefined :
+          typeof view.apply !== 'function' || view.apply.constructor?.name === 'AsyncFunction') throw changed()
+      const commit = (native ? view.commitNative : view.apply).bind(view)
       const outcome = await entry.sync({
         owner:uid, db:view.db, makeId, journal:view.journal,
-        apply:change => current() && view.apply(change),
-        commitNative:view.commitNative && (change => current() && view.commitNative(change))
+        [native ? 'commitNative' : 'apply']:change => {
+          if (!current()) throw changed()
+          return commit(change)
+        }
       })
+      if (shelves.checkCurrent) await shelves.checkCurrent(uid,mode)
       if (!current()) throw changed()
       if (outcome.state === 'load-chapters' || outcome.state === 'conflict') return outcome
       const retry = batch.again || ['retry','local-changed'].includes(outcome.state)
       if (!retry) return outcome
+      if (batch.paused) return {state:'pending'}
     }
     return {state:'pending'}
   }
-  function settle(mode,uid,epoch) {
-    // One delayed drain after a two-pass merge. Never schedule from the drain itself.
+  function settle(mode,uid,epoch,interrupted=false) {
+    // Reopen the current shelf, never replay a request body. Each external
+    // wake permits one network recovery and one final merge drain at most.
     const timer=setTimeout(async()=>{
       if (timers.get(mode)!==timer) return
       timers.delete(mode)
       if (epoch!==session || entry.binding()?.uid!==uid) return
       let state
-      try { state=(await start(mode,'saved',false)).state }
+      const pending = start(mode,'saved',interrupted ? 'merge' : 'stop')
+      const drain = work.get(mode)
+      try { state=(await pending).state }
       catch (error) {
         if (error?.code==='ACCOUNT_CHANGED') return
         state=entry.status().phase==='reauth'?'reauth':'pending'
       }
-      if (epoch===session && onSettlement) onSettlement({mode,state})
-    },1200)
+      if (epoch===session && !drain?.paused && onSettlement) onSettlement({mode,state})
+    },interrupted ? 2500 : 1200)
     timer.unref?.()
     timers.set(mode,timer)
   }
-  function start(mode,reason,automatic) {
+  function start(mode,reason,budget) {
     if (!modes.has(mode) || !events.has(reason)) return Promise.reject(changed())
     const phase = entry.status().phase
+    if (phase === 'reauth' && (reason === 'foreground' || reason === 'manual'))
+      return entry.retryInvalidation().then(()=>({state:'reauth'}))
     if (phase !== 'online') return Promise.resolve({state:phase})
     const uid = entry.binding()?.uid
     if (!uid) return Promise.reject(changed())
-    cancelPending(mode)
+    clearTimer(mode)
     const active = work.get(mode)
     if (active) {
+      active.paused = false
       if (reason === 'saved' || reason === 'online') active.again = true
       return active.promise
     }
     const batch = {again:false}, epoch = session
     work.set(mode,batch)
     batch.promise = Promise.resolve().then(()=>reconcile(mode,uid,epoch,batch)).then(outcome=>{
-      if (automatic && outcome.state==='pending' && epoch===session && entry.binding()?.uid===uid)
+      if (budget!=='stop' && !batch.paused && outcome.state==='pending' && epoch===session && entry.binding()?.uid===uid)
         settle(mode,uid,epoch)
       return outcome
+    },error=>{
+      if (budget==='recover' && error?.code==='SYNC_INTERRUPTED' && !batch.paused &&
+          epoch===session && entry.binding()?.uid===uid && entry.status().phase==='online') {
+        settle(mode,uid,epoch,true)
+      }
+      throw error
     }).finally(()=>{
       if (work.get(mode) === batch) work.delete(mode)
     })
     return batch.promise
   }
-  const wake=(mode,reason)=>start(mode,reason,true)
+  const wake=(mode,reason)=>start(mode,reason,'recover')
   return Object.freeze({status:entry.status, probe:entry.probe, enter, resume, leave, wake, cancelPending})
 }

@@ -64,8 +64,7 @@ export async function openMobileHost({endpoint, sessions, login, availability, m
     if (!valid(active) || active.id!==name || (row.identity && !matched(active))) throw changed()
     if (offline) {
       if (!active.offline || !await current()) throw changed()
-      // Explicit offline sign-out must never contact the service.
-      return {...active, logout: async () => {}}
+      return active
     }
     try {
       if (active.offline || active.cacheWarning || (options.remember ? !validTicket(staged,active.uid) : staged!==null)) throw unavailable()
@@ -74,12 +73,15 @@ export async function openMobileHost({endpoint, sessions, login, availability, m
       return active
     } catch(error) {
       // Only this newly issued ticket is revoked. Leave the existing device slot unchanged.
-      await active.logout().catch(()=>{})
+      await active.logout({preserveTransfer:true}).catch(()=>{})
       throw error
     }
   }
   return createAccountHost({endpoint,previous:row.identity,device,login:connect,availability,onSettlement,
     makeId,cache:null,shelves:{
+      async checkCurrent(uid) {
+        if (row.identity?.uid!==uid || !await current()) throw changed()
+      },
       async capture(uid,mode) {
         if (row.identity?.uid!==uid || !await current()) throw changed()
         // The native host must recheck this revision in the same commit as generation.

@@ -9,6 +9,15 @@ export async function fetch(url, request) {
   let reply
   try {
     reply = await send()
+    // Private simulator fixture. Suppress one confirmed chat write response,
+    // after the service has committed. No payload is stored or replayed here.
+    if (window.maguaLoseChatAck === true && reply.status === 200 && window.webkit.messageHandlers.magua31) {
+      const fields = JSON.parse(request.body)
+      if (fields.action === 'syncRoleplay' && fields.data) {
+        window.maguaLoseChatAck = 'withheld'
+        throw Error('联测服务不可用')
+      }
+    }
     if (window.maguaHoldOnePeerRead === true && reply.status === 200 && isShelfRead(request.body)) {
       window.maguaHoldOnePeerRead = 'withheld'
       throw Error('联测服务不可用')
@@ -17,7 +26,11 @@ export async function fetch(url, request) {
     // A lost response to a read can interrupt peer verification after the
     // phone has already committed. Never replay a mutation or an HTTP error.
     request.signal.throwIfAborted()
-    if ((error?.message ?? error) !== '联测服务不可用' || !isShelfRead(request.body)) throw error
+    if ((error?.message ?? error) !== '联测服务不可用') throw error
+    // The private account host owns recovery in batch 33. Signal transport
+    // loss exactly once so it can re-read the current identity and shelf.
+    if (window.webkit.messageHandlers.magua31) throw new TypeError('联测服务不可用')
+    if (!isShelfRead(request.body)) throw error
     await new Promise(done=>setTimeout(done,220))
     request.signal.throwIfAborted()
     reply = await send()
