@@ -119,13 +119,17 @@ try {
   let peer, base
   if (!offline) {
     phase = 'lab-readiness'
-    // Only the read-only availability check may be retried on a cold boot.
-    for(let check=0;check<3;check++){
+    // Cold simulator only. A late native response may arrive after the
+    // JS deadline. Require a fresh, normally timed availability response.
+    for(let check=0;;check++){
       try {
         if(!(await window.MaguaAvailability()).signup)return 'lab-signup-disabled'
         break
       }catch(e){
-        if(check===2)throw e
+        const timedOut=e?.name==='TimeoutError'
+        if(!timedOut&&(e?.message??e)!=='联测服务不可用')throw e
+        // An extra observation is only for an expired third probe.
+        if(check>=3||(check===2&&!timedOut))throw e
         await new Promise(done=>setTimeout(done,500*(check+1)))
       }
     }

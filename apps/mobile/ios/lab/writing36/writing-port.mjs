@@ -4,7 +4,7 @@
 export function bindWritingPort(session){
   let view,key,active=true
   const allowedErrors=new Set(['ACCOUNT_CHANGED','BUSY','OFFLINE_RETAINED','RECOVERY_PENDING',
-    'SHELF_CHANGED','NOT_SELECTED','COMMIT_UNCONFIRMED','INVALID_SCOPE','ACCOUNT_REAUTH_REQUIRED'])
+    'SHELF_CHANGED','NOT_SELECTED','READ_UNCONFIRMED','COMMIT_UNCONFIRMED','INVALID_SCOPE','ACCOUNT_REAUTH_REQUIRED'])
   function reject(){throw Object.assign(Error('当前视图已失效'),{code:'ACCOUNT_CHANGED'})}
   async function handle([op,value]){
     if(!active)reject()
