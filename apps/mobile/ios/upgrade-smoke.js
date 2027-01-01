@@ -187,6 +187,14 @@ const recovered='\n最后的回信还在码头。\n我明天回来。'
       await action('rescueApply')
       await wait(async()=> (await novel()).records[0].units[0].text===expected)
       if(await fetchLocal('pageDraftGet','novel',''))return 'sparse-retained'
+      // The 20016 path adopts the journal on the old binary before upgrading.
+      if(typeof installedBuild!=='undefined' && installedBuild===20016)return stage
+      step='restored-book-question'
+      await wait(()=>{
+        const q=get('#screen.writing #bookQuestion')
+        return q?.value==='未发问题\n第二行仍留在本机。' && q.clientHeight>=48 &&
+          q.scrollHeight<=q.clientHeight+1 && q.getBoundingClientRect().bottom<=innerHeight+1
+      })
     }
     return stage
   }

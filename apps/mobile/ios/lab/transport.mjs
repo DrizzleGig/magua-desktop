@@ -46,6 +46,11 @@ function isShelfRead(body) {
   if (data?.mode !== 'novel' || !Number.isSafeInteger(data.base) || data.base < 0 || !data.token) return false
   const fields = ['action','token','mode','base','large','pages','delta']
   switch (data.action) {
+    // Older, whole-shelf peers probe the current revision without data.
+    // Allow only that exact read envelope, never a write or a chat request.
+    case 'sync':
+      return typeof data.token === 'string' && Object.keys(data).length === 4 &&
+        Object.keys(data).every(k=>['action','token','mode','base'].includes(k))
     case 'syncNovel': fields.push('inspect'); break
     case 'novelHave': break
     case 'novelRead': fields.push('keys','offset'); break

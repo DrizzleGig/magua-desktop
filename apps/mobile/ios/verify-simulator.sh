@@ -104,7 +104,11 @@ compile_app() {
   test -f "$app/web/index.html"
   test ! -e "$app/smoke.js"
   if [[ -n "$upgrade" ]]; then
-    cp "$here/upgrade-smoke.js" "$app/smoke.js"
+    local installed
+    installed=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+    [[ "$installed" =~ ^200[0-9][0-9]$ ]]
+    printf 'const installedBuild = %s;\n' "$installed" > "$app/smoke.js"
+    cat "$here/upgrade-smoke.js" >> "$app/smoke.js"
   elif [[ "$lab" == 1 ]]; then
     cp lab/smoke.js "$app/"
     if [[ "${MAGUA_HOST_TEST:-}" == 1 ]]; then
@@ -318,6 +322,7 @@ if phase=='sparse':
     require(hashlib.sha256(body.encode()).hexdigest()==key and json.loads(body)['format']=='ranges-1','multiple edits')
 if phase=='sparsecheck':
     require(not journal.exists(),'adoption')
+    if origin!='20016':print('Verified both rows of the restored chapter question are visible')
     if origin in ('20015','20017','20018','20019','20020','20021','20022','20023','20024','20025'):print('Recovered '+origin+' ranges-1 journal after in-place installation')
     print('Restored ranges-1 across relaunch, both edits and ten revisions verified')
 if phase=='restore':

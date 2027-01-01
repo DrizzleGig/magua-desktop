@@ -445,11 +445,11 @@ html.handset {
 
 /* The view is already inset by UIKit. Reserve room for the last messages
    and use complete lines as the keyboard changes the available height. */
-.handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft {
+.handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft,.handset #screen.writing #bookQuestion,.handset #sheet.bookDiscussion #input {
   /* Keep the vertical inset outside the scrollable text, including during preedit. */
   border-block:10px solid transparent; padding-block:0;
   max-height:140px; overflow-y:auto; overscroll-behavior-y:contain
 }
-@media(max-height:360px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:92px } }
-@media(max-height:280px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:68px } }
-@media(max-height:215px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft { max-height:44px } }
+@media(max-height:360px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft,.handset #screen.writing #bookQuestion,.handset #sheet.bookDiscussion #input { max-height:92px } }
+@media(max-height:280px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft,.handset #screen.writing #bookQuestion,.handset #sheet.bookDiscussion #input { max-height:68px } }
+@media(max-height:215px) { .handset #screen.landing #homePrompt,.handset #sheet.talkPage #agentDraft,.handset #screen.writing #bookQuestion,.handset #sheet.bookDiscussion #input { max-height:44px } }

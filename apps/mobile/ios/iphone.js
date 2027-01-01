@@ -225,6 +225,9 @@
     fitDraft(root?.querySelector('#room .compactChat #draft'),root?.querySelector('#messages'))
     fitDraft(document.querySelector('#agentDraft'),document.querySelector('#sheet .talkLog'))
     fitDraft(document.querySelector('#homePrompt'))
+    // The same book question is rendered in the editor and the discussion sheet.
+    fitDraft(document.querySelector('#screen.writing .agentBar #bookQuestion'))
+    fitDraft(document.querySelector('#sheet.bookDiscussion[open] .agentBar #input'),document.querySelector('#sheet .talkLog'))
   }
   // The shared room keeps the keyboard open while it flushes a sent line.
   // Keep typing available, but never queue or replay a tap on the user's behalf.
@@ -278,7 +281,7 @@
       if (event.touches?.length>1) return
       const control=event.target.closest('button,summary,input,textarea,a')
       if ((!control && active()===field) ||
-          (composing===field && control?.matches('[data-act="send"],[data-do="agent:send"]'))) event.preventDefault()
+          (composing===field && control?.matches('[data-act="send"],[data-do="agent:send"],[data-do="agent:ask"],[data-do="ask"]'))) event.preventDefault()
     },{passive:false})
     // Some keyboards end composition with an empty payload. Compare the
     // actual draft, but leave a canceled preedit and manual scroll alone.
@@ -542,6 +545,7 @@
     if (screen.classList.contains('writing')) {
       compact(screen.querySelector('nav button:first-child'),'返回')
       compact(screen.querySelector('nav [data-do="phone:settings"]'),'设置')
+      window.maguaIPhone.watchDraft(screen.querySelector('.agentBar #bookQuestion'))
       editorTools()
     } else if (screen.querySelector('nav [data-do="back"]')) {
       compact(screen.querySelector('nav [data-do="back"]'),'首页')
@@ -564,6 +568,7 @@
     if (!sheet.classList.contains('talkPage')) { decorateSettings(); arrangeActions(); return }
     const bar=sheet.querySelector('.agentBar')
     if (sheet.classList.contains('bookDiscussion')) {
+      window.maguaIPhone.watchDraft(bar?.querySelector('#input'))
       compact(bar?.querySelector('[data-do="ask"]'),'发送',up)
       return
     }
