@@ -1475,7 +1475,7 @@
       const active = work.get(mode);
       if (active) {
         active.paused = true;
-        active.interrupted = true;
+        active.resume = null;
       }
     }
     function reset() {
@@ -1503,6 +1503,7 @@
       for (let pass = 0; pass < 2; pass++) {
         batch.again = false;
         if (!current()) throw changed();
+        if (batch.paused) return { state: "pending" };
         const view = await shelves.capture(uid, mode);
         if (batch.paused && current()) return { state: "pending" };
         if (!current() || view?.owner !== uid || view.db?.mode !== mode || typeof view.journal?.load !== "function" || typeof view.journal?.save !== "function") throw changed();
@@ -1514,18 +1515,20 @@
           db: view.db,
           makeId,
           journal: view.journal,
-          canRead: () => current() && !batch.paused && !batch.interrupted,
+          canRead: () => current() && !batch.paused,
           [native ? "commitNative" : "apply"]: (change) => {
             if (!current()) throw changed();
+            if (batch.paused) return false;
             return commit(change);
           }
         });
+        if (batch.paused && current()) return { state: "pending" };
         if (shelves.checkCurrent) await shelves.checkCurrent(uid, mode);
         if (!current()) throw changed();
+        if (batch.paused) return { state: "pending" };
         if (outcome.state === "load-chapters" || outcome.state === "conflict") return outcome;
         const retry = batch.again || ["retry", "local-changed"].includes(outcome.state);
         if (!retry) return outcome;
-        if (batch.paused) return { state: "pending" };
       }
       return { state: "pending" };
     }
@@ -1559,7 +1562,20 @@
       clearTimer(mode);
       const active = work.get(mode);
       if (active) {
-        active.paused = false;
+        if (active.paused) {
+          if (active.resume) return active.resume;
+          const stamp = session;
+          const resume2 = (error) => {
+            if (active.resume === next && work.get(mode) === active) work.delete(mode);
+            if (stamp !== session || entry.binding()?.uid !== uid) throw changed();
+            if (active.resume !== next) return { state: "pending" };
+            if (error && !["SYNC_INTERRUPTED", "ACCOUNT_CHANGED"].includes(error.code)) throw error;
+            return start(mode, reason, budget);
+          };
+          const next = active.promise.then(() => resume2(), resume2);
+          active.resume = next;
+          return next;
+        }
         if (reason === "saved" || reason === "online") active.again = true;
         return active.promise;
       }
@@ -1575,7 +1591,7 @@
         }
         throw error;
       }).finally(() => {
-        if (work.get(mode) === batch) work.delete(mode);
+        if (work.get(mode) === batch && !batch.resume) work.delete(mode);
       });
       return batch.promise;
     }

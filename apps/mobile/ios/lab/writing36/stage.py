@@ -9,7 +9,7 @@ def index(folder):
     return {f.relative_to(folder).as_posix():hashlib.sha256(f.read_bytes()).hexdigest() for f in folder.rglob('*') if f.is_file()}
 before=index(original)
 assert not target.exists() and not target.is_relative_to(original) and len(before)==32
-sp.run([sys.executable,'-I','-B',here.parent/'host31/stage.py',original,target,*sys.argv[3:]],check=True)
+sp.run([sys.executable,'-I','-B',here.parent/'host31/stage.py',original,target,*sys.argv[3:],'--page-lifecycle'],check=True)
 def swap(name,a,b):
     p=target/name
     s=p.read_text('utf8')
@@ -21,9 +21,18 @@ swap('SimulatorAccount.swift','        hub.addUserScript(WKUserScript(source:scr
         hub.addUserScript(WKUserScript(source:script,''')
 swap('Magua.swift',(here.parent/'host31/Check.swift').read_text('utf8'),local('Writing36.swift')+'\n'+local('Check36.swift'))
 swap('web/app.js','const nativeWriting=null // trusted writing host',local('writing-page.mjs').replace('export async function','async function')+"""
+let savingInTest=0
 const nativeWriting=attachWritingPage(async request=>{
+  if(request[0]==='save')savingInTest++
   const value=await window.webkit.messageHandlers.maguaWriting36.postMessage(request)
-  return JSON.parse(value)
+  if(request[0]==='save')savingInTest--
+  const response=JSON.parse(value)
+  if(request[0]==='lifecycle'&&response.ok){
+    window.dispatchEvent(new CustomEvent('writingLifecycleCheck',{
+      detail:{active:request[1],saving:savingInTest}
+    }))
+  }
+  return response
 })""")
 dest=target/'lab/host31.js'
 if frozen:shutil.copyfile(here/'writing36.js',dest)
@@ -51,9 +60,14 @@ swap('verify-simulator.sh',"""    if [[ "$step" == bound ]]; then
     fi""","""    if [[ "$step" == registered ]]; then
       echo 'Verified automatic home recovery after interrupted reads without an online event'
     fi
+    if [[ "$step" == resumed ]]; then
+      echo 'Verified offline Chinese composition and confirmed save before the writing session paused'
+    fi
     if [[ "$step" == verified ]]; then
       echo 'Verified offline chapter and chat resume, restored cursor, new character, original account and logout'
     fi""")
+assert 'Native31.perform("lifecycle"' not in (target/'Magua.swift').read_text('utf8')
+assert "new CustomEvent('maguaForeground'" in (target/'Magua.swift').read_text('utf8')
 assert index(original)==before
 after=index(target)
 assert {k for k in after if after[k]!=before.get(k)}=={'web/app.js','lab/host31.js','Magua.swift','SimulatorAccount.swift','verify-simulator.sh'}

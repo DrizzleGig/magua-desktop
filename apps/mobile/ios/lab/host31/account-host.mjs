@@ -22,7 +22,10 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
   function cancelPending(mode) {
     clearTimer(mode)
     const active = work.get(mode)
-    if (active) {active.paused = true; active.interrupted = true}
+    if (active) {
+      active.paused = true
+      active.resume = null
+    }
   }
   function reset() {
     session++
@@ -51,6 +54,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
     for (let pass=0; pass<2; pass++) {
       batch.again = false
       if (!current()) throw changed()
+      if (batch.paused) return {state:'pending'}
       const view = await shelves.capture(uid,mode)
       if (batch.paused && current()) return {state:'pending'}
       if (!current() || view?.owner !== uid || view.db?.mode !== mode ||
@@ -62,18 +66,22 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       const commit = (native ? view.commitNative : view.apply).bind(view)
       const outcome = await entry.sync({
         owner:uid, db:view.db, makeId, journal:view.journal,
-        canRead:()=>current() && !batch.paused && !batch.interrupted,
+        canRead:()=>current() && !batch.paused,
         [native ? 'commitNative' : 'apply']:change => {
           if (!current()) throw changed()
+          // A response may arrive after sleep. Keep its durable journal,
+          // but never publish into a partition captured before suspension.
+          if (batch.paused) return false
           return commit(change)
         }
       })
+      if (batch.paused && current()) return {state:'pending'}
       if (shelves.checkCurrent) await shelves.checkCurrent(uid,mode)
       if (!current()) throw changed()
+      if (batch.paused) return {state:'pending'}
       if (outcome.state === 'load-chapters' || outcome.state === 'conflict') return outcome
       const retry = batch.again || ['retry','local-changed'].includes(outcome.state)
       if (!retry) return outcome
-      if (batch.paused) return {state:'pending'}
     }
     return {state:'pending'}
   }
@@ -108,7 +116,22 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
     clearTimer(mode)
     const active = work.get(mode)
     if (active) {
-      active.paused = false
+      // A paused operation stays retired. Serialize one fresh capture
+      // behind it, even if both foreground and online arrive together.
+      if (active.paused) {
+        if (active.resume) return active.resume
+        const stamp = session
+        const resume = error => {
+          if (active.resume === next && work.get(mode) === active) work.delete(mode)
+          if (stamp !== session || entry.binding()?.uid !== uid) throw changed()
+          if (active.resume !== next) return {state:'pending'}
+          if (error && !['SYNC_INTERRUPTED','ACCOUNT_CHANGED'].includes(error.code)) throw error
+          return start(mode,reason,budget)
+        }
+        const next = active.promise.then(()=>resume(),resume)
+        active.resume = next
+        return next
+      }
       if (reason === 'saved' || reason === 'online') active.again = true
       return active.promise
     }
@@ -125,7 +148,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       }
       throw error
     }).finally(()=>{
-      if (work.get(mode) === batch) work.delete(mode)
+      if (work.get(mode) === batch && !batch.resume) work.delete(mode)
     })
     return batch.promise
   }

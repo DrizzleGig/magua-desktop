@@ -1681,7 +1681,7 @@
       const active = work.get(mode);
       if (active) {
         active.paused = true;
-        active.interrupted = true;
+        active.resume = null;
       }
     }
     function reset() {
@@ -1709,6 +1709,7 @@
       for (let pass = 0; pass < 2; pass++) {
         batch.again = false;
         if (!current()) throw changed2();
+        if (batch.paused) return { state: "pending" };
         const view = await shelves.capture(uid, mode);
         if (batch.paused && current()) return { state: "pending" };
         if (!current() || view?.owner !== uid || view.db?.mode !== mode || typeof view.journal?.load !== "function" || typeof view.journal?.save !== "function") throw changed2();
@@ -1720,18 +1721,20 @@
           db: view.db,
           makeId,
           journal: view.journal,
-          canRead: () => current() && !batch.paused && !batch.interrupted,
+          canRead: () => current() && !batch.paused,
           [native ? "commitNative" : "apply"]: (change) => {
             if (!current()) throw changed2();
+            if (batch.paused) return false;
             return commit(change);
           }
         });
+        if (batch.paused && current()) return { state: "pending" };
         if (shelves.checkCurrent) await shelves.checkCurrent(uid, mode);
         if (!current()) throw changed2();
+        if (batch.paused) return { state: "pending" };
         if (outcome.state === "load-chapters" || outcome.state === "conflict") return outcome;
         const retry = batch.again || ["retry", "local-changed"].includes(outcome.state);
         if (!retry) return outcome;
-        if (batch.paused) return { state: "pending" };
       }
       return { state: "pending" };
     }
@@ -1765,7 +1768,20 @@
       clearTimer(mode);
       const active = work.get(mode);
       if (active) {
-        active.paused = false;
+        if (active.paused) {
+          if (active.resume) return active.resume;
+          const stamp = session;
+          const resume2 = (error) => {
+            if (active.resume === next && work.get(mode) === active) work.delete(mode);
+            if (stamp !== session || entry.binding()?.uid !== uid) throw changed2();
+            if (active.resume !== next) return { state: "pending" };
+            if (error && !["SYNC_INTERRUPTED", "ACCOUNT_CHANGED"].includes(error.code)) throw error;
+            return start(mode, reason, budget);
+          };
+          const next = active.promise.then(() => resume2(), resume2);
+          active.resume = next;
+          return next;
+        }
         if (reason === "saved" || reason === "online") active.again = true;
         return active.promise;
       }
@@ -1781,7 +1797,7 @@
         }
         throw error;
       }).finally(() => {
-        if (work.get(mode) === batch) work.delete(mode);
+        if (work.get(mode) === batch && !batch.resume) work.delete(mode);
       });
       return batch.promise;
     }
@@ -3754,10 +3770,17 @@
           await host.enter({ id, action, password, remember });
         } catch (error) {
           if (prior.phase === "offline" && typeof id === "string" && prior.id === id.trim().toLowerCase() && (action ?? "login") === "login" && (error instanceof TypeError || error?.name === "TimeoutError") && host.status().phase === "offline" && attempt === activation && foreground) {
-            const row = await local.sessions.read();
+            let row;
+            try {
+              row = await local.sessions.read();
+            } catch (readError) {
+              relock();
+              throw readError;
+            }
             if (row.identity?.id === prior.id && !row.identity.reauth && attempt === activation && foreground)
               throw Object.assign(Error("\u8FDE\u63A5\u5931\u8D25\uFF0C\u4ECD\u53EF\u79BB\u7EBF\u7F16\u8F91\u539F\u8D44\u6599"), { code: "OFFLINE_RETAINED" });
           }
+          if (prior.phase === "offline" && host.status().phase === "offline") relock();
           throw error;
         }
         reset();
@@ -3922,7 +3945,8 @@
         const hashes = await fingerprints(project(view.db), retained.reuse);
         hasPending = JSON.stringify(hashes) !== JSON.stringify(receipt.hashes);
       }
-      const db = structuredClone(view.db);
+      const commit = view.commitNative;
+      const db = { ...view.db };
       for (const field of reserved) delete db[field];
       guard();
       let consumed = false;
@@ -3932,7 +3956,7 @@
         const saved = { ...structuredClone(next), ...retained };
         Book2.open(mode, JSON.stringify({ ...saved, generation: generation + 1 }));
         consumed = true;
-        const ok = await view.commitNative({ owner: authority.owner, mode, generation, next: saved });
+        const ok = await commit({ owner: authority.owner, mode, generation, next: saved });
         guard();
         return ok;
       } });
@@ -3986,8 +4010,11 @@
     if (!phone && typeof host.cancelPending !== "function") fail2("INVALID_HOST");
     let epoch = 0, foreground = true, busy = false, selected = [], identity = null;
     const jobs = /* @__PURE__ */ new Map();
+    const interrupted2 = /* @__PURE__ */ new WeakSet();
+    let recovery;
     function cancel() {
       epoch++;
+      recovery = void 0;
       jobs.clear();
       if (!phone) for (const mode of selected) host.cancelPending(mode);
     }
@@ -4038,7 +4065,9 @@
           const { phase } = latest;
           return { state: publicState(phase === "online" ? reply?.state : phase) };
         } catch (error) {
-          return { state: same2() ? failure2(error) : "stale" };
+          const result = { state: same2() ? failure2(error) : "stale" };
+          if (result.state === "pending") interrupted2.add(result);
+          return result;
         }
       }).finally(() => {
         if (jobs.get(mode) === task) jobs.delete(mode);
@@ -4046,15 +4075,40 @@
       jobs.set(mode, task);
       return task;
     }
-    async function refresh(reason = "manual") {
+    function refresh(reason = "manual") {
+      if (reason === "manual" || !foreground || busy) return scan(reason);
+      if (recovery) {
+        if (reason === "online") recovery.online = true;
+        return recovery.task;
+      }
+      const pass = { online: false };
+      recovery = pass;
+      pass.task = scan(reason, pass).finally(() => {
+        if (recovery === pass) recovery = void 0;
+      });
+      return pass.task;
+    }
+    async function scan(reason, pass) {
       const token = epoch;
+      const retry = [];
       const results = {};
       for (const mode of selected) {
         if (token !== epoch || !foreground) break;
-        const { state } = await wake(mode, reason);
+        const reply = await wake(mode, reason);
+        const { state } = reply;
+        if (interrupted2.has(reply)) retry.push(mode);
         if (token !== epoch || state === "stale") return { state: "stale", results: {} };
         results[mode] = state;
         if (["reauth", "restart"].includes(state)) break;
+      }
+      if (pass?.online) {
+        for (const mode of retry) {
+          if (!foreground || token !== epoch || observed()?.phase !== "online") break;
+          if (Object.values(results).some((x) => x === "restart" || x === "reauth")) break;
+          const { state } = await wake(mode, "online");
+          if (token !== epoch || state === "stale") return { state: "stale", results: {} };
+          results[mode] = state;
+        }
       }
       if (!foreground) return { state: "paused", results };
       const final = observed();
@@ -4156,7 +4210,7 @@
     const api = createDeviceSync(editor.host);
     if (typeof editor.capture !== "function" || typeof editor.host.lifecycle !== "function") fail3("INVALID_HOST");
     let mounted, changing = false, active = true, epoch = 0, drain;
-    let saved = 0, started = 0;
+    let saved = 0, started = 0, drainEpoch;
     let results = {}, resuming;
     editor.observeSettlement?.((mode, state) => {
       if (!active || changing || mounted || drain || resuming || results[mode] !== "pending") return;
@@ -4179,11 +4233,33 @@
         changing = false;
       }
     }
+    let refreshing = false;
+    function pendingAfterSleep() {
+      const info = api.status();
+      if (info.phase === "online") results = Object.fromEntries(info.spaces.map((mode) => [mode, "pending"]));
+      else results = {};
+    }
+    async function report(operation) {
+      const stamp = epoch;
+      refreshing = true;
+      try {
+        const answer = await operation();
+        if (stamp !== epoch) pendingAfterSleep();
+        else results = answer.results;
+        return status();
+      } finally {
+        refreshing = false;
+      }
+    }
     function enter(input) {
       return exclusive(async () => {
-        const answer = await api.enter(input);
-        results = answer.results;
-        return status();
+        try {
+          return await report(() => api.enter(input));
+        } catch (error) {
+          const info = api.status();
+          if (!info.spaces.length) results = {};
+          throw error;
+        }
       });
     }
     function leave() {
@@ -4195,12 +4271,13 @@
     }
     async function wake(mode, reason) {
       const at = epoch;
-      if (drain) {
+      if (drain && drainEpoch === at) {
         const previous = await drain;
         if (!active || epoch !== at || reason !== "saved" || started === saved) return drain ?? previous;
         if (drain) return drain;
       }
       started = saved;
+      drainEpoch = at;
       const task = api.wake(mode, reason).then(({ state }) => {
         if (at === epoch && !mounted?.uncertain) {
           const success = ["updated", "current", "conflict"].includes(state);
@@ -4243,11 +4320,7 @@
       }
       if (drain) await drain;
       if (!active || changing || mounted) return status();
-      return exclusive(async () => {
-        const next = reason === "online" ? await api.online() : await api.sync();
-        results = next.results;
-        return status();
-      });
+      return exclusive(() => report(reason === "online" ? api.online : api.sync));
     }
     async function open(mode) {
       if (!modes6.has(mode)) fail3("INVALID_SCOPE");
@@ -4387,7 +4460,12 @@
       if (active === visible) return status();
       active = visible;
       epoch++;
-      if (mounted) mounted.view = null;
+      if (mounted) {
+        mounted.view = null;
+        const mode = mounted.mode;
+        if (!mounted.uncertain && !mounted.stale && api.status().phase === "online" && ["current", "updated"].includes(results[mode])) results[mode] = "pending";
+      }
+      if (refreshing) pendingAfterSleep();
       await api.lifecycle(visible, { deferSync: true });
       if (visible && active && !mounted && !changing) return refresh("online");
       return status();

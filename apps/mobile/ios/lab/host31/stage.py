@@ -7,6 +7,10 @@ assert not target.exists() and not target.is_relative_to(original)
 def index(root):
     return {p.relative_to(root).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
             for p in sorted(root.rglob('*')) if p.is_file()}
+flags=sys.argv[3:]
+page_lifecycle=flags[-1:]==['--page-lifecycle']
+if page_lifecycle:flags=flags[:-1]
+assert flags in ([],['--frozen'])
 before=index(original)
 assert len(before)==32 and 'lab/client.js' in before
 shutil.copytree(original,target)
@@ -21,7 +25,10 @@ s=swap(s,'            let vault = obj["vault"] as? String','''            #if MA
             guard obj["vault"] == nil else {result(id,false,"请使用独立账号入口");return}
             #endif
             let vault = obj["vault"] as? String''')
-s=swap(s,'        appActive = active',"""        appActive = active
+# The writing page flushes confirmed keyboard input before suspending its
+# session. A second native request could invalidate that in-flight save.
+if not page_lifecycle:
+    s=swap(s,'        appActive = active',"""        appActive = active
         #if MAGUA_HOST31 && MAGUA_SYNC_LAB && targetEnvironment(simulator)
         if pageReady, !needsRecovery, let target=web {
             Task { @MainActor [weak self] in
@@ -61,7 +68,7 @@ s=swap(s,'        if op != "post" {','''        #if MAGUA_HOST31
         if op != "post" {''')
 s=swap(s,'        guard stage != .reopened else {','        #endif\n        guard stage != .reopened else {')
 write('SimulatorAccount.swift',s)
-if sys.argv[3:]==['--frozen']:
+if flags==['--frozen']:
     shutil.copyfile(here/'host31.js',target/'lab/host31.js')
 else:
     sp.run(['node','-e',"""const build=require('esbuild').buildSync

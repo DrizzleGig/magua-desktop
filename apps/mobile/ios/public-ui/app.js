@@ -445,9 +445,9 @@ function retryHome(attempt=0){
 function nativeIdle(attempt=0){
   clearTimeout(nativeTimer)
   const shelf=nativeShelf
-  if(!shelf)return
+  if(!shelf||!nativeForeground||document.hidden)return
   nativeTimer=setTimeout(async()=>{
-    if(shelf!==nativeShelf||document.hidden||fault||pending||writing)return
+    if(shelf!==nativeShelf||!nativeForeground||document.hidden||fault||pending||writing)return
     if(preedit||working){nativeIdle(attempt);return}
     try{await shelf.checkpoint()}catch(error){
       if(shelf!==nativeShelf)return
@@ -509,9 +509,19 @@ async function nativePanel(action,intent=''){
       remember:$('#rememberOffline').checked,spaces}
     password.value=''
     if(!input.id||input.password.length<12)throw Error('请填写账号和至少 12 位密码')
-    try{await session.enter(input)}catch(e){nativeIndicator();throw Error(nativeError(e.code))}
-    const proceed=modal.open&&name.isConnected&&!document.hidden&&
-      ['online','offline'].includes(session.status().phase)
+    const visibility=nativeVisibility
+    const wasOffline=session.status().phase==='offline'
+    try{await session.enter(input)}catch(e){
+      nativeIndicator()
+      if(wasOffline&&session.status().phase==='locked'&&modal.open&&name.isConnected){
+        await nativePanel('devices',resume)
+        throw Error('重新登录未成功。可用原账号和密码离线解锁，本机稿件已保留')
+      }
+      throw Error(nativeError(e.code))
+    }
+    const proceed=modal.open&&name.isConnected&&!document.hidden&&nativeForeground&&
+      visibility===nativeVisibility&&['online','offline'].includes(session.status().phase)
+    if(!name.isConnected||mode){nativeIndicator();retryHome();return}
     closeSheet()
     home()
     if(proceed&&(resume==='continue'||resume==='lastChat'))return handsetAction(resume)
@@ -543,7 +553,13 @@ async function nativeLifecycle(visible){
   nativeForeground=visible
   stopHomeRetry()
   const tag=++nativeVisibility
-  if(!visible){clearTimeout(nativeTimer);nativeTimer=undefined}
+  if(!visible){
+    clearTimeout(nativeTimer)
+    nativeTimer=undefined
+    // Queue confirmed input before the private bridge suspends. A later
+    // event listener may run only after the next microtask checkpoint.
+    if(nativeShelf)pauseWriting()
+  }
   try{
     const session=await nativeReady
     if(!session||tag!==nativeVisibility)return
@@ -558,6 +574,7 @@ async function nativeLifecycle(visible){
 }
 if(nativeWriting){
   window.addEventListener('online',()=>{
+    if(!nativeForeground||document.hidden)return
     if(nativeShelf){nativeIdle();return}
     void nativeSession?.refresh('online').then(()=>{nativeIndicator();retryHome()},()=>{})
   })
@@ -2607,9 +2624,12 @@ function pauseWriting(){
     void persist()
   }
 }
-window.addEventListener('maguaForeground',e=>{if(e.detail===false)pauseWriting()})
-window.addEventListener('pagehide',pauseWriting)
-document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseWriting()})
+function pauseLocalWriting(){
+  if(!nativeShelf)pauseWriting()
+}
+window.addEventListener('maguaForeground',e=>{if(e.detail===false)pauseLocalWriting()})
+window.addEventListener('pagehide',pauseLocalWriting)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseLocalWriting()})
 document.addEventListener('input',e=>{
   const {id,value}=e.target
   if(['bookQuestion','agentDraft','homePrompt','input'].includes(id)&&phone){

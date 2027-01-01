@@ -90,7 +90,24 @@ try{
       el.focus()
       el.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}))
       el.setRangeText(more,body.length,body.length,'end')
-      el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:''}))
+      mark='pause-composition'
+      const changes=[]
+      const observe=e=>changes.push(e.detail)
+      const focus=active=>window.dispatchEvent(new CustomEvent('maguaForeground',{detail:active}))
+      window.addEventListener('writingLifecycleCheck',observe)
+      try{
+        el.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:''}))
+        focus(false)
+        mark='pause-save'
+        await wait(()=>changes.some(x=>!x.active))
+        expect(changes.every(x=>!x.saving)&&el.value===body+more)
+        expect(q('#status')?.textContent.includes('离线'))
+        mark='pause-resume'
+        changes.length=0
+        focus(true)
+        await wait(()=>changes.some(x=>x.active))
+        expect(el.selectionStart===(body+more).length&&el.selectionEnd===el.selectionStart)
+      }finally{window.removeEventListener('writingLifecycleCheck',observe)}
     }else{
       mark='scope-refusal'
       expect(!(await wire('resumePending')).ok)
