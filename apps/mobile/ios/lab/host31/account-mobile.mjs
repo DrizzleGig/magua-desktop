@@ -8,7 +8,7 @@ const valid=({uid,id})=>typeof uid==='string' && /^[a-f0-9-]{36}$/.test(uid) &&
 // One private device slot per app installation. Store implementations must replace
 // the selector and encrypted shortcut together, using a monotonic revision even for logout.
 // The server origin is fixed by the host. Never use the device slot as a URL source.
-export async function openMobileHost({endpoint, sessions, login, availability, makeId, shelves, onSettlement, canConfirm }) {
+export async function openMobileHost({endpoint, sessions, login, availability, makeId, shelves, onSettlement, canConfirm, reviewChat = false }) {
   // An offline-only distribution does not consult or mutate any account selector.
   if (!endpoint) return createAccountHost({makeId,shelves,device:{
     invalidate(){throw unavailable()},forget(){throw unavailable()}
@@ -77,7 +77,7 @@ export async function openMobileHost({endpoint, sessions, login, availability, m
       throw error
     }
   }
-  return createAccountHost({endpoint,previous:row.identity,device,login:connect,availability,onSettlement,
+  return createAccountHost({endpoint,previous:row.identity,device,login:connect,availability,onSettlement,reviewChat,
     makeId,cache:null,canConfirm,shelves:{
       async checkCurrent(uid) {
         if (row.identity?.uid!==uid || !await current()) throw changed()

@@ -64,6 +64,7 @@ swap('verify-simulator.sh',"""    if [[ "$step" == bound ]]; then
       echo 'Verified offline Chinese composition and confirmed save before the writing session paused'
     fi
     if [[ "$step" == verified ]]; then
+      echo 'Verified ignored late login response, locked shelves and explicit sign-in'
       echo 'Verified offline chapter and chat resume, restored cursor, new character, original account and logout'
     fi""")
 assert 'Native31.perform("lifecycle"' not in (target/'Magua.swift').read_text('utf8')

@@ -31,7 +31,7 @@ try{
   mark='world'
   await wait(()=>q('#homePrompt'))
   expect(!window.writing36&&!window.iphone31&&!window.webkit.messageHandlers.magua31&&!window.webkit.messageHandlers.maguaLab)
-  expect(!window.startHomeCheck&&!window.finishHomeCheck)
+  expect(!window.startHomeCheck&&!window.finishHomeCheck&&!window.startLoginCheck&&!window.finishLoginCheck)
   const state=await send('status')
   expect(!('uid' in state||'token' in state||'ticket' in state))
   expect(state.phase===(step==='registered'?'guest':'locked'))
@@ -68,6 +68,18 @@ try{
     await tap('cloud:offline')
     await wait(()=>!q('#loginPassword').value&&q('#sheetError')?.textContent&&!q('#sheetError').textContent.includes('勾选'))
     expect((await send('status')).phase==='locked')
+  }
+  if(step==='verified'){
+    mark='slow-login'
+    type(q('#loginName'),name)
+    type(q('#loginPassword'),fixture)
+    await tap('cloud:login')
+    await wait(()=>!q('#loginPassword')?.value&&q('#sheetError')?.textContent)
+    mark='late-login'
+    expect(q('#loginName')?.value===name&&!q('#loginPassword').value)
+    expect((await send('status')).phase==='locked'&&!q('#page'))
+    expect(novel.checked&&friends.checked&&remember.checked)
+    expect(!(await wire('open','novel')).ok&&!(await wire('open','roleplay')).ok)
   }
   mark='authenticate'
   type(q('#loginName'),name)

@@ -1,5 +1,15 @@
 // Only the simulator's private world can start this transport fixture.
-import {fetch as post} from '../transport.mjs'
+import {fetch as post, oneLogin} from '../transport.mjs'
+
+// Delay a successful loopback reply in this private world. The page must stay
+// locked until the user explicitly enters the password again.
+let slow
+window.startLoginCheck=()=>{
+  if(slow)throw Error('already active')
+  slow={attempts:0,expired:false,arrived:false,late:false}
+  return 'armed'
+}
+window.finishLoginCheck=()=>slow?.attempts===2&&slow.expired&&slow.arrived&&slow.late?'recovered':'missing'
 
 let probe
 window.startHomeCheck=()=>{
@@ -27,6 +37,25 @@ export async function fetch(url,request){
   if(probe?.blocked){
     probe.drops++
     throw new TypeError('联测服务不可用')
+  }
+  if(slow&&request.body.length<=2048&&JSON.parse(request.body).action==='login'){
+    if(++slow.attempts===1){
+      const signal=request.signal
+      try{
+        return await oneLogin(signal,async()=>{
+          const result=await post(url,request)
+          if(!result.ok||signal.aborted)throw Error('expected a successful response')
+          slow.arrived=true
+          await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}))
+          slow.late=true
+          return result
+        })
+      }catch(error){
+        slow.expired=signal.aborted&&error?.name==='TimeoutError'
+        throw error
+      }
+    }
+    if(!slow.expired||!slow.late||slow.attempts!==2)throw Error('unexpected login')
   }
   return post(url,request)
 }

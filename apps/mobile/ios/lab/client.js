@@ -1,6 +1,30 @@
 "use strict";
 (() => {
   // apps/mobile/ios/lab/transport.mjs
+  function oneLogin(signal, send) {
+    return new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      const cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+      const finish = (settle) => (value) => {
+        signal.removeEventListener("abort", cancel);
+        if (!signal.aborted) settle(value);
+      };
+      try {
+        Promise.resolve(send()).then(finish(resolve), finish(reject));
+      } catch (error) {
+        finish(reject)(error);
+      }
+    });
+  }
+  function isLogin(body) {
+    if (typeof body !== "string" || body.length > 2048) return false;
+    try {
+      return JSON.parse(body)?.action === "login";
+    } catch {
+      return false;
+    }
+  }
   async function fetch(url, request) {
     if (url !== "magua-lab/account/v1" || request.method !== "POST" || request.redirect !== "error") {
       throw Error("\u6A21\u62DF\u5668\u8D26\u53F7\u8BF7\u6C42\u683C\u5F0F\u9519\u8BEF");
@@ -9,7 +33,7 @@
     const send = () => window.webkit.messageHandlers.maguaLab.postMessage({ op: "post", body: request.body });
     let reply;
     try {
-      reply = await send();
+      reply = isLogin(request.body) ? await oneLogin(request.signal, send) : await send();
       if (window.maguaLoseChatAck === true && reply.status === 200 && window.webkit.messageHandlers.magua31) {
         const fields2 = JSON.parse(request.body);
         if (fields2.action === "syncRoleplay" && fields2.data) {
@@ -1439,7 +1463,10 @@
     const dirty = differs(hashes, base.hashes);
     const purpose = "upload-proof-v1:" + mode + ":" + origin;
     const sent = attempts.get(mode);
-    const prior = journal ? dirty ? await previousUploads(journal, purpose, base, unseal) : null : sent?.base === base.rev ? sent : null;
+    const inspect = journal?.inbound === "inspect";
+    const prior = journal ? dirty || inspect ? await previousUploads(journal, purpose, base, unseal) : null : sent?.base === base.rev ? sent : null;
+    if (inspect && prior?.inbound === 1)
+      throw Object.assign(Error("\u8BF7\u5148\u6838\u5BF9\u672C\u673A\u5B58\u7A3F"), { code: "COMMIT_UNCONFIRMED" });
     const tags = [...prior?.tags ?? []], catalogs = [...prior?.catalogs ?? []];
     let action = chat ? "syncRoleplay" : "sync";
     if (split) action = "syncNovel";
@@ -1476,7 +1503,7 @@
         }
       } else reply = prior2;
     }
-    if (!reply && !split && dirty && tags.length) {
+    if (!reply && !split && dirty && (tags.length || prior?.inbound === 1)) {
       const probe = await post(body);
       if (probe.data) reply = probe;
       else if (probe.rev !== base.rev) throw Error("\u670D\u52A1\u8FD4\u56DE\u7248\u672C\u9519\u8BEF");
@@ -1551,6 +1578,15 @@
     const next = restore(db, merged.value, makeId, true, reuse);
     next.online = { rev: reply.rev, hashes: other };
     const retry = differs(await fingerprints(project(next), reuse), other);
+    if ((inspect || journal?.inbound === "resume") && (!(ours || moved) || merged.conflict) && (!journal.canRead || journal.canRead())) {
+      const checkpoint = await seal(purpose, base.rev + 1, {
+        baseline: await digest(base.hashes),
+        tags,
+        ...catalogs.length ? { catalogs } : {},
+        inbound: 1
+      });
+      await journal.save(checkpoint);
+    }
     return { next, updated: true, conflict: merged.conflict, retry };
   }
 

@@ -1,10 +1,10 @@
 {
-  "public-ui/app.js": "bea2822692cb8f5d6e9769dfbf8a68fe24996a93b422a458e8bf48d2d813e2ff",
+  "public-ui/app.js": "004d35ff0fcbfa83143d311d95652d5c6652a67de4af02adb1f5cb148307e22b",
   "public-ui/app.css": "98a9a1e8f54d25cbba039f0dbf9c95c1f95eb744639f09705e007145b70fc37b",
   "public-ui/friends.js": "cd5666b66c7a384725362b305f79f41824985e1551054832004c304f41499c68",
   "public-ui/friends.css": "a6d4c551f166b1680dd3dab1fb3c7f682d8f0840bd0ed101a062ef67aed1f6ae",
   "public-ui/docx.js": "fc52342c5e090e72497732084eab6485298b2846c2337ed1034bddc370d972e8",
   "public-ui/fflate-LICENSE.txt": "766daa9b2ab0ab2698c769f334a6d72c42437b0a7d0d0dfd5c13c64b3120117b",
-  "lab/client.js": "8ae95bf0dc337f7a75adcd9931e7b10afbf005607b5129097fd9c20e3075cf9b",
+  "lab/client.js": "36d91f95a56d77b8430c427a9c1491ee4ac1bdf312bc082f42f5dea83d6b98d9",
   "lab/server.mjs": "e7d2569bb7f2cfa01ddc459a5ffca9ad0841fc6a5409d015fb718f8423b27817"
 }

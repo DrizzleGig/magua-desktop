@@ -7,7 +7,7 @@ const events = new Set(['login', 'online', 'foreground', 'manual', 'saved'])
 // Host-side only. The renderer never supplies the identity, db, URL or journal.
 // device owns durable ticket invalidation. shelves.capture returns a committed
 // snapshot, its own bound journal and exactly one guarded commit operation.
-export function createAccountHost({device, shelves, makeId, onSettlement, allowRevokeOthers = false, ...options}) {
+export function createAccountHost({device, shelves, makeId, onSettlement, allowRevokeOthers = false, reviewChat = false, ...options}) {
   for (const fn of [device?.forget,device?.invalidate,shelves?.capture,makeId]) {
     if (typeof fn !== 'function') throw new TypeError('缺少账号存储适配器')
   }
@@ -17,6 +17,16 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
   // Only a code is retained, never an error, database or request. A lost
   // local acknowledgement needs a deliberate check of a new disk snapshot.
   const review = new Map()
+  // First reconciliation after unlock checks the durable inbound fence.
+  // Later clean wakes need no extra native read or decryption.
+  const inspected = new Set()
+  // Older desktop hosts never send a manual chat wake. Only a trusted
+  // adapter with a visible recovery action may opt its chat shelf in.
+  function inbound(mode) {
+    if (mode!=='novel' && reviewChat!==true) return undefined
+    if (inspected.has(mode) || review.get(mode)==='COMMIT_UNCONFIRMED') return 'resume'
+    return 'inspect'
+  }
   function reviewState(code) {
     if (code === 'COMMIT_UNCONFIRMED') return 'unconfirmed'
     if (code === 'RECOVERY_PENDING') return 'recover'
@@ -39,6 +49,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
     for (const mode of timers.keys()) clearTimer(mode)
     work.clear()
     review.clear()
+    inspected.clear()
   }
   async function enter(input) {
     const status = await entry.enter(input)
@@ -74,6 +85,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       const commit = (native ? view.commitNative : view.apply).bind(view)
       const outcome = await entry.sync({
         owner:uid, db:view.db, makeId, journal:view.journal,
+        inbound:inbound(mode),
         canRead:()=>current() && !batch.paused,
         [native ? 'commitNative' : 'apply']:change => {
           if (!current()) throw changed()
@@ -86,6 +98,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       })
       if (batch.paused && current()) return {state:'pending'}
       batch.publishing = false
+      if (current() && outcome.state!=='load-chapters') inspected.add(mode)
       if (shelves.checkCurrent) await shelves.checkCurrent(uid,mode)
       if (!current()) throw changed()
       if (batch.paused) return {state:'pending'}
@@ -169,6 +182,10 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
           ? error.code : 'COMMIT_UNCONFIRMED'
         error=Object.assign(new Error('本机保存尚未确认，请核对原稿'),{code,commitUnconfirmed:true})
       }
+      // A failed manual read must not turn a review into a background
+      // retry. Keep the transport code for the adapter, too.
+      if (held==='COMMIT_UNCONFIRMED' && ['SYNC_INTERRUPTED','READ_UNCONFIRMED'].includes(error?.code))
+        error=Object.assign(new Error('本机保存尚未确认，请重新核对'),{code:error.code,commitUnconfirmed:true})
       // Record this even if sleep raced a native commit. Another wake
       // after the queued resume must still respect the missing receipt.
       const stop = error?.commitUnconfirmed ? 'COMMIT_UNCONFIRMED' : error?.code

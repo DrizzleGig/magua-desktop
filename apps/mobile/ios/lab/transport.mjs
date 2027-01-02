@@ -1,5 +1,27 @@
 // esbuild injects this binding only into the simulator account client.
 // The native side owns the loopback address and rejects redirects.
+// WKScriptMessageHandler replies can arrive after the account deadline.
+// Release the form at abort, even if WebKit never delivers the reply.
+export function oneLogin(signal, send) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted()
+    const cancel = () => reject(signal.reason)
+    signal.addEventListener('abort', cancel, {once:true})
+    const finish = settle => value => {
+      signal.removeEventListener('abort', cancel)
+      if (!signal.aborted) settle(value)
+    }
+    try { Promise.resolve(send()).then(finish(resolve), finish(reject)) }
+    catch (error) { finish(reject)(error) }
+  })
+}
+
+function isLogin(body) {
+  if (typeof body !== 'string' || body.length > 2048) return false
+  try { return JSON.parse(body)?.action === 'login' }
+  catch { return false }
+}
+
 export async function fetch(url, request) {
   if (url !== 'magua-lab/account/v1' || request.method !== 'POST' || request.redirect !== 'error') {
     throw Error('模拟器账号请求格式错误')
@@ -8,7 +30,7 @@ export async function fetch(url, request) {
   const send = () => window.webkit.messageHandlers.maguaLab.postMessage({op:'post', body:request.body})
   let reply
   try {
-    reply = await send()
+    reply = isLogin(request.body) ? await oneLogin(request.signal, send) : await send()
     // Private simulator fixture. Suppress one confirmed chat write response,
     // after the service has committed. No payload is stored or replayed here.
     if (window.maguaLoseChatAck === true && reply.status === 200 && window.webkit.messageHandlers.magua31) {

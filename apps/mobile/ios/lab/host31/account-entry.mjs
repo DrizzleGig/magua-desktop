@@ -108,7 +108,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
   // leaves the new local edit intact for the next merge.
   // A native bridge instead supplies commitNative. The host transaction must
   // compare the account, device revision, space and shelf generation on disk.
-  async function sync({ owner, db, makeId, journal, apply, commitNative, canRead }) {
+  async function sync({ owner, db, makeId, journal, apply, commitNative, canRead, inbound }) {
     if (phase === 'reauth') throw expired()
     if (!client || owner !== client.uid || !modes.has(db?.mode)) throw stale()
     if (authBusy || inFlight.has(db.mode)) throw failure('BUSY', '此空间正在同步')
@@ -130,7 +130,7 @@ export function createAccountEntry({ availability, login, endpoint, cache, previ
         guard()
         return result
       }
-      const safeJournal = journal && {load:wrap(journal.load),save:wrap(journal.save),
+      const safeJournal = journal && {inbound,load:wrap(journal.load),save:wrap(journal.save),
         canRead:canRead && (()=>captured===version && phase==='online' && inFlight.get(mode)===lock && canRead()===true),
         transfer:journal.transfer && wrap(journal.transfer),maxBytes:journal.maxBytes}
       const result = await active.sync(db, makeId, safeJournal)

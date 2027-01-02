@@ -39,6 +39,30 @@
   ));
 
   // ../transport.mjs
+  function oneLogin(signal, send) {
+    return new Promise((resolve, reject) => {
+      signal.throwIfAborted();
+      const cancel = () => reject(signal.reason);
+      signal.addEventListener("abort", cancel, { once: true });
+      const finish = (settle) => (value) => {
+        signal.removeEventListener("abort", cancel);
+        if (!signal.aborted) settle(value);
+      };
+      try {
+        Promise.resolve(send()).then(finish(resolve), finish(reject));
+      } catch (error) {
+        finish(reject)(error);
+      }
+    });
+  }
+  function isLogin(body) {
+    if (typeof body !== "string" || body.length > 2048) return false;
+    try {
+      return JSON.parse(body)?.action === "login";
+    } catch {
+      return false;
+    }
+  }
   async function fetch(url, request) {
     if (url !== "magua-lab/account/v1" || request.method !== "POST" || request.redirect !== "error") {
       throw Error("\u6A21\u62DF\u5668\u8D26\u53F7\u8BF7\u6C42\u683C\u5F0F\u9519\u8BEF");
@@ -47,7 +71,7 @@
     const send = () => window.webkit.messageHandlers.maguaLab.postMessage({ op: "post", body: request.body });
     let reply;
     try {
-      reply = await send();
+      reply = isLogin(request.body) ? await oneLogin(request.signal, send) : await send();
       if (window.maguaLoseChatAck === true && reply.status === 200 && window.webkit.messageHandlers.magua31) {
         const fields2 = JSON.parse(request.body);
         if (fields2.action === "syncRoleplay" && fields2.data) {
@@ -115,13 +139,38 @@
       probe.drops++;
       throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
     }
+    if (slow && request.body.length <= 2048 && JSON.parse(request.body).action === "login") {
+      if (++slow.attempts === 1) {
+        const signal = request.signal;
+        try {
+          return await oneLogin(signal, async () => {
+            const result = await fetch(url, request);
+            if (!result.ok || signal.aborted) throw Error("expected a successful response");
+            slow.arrived = true;
+            await new Promise((resolve) => signal.addEventListener("abort", resolve, { once: true }));
+            slow.late = true;
+            return result;
+          });
+        } catch (error) {
+          slow.expired = signal.aborted && error?.name === "TimeoutError";
+          throw error;
+        }
+      }
+      if (!slow.expired || !slow.late || slow.attempts !== 2) throw Error("unexpected login");
+    }
     return fetch(url, request);
   }
-  var probe;
+  var slow, probe;
   var init_home39 = __esm({
     "home39.mjs"() {
       "use strict";
       init_transport();
+      window.startLoginCheck = () => {
+        if (slow) throw Error("already active");
+        slow = { attempts: 0, expired: false, arrived: false, late: false };
+        return "armed";
+      };
+      window.finishLoginCheck = () => slow?.attempts === 2 && slow.expired && slow.arrived && slow.late ? "recovered" : "missing";
       window.startHomeCheck = () => {
         if (probe) throw Error("already active");
         const dispatch = window.writing36;
@@ -1538,7 +1587,7 @@
         authBusy = false;
       }
     }
-    async function sync({ owner, db, makeId, journal, apply, commitNative, canRead }) {
+    async function sync({ owner, db, makeId, journal, apply, commitNative, canRead, inbound }) {
       if (phase === "reauth") throw expired();
       if (!client || owner !== client.uid || !modes2.has(db?.mode)) throw stale();
       if (authBusy || inFlight.has(db.mode)) throw failure("BUSY", "\u6B64\u7A7A\u95F4\u6B63\u5728\u540C\u6B65");
@@ -1559,6 +1608,7 @@
           return result2;
         };
         const safeJournal = journal && {
+          inbound,
           load: wrap(journal.load),
           save: wrap(journal.save),
           canRead: canRead && (() => captured === version && phase === "online" && inFlight.get(mode) === lock && canRead() === true),
@@ -1664,7 +1714,7 @@
   var changed2 = () => Object.assign(new Error("\u8D26\u53F7\u6216\u8D44\u6599\u5E93\u5DF2\u6539\u53D8"), { code: "ACCOUNT_CHANGED" });
   var modes3 = /* @__PURE__ */ new Set(["novel", "roleplay"]);
   var events = /* @__PURE__ */ new Set(["login", "online", "foreground", "manual", "saved"]);
-  function createAccountHost({ device, shelves, makeId, onSettlement, allowRevokeOthers = false, ...options }) {
+  function createAccountHost({ device, shelves, makeId, onSettlement, allowRevokeOthers = false, reviewChat = false, ...options }) {
     for (const fn of [device?.forget, device?.invalidate, shelves?.capture, makeId]) {
       if (typeof fn !== "function") throw new TypeError("\u7F3A\u5C11\u8D26\u53F7\u5B58\u50A8\u9002\u914D\u5668");
     }
@@ -1672,6 +1722,12 @@
     const work = /* @__PURE__ */ new Map();
     const timers = /* @__PURE__ */ new Map();
     const review = /* @__PURE__ */ new Map();
+    const inspected = /* @__PURE__ */ new Set();
+    function inbound(mode) {
+      if (mode !== "novel" && reviewChat !== true) return void 0;
+      if (inspected.has(mode) || review.get(mode) === "COMMIT_UNCONFIRMED") return "resume";
+      return "inspect";
+    }
     function reviewState(code) {
       if (code === "COMMIT_UNCONFIRMED") return "unconfirmed";
       if (code === "RECOVERY_PENDING") return "recover";
@@ -1694,6 +1750,7 @@
       for (const mode of timers.keys()) clearTimer(mode);
       work.clear();
       review.clear();
+      inspected.clear();
     }
     async function enter(input) {
       const status = await entry.enter(input);
@@ -1727,6 +1784,7 @@
           db: view.db,
           makeId,
           journal: view.journal,
+          inbound: inbound(mode),
           canRead: () => current() && !batch.paused,
           [native ? "commitNative" : "apply"]: (change) => {
             if (!current()) throw changed2();
@@ -1737,6 +1795,7 @@
         });
         if (batch.paused && current()) return { state: "pending" };
         batch.publishing = false;
+        if (current() && outcome.state !== "load-chapters") inspected.add(mode);
         if (shelves.checkCurrent) await shelves.checkCurrent(uid, mode);
         if (!current()) throw changed2();
         if (batch.paused) return { state: "pending" };
@@ -1817,6 +1876,8 @@
           const code = ["DEVICE_STORE_UNAVAILABLE", "STORAGE"].includes(error?.code) ? error.code : "COMMIT_UNCONFIRMED";
           error = Object.assign(new Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F"), { code, commitUnconfirmed: true });
         }
+        if (held === "COMMIT_UNCONFIRMED" && ["SYNC_INTERRUPTED", "READ_UNCONFIRMED"].includes(error?.code))
+          error = Object.assign(new Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u91CD\u65B0\u6838\u5BF9"), { code: error.code, commitUnconfirmed: true });
         const stop = error?.commitUnconfirmed ? "COMMIT_UNCONFIRMED" : error?.code;
         if (reviewState(stop) && epoch === session && entry.binding()?.uid === uid)
           review.set(mode, stop);
@@ -1851,7 +1912,7 @@
   var changed3 = () => Object.assign(Error("\u8BBE\u5907\u767B\u5F55\u8BB0\u5F55\u5DF2\u6539\u53D8\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u8D26\u53F7"), { code: "ACCOUNT_CHANGED" });
   var unavailable = () => Object.assign(Error("\u8BF7\u68C0\u67E5\u8BBE\u5907\u5B89\u5168\u5B58\u50A8\u540E\u91CD\u8BD5"), { code: "DEVICE_STORE_UNAVAILABLE" });
   var valid = ({ uid, id }) => typeof uid === "string" && /^[a-f0-9-]{36}$/.test(uid) && typeof id === "string" && /^[a-z0-9_]{4,32}$/.test(id);
-  async function openMobileHost({ endpoint, sessions, login: login2, availability: availability2, makeId, shelves, onSettlement, canConfirm }) {
+  async function openMobileHost({ endpoint, sessions, login: login2, availability: availability2, makeId, shelves, onSettlement, canConfirm, reviewChat = false }) {
     if (!endpoint) return createAccountHost({ makeId, shelves, device: {
       invalidate() {
         throw unavailable();
@@ -1923,6 +1984,7 @@
       login: connect2,
       availability: availability2,
       onSettlement,
+      reviewChat,
       makeId,
       cache: null,
       canConfirm,
@@ -3340,7 +3402,10 @@
     const dirty = differs(hashes, base.hashes);
     const purpose = "upload-proof-v1:" + mode + ":" + origin;
     const sent = attempts.get(mode);
-    const prior = journal ? dirty ? await previousUploads(journal, purpose, base, unseal) : null : sent?.base === base.rev ? sent : null;
+    const inspect = journal?.inbound === "inspect";
+    const prior = journal ? dirty || inspect ? await previousUploads(journal, purpose, base, unseal) : null : sent?.base === base.rev ? sent : null;
+    if (inspect && prior?.inbound === 1)
+      throw Object.assign(Error("\u8BF7\u5148\u6838\u5BF9\u672C\u673A\u5B58\u7A3F"), { code: "COMMIT_UNCONFIRMED" });
     const tags = [...prior?.tags ?? []], catalogs = [...prior?.catalogs ?? []];
     let action = chat ? "syncRoleplay" : "sync";
     if (split) action = "syncNovel";
@@ -3377,7 +3442,7 @@
         }
       } else reply = prior2;
     }
-    if (!reply && !split && dirty && tags.length) {
+    if (!reply && !split && dirty && (tags.length || prior?.inbound === 1)) {
       const probe2 = await post(body);
       if (probe2.data) reply = probe2;
       else if (probe2.rev !== base.rev) throw Error("\u670D\u52A1\u8FD4\u56DE\u7248\u672C\u9519\u8BEF");
@@ -3452,6 +3517,15 @@
     const next = restore(db, merged.value, makeId, true, reuse);
     next.online = { rev: reply.rev, hashes: other };
     const retry = differs(await fingerprints(project(next), reuse), other);
+    if ((inspect || journal?.inbound === "resume") && (!(ours || moved) || merged.conflict) && (!journal.canRead || journal.canRead())) {
+      const checkpoint = await seal(purpose, base.rev + 1, {
+        baseline: await digest(base.hashes),
+        tags,
+        ...catalogs.length ? { catalogs } : {},
+        inbound: 1
+      });
+      await journal.save(checkpoint);
+    }
     return { next, updated: true, conflict: merged.conflict, retry };
   }
 
@@ -3740,15 +3814,16 @@
   function fail(code = "ACCOUNT_CHANGED") {
     throw Object.assign(Error("\u8BF7\u6838\u5BF9\u5F53\u524D\u8D26\u53F7\u3001\u8D44\u6599\u4E0E\u540C\u6B65\u8303\u56F4"), { code });
   }
-  function openPagePhone({ endpoint, send, Book: Book2, onSettlement }) {
+  function openPagePhone({ endpoint, send, Book: Book2, onSettlement, reviewChat = false }) {
     return openPhone({
       endpoint,
       makeId: Book2.id,
       onSettlement,
+      reviewChat,
       build: (enabled) => nativePageStore({ send, Book: Book2, enabled })
     });
   }
-  async function openPhone({ endpoint, makeId, onSettlement, build }) {
+  async function openPhone({ endpoint, makeId, onSettlement, build, reviewChat = false }) {
     let foreground = true, changing = false, ready = false, activation = 0, attempt = -1;
     const granted = /* @__PURE__ */ new Set();
     const active = (mode) => ready && foreground && granted.has(mode);
@@ -3759,6 +3834,7 @@
       login,
       availability,
       ...local,
+      reviewChat,
       canConfirm: () => foreground && changing && attempt === activation,
       onSettlement: (event) => {
         if (active(event.mode)) onSettlement?.(event);
@@ -3893,7 +3969,7 @@
       return result;
     }
     let observe;
-    const phone = await makePhone({ endpoint, send: accountIO, Book: Book2, onSettlement(event) {
+    const phone = await makePhone({ endpoint, send: accountIO, Book: Book2, reviewChat: true, onSettlement(event) {
       if (active && !changing && current?.grant.has(event.mode)) observe?.(event.mode, event.state);
       onSettlement?.(event);
     } });

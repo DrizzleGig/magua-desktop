@@ -18,12 +18,22 @@ extension Native31 {
                 let state = try await web.callAsyncJavaScript("return window.startHomeCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
                 guard state as? String == "armed" else { return }
             }
+            if step == "verified" {
+                result = "login-arm"
+                let state = try await web.callAsyncJavaScript("return window.startLoginCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
+                guard state as? String == "armed" else { return }
+            }
             result = "writing-script"
             if let answer = try await web.callAsyncJavaScript(code,arguments:["step":step,"fixture":fixture],in:nil,contentWorld:.page) as? String,
                answer.utf8.count <= 56, answer.range(of:"^[a-z-]+$",options:.regularExpression) != nil {
                 if step == "registered", answer == step {
                     result = "home-evidence"
                     let state = try await web.callAsyncJavaScript("return window.finishHomeCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
+                    guard state as? String == "recovered" else { return }
+                }
+                if step == "verified", answer == step {
+                    result = "login-evidence"
+                    let state = try await web.callAsyncJavaScript("return window.finishLoginCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
                     guard state as? String == "recovered" else { return }
                 }
                 result = answer

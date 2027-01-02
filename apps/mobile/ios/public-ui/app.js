@@ -402,10 +402,26 @@ function nativeChatHold(){
   return state?.phase==='online'&&['updated','current'].includes(state.results.roleplay)?'':
     '请回首页核对好友同步，再重新打开对话'
 }
+function nativeGuidance(state){
+  const held=key=>state.spaces.includes(key)&&['recover','unconfirmed'].includes(state.results[key])
+  const book=held('novel'), chat=held('roleplay'), review=book||chat
+  let detail='退出后回到本机游客资料。重新登录可调整同步范围。'
+  if(book&&chat)detail='请先核对本机正文、恢复稿、好友和已发消息。确认后再同步这两个空间。未发出的草稿仍留在本机。'
+  else if(chat)detail='请先核对本机好友和已发消息。未发出的草稿仍留在本机。'
+  else if(book)detail='请先核对本机正文和恢复稿。确认后再同步，未发出的草稿仍留在本机。'
+  return {review,detail}
+}
 function nativeIndicator(){
   if(!nativeSession)return
   const accountNote=$('#nativeAccountNote')
-  if(accountNote&&!mode)accountNote.textContent=nativeText()
+  if(accountNote&&!mode){
+    accountNote.textContent=nativeText()
+    // A delayed local receipt can change while this panel stays open.
+    const {review,detail}=nativeGuidance(nativeSession.status())
+    const note=$('#nativeAccountDetail'),action=$('[data-do="cloud:refresh"]')
+    if(note)note.textContent=detail
+    if(action)action.textContent=review?'核对后同步':'立即同步'
+  }
   const note=$('#accountStatus')
   if(note&&!mode){
     note.textContent=nativeText()
@@ -528,11 +544,9 @@ async function nativePanel(action,intent=''){
     return
   }
   const state=session.status()
-  const review=state.spaces.some(key=>['recover','unconfirmed'].includes(state.results[key]))
-  const detail=review?'请先核对本机正文和恢复稿。确认后再同步，未发出的草稿仍留在本机。':
-    '退出后回到本机游客资料。重新登录可调整同步范围。'
+  const {review,detail}=nativeGuidance(state)
   if(state.phase==='online')return sheet('我的账号',
-    '<p id="nativeAccountNote" role="status">'+esc(nativeText())+'</p><small>'+detail+'</small>'+
+    '<p id="nativeAccountNote" role="status">'+esc(nativeText())+'</p><small id="nativeAccountDetail">'+detail+'</small>'+
     button('cloud:refresh',review?'核对后同步':'立即同步','primary wide')+button('cloud:logout','退出账号','flat'))
   const info=state.phase==='guest'?await session.probe():state
   const pick=(key,label,checked)=>'<label class="row"><input type="checkbox" id="'+key+'"'+
