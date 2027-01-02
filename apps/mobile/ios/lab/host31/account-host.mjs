@@ -149,7 +149,9 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
           if (active.resume === next && work.get(mode) === active) work.delete(mode)
           if (stamp !== session || entry.binding()?.uid !== uid) throw changed()
           if (active.resume !== next) return {state:'pending'}
-          if (error && !['SYNC_INTERRUPTED','ACCOUNT_CHANGED'].includes(error.code)) throw error
+          // A new foreground may take a fresh snapshot after both read
+          // attempts failed. A missing publication receipt always wins.
+          if (error && (error.commitUnconfirmed || !['SYNC_INTERRUPTED','READ_UNCONFIRMED','ACCOUNT_CHANGED'].includes(error.code))) throw error
           return start(mode,reason,budget)
         }
         const next = active.promise.then(()=>resume(),resume)
@@ -176,7 +178,7 @@ export function createAccountHost({device, shelves, makeId, onSettlement, allowR
       // tell us whether the local transaction reached durable storage.
       if (batch.publishing && (['DEVICE_STORE_UNAVAILABLE','STORAGE','SYNC_INTERRUPTED','READ_UNCONFIRMED',
           'TIMEOUT','ETIMEDOUT'].includes(error?.code) || error?.name==='TimeoutError' ||
-          (error instanceof TypeError && !error.code))) {
+          typeof error?.code!=='string' || !error.code)) {
         // Keep the storage adapter's error code available to native callers.
         const code = ['DEVICE_STORE_UNAVAILABLE','STORAGE'].includes(error?.code)
           ? error.code : 'COMMIT_UNCONFIRMED'

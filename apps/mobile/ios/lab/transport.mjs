@@ -48,6 +48,9 @@ export async function fetch(url, request) {
     // A lost response to a read can interrupt peer verification after the
     // phone has already committed. Never replay a mutation or an HTTP error.
     request.signal.throwIfAborted()
+    if ((error?.message ?? error) === 'MAGUA_LAB_LOGIN_TIMEOUT' && isLogin(request.body)) {
+      throw new DOMException('登录超时', 'TimeoutError')
+    }
     if ((error?.message ?? error) !== '联测服务不可用') throw error
     // The private account host owns recovery in batch 33. Signal transport
     // loss exactly once so it can re-read the current identity and shelf.

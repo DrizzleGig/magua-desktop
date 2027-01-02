@@ -85,6 +85,9 @@
       }
     } catch (error) {
       request.signal.throwIfAborted();
+      if ((error?.message ?? error) === "MAGUA_LAB_LOGIN_TIMEOUT" && isLogin(request.body)) {
+        throw new DOMException("\u767B\u5F55\u8D85\u65F6", "TimeoutError");
+      }
       if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528") throw error;
       if (window.webkit.messageHandlers.magua31) throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
       if (!isShelfRead(request.body)) throw error;
@@ -1612,7 +1615,7 @@
             if (active.resume === next && work.get(mode) === active) work.delete(mode);
             if (stamp !== session || entry.binding()?.uid !== uid) throw changed();
             if (active.resume !== next) return { state: "pending" };
-            if (error && !["SYNC_INTERRUPTED", "ACCOUNT_CHANGED"].includes(error.code)) throw error;
+            if (error && (error.commitUnconfirmed || !["SYNC_INTERRUPTED", "READ_UNCONFIRMED", "ACCOUNT_CHANGED"].includes(error.code))) throw error;
             return start(mode, reason, budget);
           };
           const next = active.promise.then(() => resume2(), resume2);
@@ -1641,7 +1644,7 @@
           "READ_UNCONFIRMED",
           "TIMEOUT",
           "ETIMEDOUT"
-        ].includes(error?.code) || error?.name === "TimeoutError" || error instanceof TypeError && !error.code)) {
+        ].includes(error?.code) || error?.name === "TimeoutError" || typeof error?.code !== "string" || !error.code)) {
           const code = ["DEVICE_STORE_UNAVAILABLE", "STORAGE"].includes(error?.code) ? error.code : "COMMIT_UNCONFIRMED";
           error = Object.assign(new Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F"), { code, commitUnconfirmed: true });
         }
@@ -3369,7 +3372,9 @@
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
     const interrupted = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
     function readOnly(fields2) {
-      if (!fields2.token || fields2.mode !== "novel" || !Number.isSafeInteger(fields2.base) || fields2.base < 0) return false;
+      if (!fields2.token || !Number.isSafeInteger(fields2.base) || fields2.base < 0) return false;
+      if (fields2.mode === "roleplay") return fields2.action === "syncRoleplay" && Object.keys(fields2).every((k) => ["action", "token", "mode", "base"].includes(k));
+      if (fields2.mode !== "novel") return false;
       const keys = ["token", "action", "mode", "base", "large", "pages", "delta"];
       switch (fields2.action) {
         case "syncNovel":
@@ -3397,7 +3402,12 @@
         throw error;
       };
       const body = JSON.stringify(fields2);
-      const signal = AbortSignal.timeout(2e4);
+      const signingIn = fields2.action === "login";
+      const signal = AbortSignal.timeout(signingIn ? 3e4 : 2e4);
+      const loginFailure = (error) => {
+        if (signingIn && error?.name === "TimeoutError")
+          throw Object.assign(Error("\u767B\u5F55\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u65B0\u767B\u5F55"), { name: "TimeoutError", code: "LOGIN_TIMEOUT" });
+      };
       const send = () => fetch(url, {
         method: "POST",
         credentials: "omit",
@@ -3410,8 +3420,11 @@
       let response;
       const read = typeof canRead === "function" && body.length <= 65536 && readOnly(fields2);
       const transient = (e) => e instanceof TypeError || e?.name === "TimeoutError";
+      let retried = false;
       const retry = async (error) => {
+        if (retried && transient(error)) throw Object.assign(interrupted(), { code: "READ_UNCONFIRMED" });
         if (!read || !transient(error) || signal.aborted || expired2 || !canRead()) return lost(error);
+        retried = true;
         await new Promise((done) => setTimeout(done, 220));
         if (expired2 || !canRead()) throw Object.assign(Error("\u540C\u6B65\u5DF2\u6682\u505C"), { code: "ACCOUNT_CHANGED" });
         if (signal.aborted) throw interrupted();
@@ -3425,38 +3438,48 @@
       try {
         response = await send();
       } catch (error) {
+        loginFailure(error);
         if (fields2.action === "register" && error?.name === "TimeoutError" && confirmRegistration?.() === true) {
           return post({ action: "login", name: fields2.name, password: fields2.password });
         }
         response = await retry(error);
       }
-      if (fields2.token && response.status === 401) {
-        expired2 = true;
-        attempts.clear();
-        if (cache && cache === localTicket) await discardShortcut().catch(() => {
-          cacheWarning = true;
-        });
-        throw reauth();
+      return decode(response);
+      async function decode(response2) {
+        if (fields2.token && response2.status === 401) {
+          expired2 = true;
+          attempts.clear();
+          if (cache && cache === localTicket) await discardShortcut().catch(() => {
+            cacheWarning = true;
+          });
+          throw reauth();
+        }
+        if (expired2 && fields2.token) throw reauth();
+        if (fields2.mode === "novel" && response2.status === 426 && fields2.action === "syncNovel") {
+          const info = await response2.json().catch(() => null);
+          if (info?.code === "NOVEL_DELTA_REQUIRED") throw Object.assign(Error("\u8BF7\u66F4\u65B0\u5BA2\u6237\u7AEF\u540E\u767B\u5F55\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: info.code });
+          if (info?.code === "NOVEL_PAGES_REQUIRED") throw Object.assign(Error("\u8BF7\u91CD\u65B0\u767B\u5F55\u540E\u6309\u7AE0\u540C\u6B65\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: info.code });
+          if (info?.code === "NOVEL_LARGE_REQUIRED") throw Object.assign(Error("\u957F\u7BC7\u4E66\u67B6\u5DF2\u6269\u5BB9"), { code: info.code });
+        }
+        if (fields2.mode === "novel" && response2.status === 426 && fields2.action === "sync") {
+          throw Object.assign(Error("\u957F\u7BC7\u540C\u6B65\u7248\u672C\u5DF2\u66F4\u65B0\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: "NOVEL_UPGRADE_REQUIRED" });
+        }
+        if ((fields2.action === "syncNovel" || fields2.action === "novelParts") && [400, 426].includes(response2.status)) {
+          throw Object.assign(Error("\u670D\u52A1\u6682\u4E0D\u652F\u6301\u5206\u7AE0\u540C\u6B65\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: "NOVEL_PROTOCOL_UNAVAILABLE" });
+        }
+        if (fields2.action === "syncRoleplay" && [400, 426].includes(response2.status)) {
+          throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
+        }
+        if (recoverable && [408, 502, 503, 504].includes(response2.status) && !response2.headers?.has("Retry-After")) throw interrupted();
+        if (!response2.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response2.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
+        try {
+          return await response2.json();
+        } catch (error) {
+          loginFailure(error);
+          if (fields2.mode !== "roleplay") return lost(error);
+          return decode(await retry(error));
+        }
       }
-      if (expired2 && fields2.token) throw reauth();
-      if (fields2.mode === "novel" && response.status === 426 && fields2.action === "syncNovel") {
-        const info = await response.json().catch(() => null);
-        if (info?.code === "NOVEL_DELTA_REQUIRED") throw Object.assign(Error("\u8BF7\u66F4\u65B0\u5BA2\u6237\u7AEF\u540E\u767B\u5F55\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: info.code });
-        if (info?.code === "NOVEL_PAGES_REQUIRED") throw Object.assign(Error("\u8BF7\u91CD\u65B0\u767B\u5F55\u540E\u6309\u7AE0\u540C\u6B65\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: info.code });
-        if (info?.code === "NOVEL_LARGE_REQUIRED") throw Object.assign(Error("\u957F\u7BC7\u4E66\u67B6\u5DF2\u6269\u5BB9"), { code: info.code });
-      }
-      if (fields2.mode === "novel" && response.status === 426 && fields2.action === "sync") {
-        throw Object.assign(Error("\u957F\u7BC7\u540C\u6B65\u7248\u672C\u5DF2\u66F4\u65B0\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: "NOVEL_UPGRADE_REQUIRED" });
-      }
-      if ((fields2.action === "syncNovel" || fields2.action === "novelParts") && [400, 426].includes(response.status)) {
-        throw Object.assign(Error("\u670D\u52A1\u6682\u4E0D\u652F\u6301\u5206\u7AE0\u540C\u6B65\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: "NOVEL_PROTOCOL_UNAVAILABLE" });
-      }
-      if (fields2.action === "syncRoleplay" && [400, 426].includes(response.status)) {
-        throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
-      }
-      if (recoverable && [408, 502, 503, 504].includes(response.status) && !response.headers?.has("Retry-After")) throw interrupted();
-      if (!response.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
-      return response.json().catch(lost);
     };
     name = name.trim().toLowerCase();
     if (!/^[a-z0-9_]{4,32}$/.test(name) || password.length < 12 || password.length > 128) throw Error("\u8D26\u53F7\u9700 4 \u81F3 32 \u4F4D\u82F1\u6587\u3001\u6570\u5B57\u6216\u4E0B\u5212\u7EBF\uFF0C\u5BC6\u7801\u9700 12 \u81F3 128 \u4F4D");

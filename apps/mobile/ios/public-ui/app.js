@@ -487,6 +487,7 @@ function nativeIdle(attempt=0){
 function nativeError(code){
   switch(code){
     case 'ACCOUNT_REAUTH_REQUIRED':return '登录已失效，请重新登录原账号'
+    case 'LOGIN_TIMEOUT':return '登录超时。请检查网络后重试，本机资料已保留'
     case 'NOT_SELECTED':return '此空间未授权。请在首页重新登录并选择要同步的空间'
     case 'OFFLINE_RETAINED':return '连接失败，仍可离线编辑原来的资料'
     case 'RECOVERY_PENDING':return '有未确认的恢复稿，请先核对原稿'

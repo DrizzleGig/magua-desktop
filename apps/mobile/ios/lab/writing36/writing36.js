@@ -1,3 +1,4 @@
+"use strict";
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -84,6 +85,9 @@
       }
     } catch (error) {
       request.signal.throwIfAborted();
+      if ((error?.message ?? error) === "MAGUA_LAB_LOGIN_TIMEOUT" && isLogin(request.body)) {
+        throw new DOMException("\u767B\u5F55\u8D85\u65F6", "TimeoutError");
+      }
       if ((error?.message ?? error) !== "\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528") throw error;
       if (window.webkit.messageHandlers.magua31) throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
       if (!isShelfRead(request.body)) throw error;
@@ -127,12 +131,21 @@
   }
   var init_transport = __esm({
     "../transport.mjs"() {
+      "use strict";
       init_home39();
     }
   });
 
   // home39.mjs
   async function fetch2(url, request) {
+    if (probe?.wakes && !probe.ok && request.body.length < 65536) {
+      const fields2 = JSON.parse(request.body);
+      if (fields2.action === "syncRoleplay") {
+        if ("data" in fields2) throw Error("unexpected foreground chat write");
+        probe.reads++;
+        if (probe.wakes === 1) throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
+      }
+    }
     if (probe?.blocked) {
       probe.drops++;
       throw new TypeError("\u8054\u6D4B\u670D\u52A1\u4E0D\u53EF\u7528");
@@ -161,6 +174,7 @@
   var slow, probe;
   var init_home39 = __esm({
     "home39.mjs"() {
+      "use strict";
       init_transport();
       window.startLoginCheck = () => {
         if (slow) throw Error("already active");
@@ -171,14 +185,21 @@
       window.startHomeCheck = () => {
         if (probe) throw Error("already active");
         const dispatch = window.writing36;
-        probe = { blocked: false, closed: false, drops: 0, resumes: 0 };
+        probe = { blocked: false, closed: false, drops: 0, resumes: 0, wakes: 0, reads: 0, ok: false };
         window.writing36 = async (message) => {
           const [op, arg] = message;
           if (op === "resumePending" && arg === null && probe.closed) {
             probe.blocked = false;
             probe.resumes++;
           }
+          if (op === "lifecycle" && arg && probe.sleep) {
+            probe.sleep = false;
+            probe.wakes++;
+          }
           const result = await dispatch(message);
+          if (result.ok && op === "refresh" && arg === "manual" && ["current", "updated"].includes(result.status.results.roleplay)) probe.reviewed = true;
+          if (result.ok && probe.reviewed && op === "lifecycle" && !arg) probe.sleep = true;
+          if (result.ok && op === "lifecycle" && arg && probe.wakes === 2 && probe.reads === 3 && ["updated", "current"].includes(result.status.results.roleplay)) probe.ok = true;
           if (result.ok && !probe.resumes) {
             if (op === "save") probe.blocked = true;
             if (op === "close" && probe.blocked) probe.closed = true;
@@ -188,6 +209,7 @@
         return "armed";
       };
       window.finishHomeCheck = () => probe?.drops >= 2 && probe.closed && probe.resumes === 1 ? "recovered" : "missing";
+      window.finishWakeCheck = () => probe?.ok ? "recovered" : "missing";
     }
   });
 
@@ -1840,7 +1862,7 @@
             if (active.resume === next && work.get(mode) === active) work.delete(mode);
             if (stamp !== session || entry.binding()?.uid !== uid) throw changed2();
             if (active.resume !== next) return { state: "pending" };
-            if (error && !["SYNC_INTERRUPTED", "ACCOUNT_CHANGED"].includes(error.code)) throw error;
+            if (error && (error.commitUnconfirmed || !["SYNC_INTERRUPTED", "READ_UNCONFIRMED", "ACCOUNT_CHANGED"].includes(error.code))) throw error;
             return start(mode, reason, budget);
           };
           const next = active.promise.then(() => resume2(), resume2);
@@ -1869,7 +1891,7 @@
           "READ_UNCONFIRMED",
           "TIMEOUT",
           "ETIMEDOUT"
-        ].includes(error?.code) || error?.name === "TimeoutError" || error instanceof TypeError && !error.code)) {
+        ].includes(error?.code) || error?.name === "TimeoutError" || typeof error?.code !== "string" || !error.code)) {
           const code = ["DEVICE_STORE_UNAVAILABLE", "STORAGE"].includes(error?.code) ? error.code : "COMMIT_UNCONFIRMED";
           error = Object.assign(new Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F"), { code, commitUnconfirmed: true });
         }
@@ -2432,8 +2454,8 @@
       for (const person of doc.people) {
         let key3 = mapping.get(person.id);
         if (key3) {
-          const local = state.people[key3];
-          check(group && local.book === person.book && local.name === person.name);
+          const local2 = state.people[key3];
+          check(group && local2.book === person.book && local2.name === person.name);
         } else {
           key3 = stable ? person.id : makeId();
           mapping.set(person.id, key3);
@@ -2501,17 +2523,18 @@
   function restore(db, value, makeId, repair = true, reuse) {
     if (value.mode !== db.mode || !["roleplay", "novel"].includes(value.mode)) throw Error("\u8D44\u6599\u7A7A\u95F4\u4E0D\u7B26");
     if (db.mode === "novel") {
-      let check3 = function(id) {
+      let check4 = function(id) {
         if (!/^[a-f0-9]{32}$/.test(id) || ids.has(id)) throw Error("\u7AE0\u8282\u6807\u8BC6\u5F02\u5E38");
         ids.add(id);
       };
+      var check3 = check4;
       const ids = /* @__PURE__ */ new Set();
       const records = value.books.map(({ id, title, current, units }) => {
-        check3(id);
+        check4(id);
         if (typeof title !== "string" || !units.some((u) => u.id === current)) throw Error("\u4F5C\u54C1\u7F3A\u5C11\u7AE0\u8282");
         const old2 = db.records.find((b) => b.id === id);
         return { id, title, source: "", current, units: units.map((u) => {
-          check3(u.id);
+          check4(u.id);
           const { name, text, revision, notes } = u;
           if (text === null && reuse?.[u.id]) {
             const previous = old2?.units.find((t) => t.id === u.id);
@@ -2527,13 +2550,13 @@
       });
       const resume = locator(records, value.resume, reuse);
       const next = { ...db, records, resume };
-      const local = db.phonePosition, prior = db.resume;
-      if (local) {
-        const find = (books) => books.find((b) => b.units.some((u) => u.id === local.unit))?.units.find((u) => u.id === local.unit);
+      const local2 = db.phonePosition, prior = db.resume;
+      if (local2) {
+        const find = (books) => books.find((b) => b.units.some((u) => u.id === local2.unit))?.units.find((u) => u.id === local2.unit);
         const before = find(db.records), after = find(records);
-        const replaced = !before || !after || after.revision !== local.revision || before.text !== after.text;
+        const replaced = !before || !after || after.revision !== local2.revision || before.text !== after.text;
         const moved = resume && (!prior || ["book", "unit", "revision", "cursor"].some((k) => prior[k] !== resume[k]));
-        if (resume?.unit === local.unit && (moved || replaced))
+        if (resume?.unit === local2.unit && (moved || replaced))
           next.phonePosition = { unit: resume.unit, revision: resume.revision, cursor: resume.cursor };
         else if (replaced) delete next.phonePosition;
       }
@@ -2619,10 +2642,10 @@
       entry.pins = (entry.pins || []).filter((id) => !ids.has(id));
     }
   }
-  function preserveWithdrawals(local, previous) {
+  function preserveWithdrawals(local2, previous) {
     const prior = new Map(previous.rooms.map((entry) => [entry.rid, entry]));
     let changed5 = false;
-    for (const entry of local.rooms) {
+    for (const entry of local2.rooms) {
       const other = prior.get(entry.rid);
       if (!other?.forgotten?.length) continue;
       const count = entry.forgotten?.length || 0;
@@ -2652,17 +2675,17 @@
     }
     return result;
   }
-  function merge(local, remote, base, a, b, makeId) {
+  function merge(local2, remote, base, a, b, makeId) {
     let conflict = false;
     const changed5 = (id) => a[id] !== b[id] && b[id] !== base[id];
     const both = (id) => changed5(id) && a[id] !== base[id];
-    if (local.mode === "novel") {
+    if (local2.mode === "novel") {
       const fromRemote = changed5("resume") && !both("resume");
-      if (fromRemote) local.resume = remote.resume;
+      if (fromRemote) local2.resume = remote.resume;
       for (const book of remote.books) {
-        const here = local.books.find((t) => t.id === book.id);
+        const here = local2.books.find((t) => t.id === book.id);
         if (!here) {
-          local.books.push(book);
+          local2.books.push(book);
           continue;
         }
         for (const unit of book.units) {
@@ -2675,16 +2698,16 @@
               const copy = { ...here.units[i] };
               for (const field of fields2) if (changed5(key2(field))) copy[field] = unit[field];
               copy.revision = Math.max(unit.revision, copy.revision);
-              if (local.resume?.unit === unit.id && unit.text !== here.units[i].text) local.resume = null;
+              if (local2.resume?.unit === unit.id && unit.text !== here.units[i].text) local2.resume = null;
               here.units[i] = copy;
               continue;
             }
             conflict = true;
             const fork = makeId();
             here.units.push({ ...unit, id: fork, name: unit.name + " \xB7 \u53E6\u4E00\u53F0\u8BBE\u5907\u7684\u7248\u672C" });
-            if (local.resume?.book === book.id && local.resume.unit === unit.id) {
-              if (fromRemote) local.resume = { ...local.resume, unit: fork };
-              else if (a.resume === b.resume && here.units[i].text !== unit.text) local.resume = null;
+            if (local2.resume?.book === book.id && local2.resume.unit === unit.id) {
+              if (fromRemote) local2.resume = { ...local2.resume, unit: fork };
+              else if (a.resume === b.resume && here.units[i].text !== unit.text) local2.resume = null;
             }
           } else if (changed5(unit.id)) here.units[i] = unit;
         }
@@ -2698,34 +2721,34 @@
         }
       }
     } else {
-      const images = new Map((local.album || []).map((item) => [item.id, item]));
+      const images = new Map((local2.album || []).map((item) => [item.id, item]));
       for (const item of remote.album || []) {
         const key2 = "sticker:" + item.id, here = images.get(item.id);
         if (here && (here.image !== item.image || here.name !== item.name)) throw Error("\u8868\u60C5\u7F16\u53F7\u51B2\u7A81\uFF0C\u8BF7\u4FDD\u7559\u672C\u673A\u8BB0\u5F55");
         if (!here || changed5(key2)) images.set(item.id, item);
       }
-      if (images.size) local.album = [...images.values()];
-      if (changed5("profile") && !both("profile")) local.owner = remote.owner;
+      if (images.size) local2.album = [...images.values()];
+      if (changed5("profile") && !both("profile")) local2.owner = remote.owner;
       else if (both("profile")) {
         if (base.profile && !profileFields.some((field) => base["profile:" + field])) conflict = true;
         else for (const field of profileFields) {
           const key2 = "profile:" + field;
           if (both(key2)) conflict = true;
-          else if (changed5(key2)) local.owner[field] = remote.owner[field];
+          else if (changed5(key2)) local2.owner[field] = remote.owner[field];
         }
       }
       for (const r of remote.rooms) {
-        const i = local.rooms.findIndex((t) => t.rid === r.rid);
+        const i = local2.rooms.findIndex((t) => t.rid === r.rid);
         if (i < 0) {
-          local.rooms.push(r);
+          local2.rooms.push(r);
           continue;
         }
-        const original = local.rooms[i];
+        const original = local2.rooms[i];
         reconcileForgotten(original, r);
         if (both(r.rid)) {
           const combined = combineRoom(original, r, base, changed5, both);
           if (combined) {
-            local.rooms[i] = combined;
+            local2.rooms[i] = combined;
             continue;
           }
           conflict = true;
@@ -2736,11 +2759,11 @@
             value.messages = value.messages.map(([who, text, mid]) => [who === "self" ? who : id, text, mid]);
           }
           const remark = r.remark ? r.remark.slice(0, 23) + " \xB7 \u53E6\u4E00\u53F0\u8BBE\u5907" : "";
-          local.rooms.push({ ...r, remark, rid: id, value });
-        } else if (changed5(r.rid)) local.rooms[i] = r;
+          local2.rooms.push({ ...r, remark, rid: id, value });
+        } else if (changed5(r.rid)) local2.rooms[i] = r;
       }
     }
-    return { value: local, conflict };
+    return { value: local2, conflict };
   }
 
   // ../../../../companion/account/transfer.mjs
@@ -3117,10 +3140,10 @@
     }
     return result;
   }
-  async function reuseSpans(ref, local) {
+  async function reuseSpans(ref, local2) {
     const reused = /* @__PURE__ */ new Map();
-    if (!ref.spans || typeof local !== "string") return reused;
-    const candidate = await splitText(local, ref.spans, digest);
+    if (!ref.spans || typeof local2 !== "string") return reused;
+    const candidate = await splitText(local2, ref.spans, digest);
     const byHash = new Map(candidate.map((p) => [p.hash, p.value]));
     for (const span of ref.spans) {
       const value = byHash.get(span.hash);
@@ -3133,28 +3156,28 @@
     for (const book of books) for (const unit of book.units) found.set(unit.id, { book: book.id, unit });
     return found;
   }
-  async function packChapters(local, hashes, prior, context) {
+  async function packChapters(local2, hashes, prior, context) {
     const { rev, seal, unseal } = context;
     let before;
     if (rev > 1) {
       requireValue(prior?.rev === rev - 1);
       if (prior.novelSync === 1) {
-        const old = byId(context.legacy.books), now = byId(local.books);
+        const old = byId(context.legacy.books), now = byId(local2.books);
         for (const [id, ref] of old) requireValue(now.get(id)?.book === ref.book);
       } else before = await readHead(prior, unseal);
     }
-    const stamp = await signature(local.books, hashes);
-    const current = local.books.map((b) => b.current);
-    const view = { mode: "novel", signature: stamp, current, resume: local.resume };
+    const stamp = await signature(local2.books, hashes);
+    const current = local2.books.map((b) => b.current);
+    const view = { mode: "novel", signature: stamp, current, resume: local2.resume };
     if (context.pages) view.bytes = context.bytes;
     if (before?.signature === stamp) {
-      withPosition(local.books, view);
+      withPosition(local2.books, view);
       const data2 = await seal(head, rev, { ...view, since: before.since, catalog: before.catalog });
       return { data: data2, parts: [] };
     }
     const previous = before ? byId((await readIndex(prior, before, context)).books) : /* @__PURE__ */ new Map();
     const paged = context.paged;
-    const legacyIdentity = () => [...context.delta ? [1] : [], hashes, local.books.map((b) => [b.id, b.units.map((u) => u.id)])];
+    const legacyIdentity = () => [...context.delta ? [1] : [], hashes, local2.books.map((b) => [b.id, b.units.map((u) => u.id)])];
     const writer = paged ? await chapterWriter(
       context,
       context.delta ? ["pieces-v2", stamp] : legacyIdentity(),
@@ -3162,7 +3185,7 @@
     ) : null;
     let unitCount = 0;
     const ids = /* @__PURE__ */ new Set(), books = [], parts = [];
-    for (const book of local.books) {
+    for (const book of local2.books) {
       addId(ids, book.id);
       requireValue(typeof book.title === "string" && book.units.some((u) => u.id === book.current));
       const units = [];
@@ -3278,12 +3301,12 @@
       return decodeUnit({ id: bookId }, ref, (p) => parts[p.key], unseal);
     } };
   }
-  async function unpackChapters(reply, local, hashes, { post, token, unseal, store: store2, large, pages, reuse, maxBytes }) {
+  async function unpackChapters(reply, local2, hashes, { post, token, unseal, store: store2, large, pages, reuse, maxBytes }) {
     const info = await readHead(reply, unseal);
     if (maxBytes && info.bytes > maxBytes)
       throw Object.assign(Error("\u6B64\u4E66\u67B6\u8D85\u51FA\u8BBE\u5907\u7A7A\u95F4\uFF0C\u53EF\u6309\u7AE0\u9605\u8BFB"), { code: "NOVEL_DEVICE_LIMIT" });
-    if (await signature(local.books, hashes) === info.signature) {
-      const same2 = withPosition(local.books, info);
+    if (await signature(local2.books, hashes) === info.signature) {
+      const same2 = withPosition(local2.books, info);
       checkNovelSize(same2, large, pages, reuse);
       return same2;
     }
@@ -3293,12 +3316,12 @@
       const need = Object.keys(reuse).filter((id) => cloud.get(id)?.unit.hash !== hashes[id] || cloud.get(id)?.book !== reuse[id].book);
       if (need.length) throw Object.assign(Error("\u7AE0\u8282\u6709\u66F4\u65B0"), { code: "NOVEL_LOAD", need });
     }
-    const candidates = byId(local.books);
+    const candidates = byId(local2.books);
     const missing = [], reused = /* @__PURE__ */ new Map();
     for (const b of index.books) for (const u of b.units) {
-      const local2 = candidates.get(u.id);
-      if (local2?.book === b.id && hashes[u.id] === u.hash) continue;
-      const available = await reuseSpans(u, local2?.book === b.id ? local2.unit.text : null);
+      const local3 = candidates.get(u.id);
+      if (local3?.book === b.id && hashes[u.id] === u.hash) continue;
+      const available = await reuseSpans(u, local3?.book === b.id ? local3.unit.text : null);
       if (u.spans) reused.set(u.id, available);
       for (const part2 of payloads(u)) if (!available.has(part2.key)) missing.push(part2);
     }
@@ -3355,9 +3378,9 @@
       return /^[a-f0-9]{32}$/.test(key2) && !previous[key2 + ":bg"];
     });
   }
-  function continues(local, remote, base, hashes, other) {
-    if (local.mode === "novel") {
-      const units = new Map(local.books.flatMap((book) => book.units.map((u) => [u.id, u])));
+  function continues(local2, remote, base, hashes, other) {
+    if (local2.mode === "novel") {
+      const units = new Map(local2.books.flatMap((book) => book.units.map((u) => [u.id, u])));
       for (const book of remote.books) for (const prior of book.units) {
         const here = units.get(prior.id);
         if (!here) return false;
@@ -3365,7 +3388,7 @@
       }
       return true;
     }
-    const rooms = new Map(local.rooms.map((room) => [room.rid, room.value.messages]));
+    const rooms = new Map(local2.rooms.map((room) => [room.rid, room.value.messages]));
     return remote.rooms.every((room) => {
       const recent = rooms.get(room.rid);
       return recent && room.value.messages.every((m, i) => !differs(m, recent[i]));
@@ -3389,12 +3412,12 @@
     const friends = chat ? recoverFriends(db.friends).state : db.friends;
     const repaired = friends !== db.friends;
     const source = repaired ? { ...db, friends } : db;
-    const local = project(source), base = db.online || { rev: 0, hashes: {} };
+    const local2 = project(source), base = db.online || { rev: 0, hashes: {} };
     const split = mode === "novel" && chapters;
     const reuse = mode === "novel" && pages ? db.reuse : void 0;
     const usage = {};
-    const expand = mode === "novel" && checkNovelSize(local, split && large, split && pages, reuse, usage);
-    const hashes = await fingerprints(local, reuse);
+    const expand = mode === "novel" && checkNovelSize(local2, split && large, split && pages, reuse, usage);
+    const hashes = await fingerprints(local2, reuse);
     const dirty = differs(hashes, base.hashes);
     const purpose = "upload-proof-v1:" + mode + ":" + origin;
     const sent = attempts.get(mode);
@@ -3431,8 +3454,8 @@
       if (prior2.rev === base.rev) {
         const saved = await unseal(mode, prior2.rev, prior2.data);
         const previous = project(restore(db, saved, makeId, false));
-        if (preserveWithdrawals(local, previous)) {
-          const next2 = restore(db, local, makeId);
+        if (preserveWithdrawals(local2, previous)) {
+          const next2 = restore(db, local2, makeId);
           const retry2 = differs(await fingerprints(project(next2)), base.hashes);
           return { next: next2, updated: true, conflict: false, retry: retry2 };
         }
@@ -3447,11 +3470,11 @@
       if (dirty) {
         if (split) {
           const delta = pages && priorIndex?.delta === 1;
-          const paged = expand === "paged" || priorIndex?.paged === 1 || delta && local.books.some((b) => b.units.some((u) => u.text?.length >= 262144));
+          const paged = expand === "paged" || priorIndex?.paged === 1 || delta && local2.books.some((b) => b.units.some((u) => u.text?.length >= 262144));
           const context = { post, token, seal, unseal, legacy, origin, store: store2, rev: base.rev + 1, paged, pages, delta, reuse, bytes: usage.bytes };
-          const pack2 = () => packChapters(local, hashes, priorIndex, context);
+          const pack2 = () => packChapters(local2, hashes, priorIndex, context);
           Object.assign(body, large && !paged ? await prepareTransfer(context, hashes, priorIndex, expand, pack2) : await pack2());
-        } else body.data = await seal(mode, base.rev + 1, local);
+        } else body.data = await seal(mode, base.rev + 1, local2);
         tags.push(await digest(body.data));
         if (tags.length > 5) tags.shift();
         if (split && body.index) {
@@ -3481,13 +3504,13 @@
         } catch {
         }
       }
-      const next2 = restore(db, local, makeId, true, reuse);
+      const next2 = restore(db, local2, makeId, true, reuse);
       next2.online = { rev: reply.rev, hashes };
       return { next: next2, conflict: false, updated: repaired };
     }
     if (!Number.isSafeInteger(reply.rev) || reply.rev <= base.rev) throw Error("\u7248\u672C\u5F02\u5E38\uFF0C\u539F\u7A3F\u5DF2\u4FDD\u7559");
     if (reuse && reply.novelSync !== 2) return { need: Object.keys(reuse) };
-    const cloud = split && reply.novelSync === 2 ? await unpackChapters(reply, local, hashes, { post, token, unseal, large, pages, store: store2, reuse, maxBytes: journal?.maxBytes }) : await unseal(mode, reply.rev, reply.data);
+    const cloud = split && reply.novelSync === 2 ? await unpackChapters(reply, local2, hashes, { post, token, unseal, large, pages, store: store2, reuse, maxBytes: journal?.maxBytes }) : await unseal(mode, reply.rev, reply.data);
     const remote = project(restore(db, cloud, makeId, false, reuse));
     if (split && large) {
       try {
@@ -3499,7 +3522,7 @@
     const ours = dirty && reply.rev === base.rev + 1 && tags.length > 0 && tags.includes(await digest(reply.data));
     const moved = dirty && split && await retainsUpload(reply, unseal, base.rev + 1, catalogs);
     let ancestor = base.hashes;
-    if ((ours || moved) && continues(local, remote, base.hashes, hashes, other)) {
+    if ((ours || moved) && continues(local2, remote, base.hashes, hashes, other)) {
       if (ours) ancestor = other;
       else {
         ancestor = { ...base.hashes };
@@ -3508,7 +3531,7 @@
         }
       }
     }
-    const merged = merge(local, remote, ancestor, hashes, other, makeId);
+    const merged = merge(local2, remote, ancestor, hashes, other, makeId);
     if (mode === "novel") checkNovelSize(merged.value, large, pages, reuse);
     const next = restore(db, merged.value, makeId, true, reuse);
     next.online = { rev: reply.rev, hashes: other };
@@ -3596,7 +3619,9 @@
     const reauth = () => Object.assign(Error("\u8D26\u53F7\u767B\u5F55\u5DF2\u8FC7\u671F\uFF0C\u8BF7\u91CD\u65B0\u767B\u5F55"), { code: "ACCOUNT_REAUTH_REQUIRED" });
     const interrupted2 = () => Object.assign(Error("\u540C\u6B65\u8FDE\u63A5\u4E2D\u65AD\uFF0C\u672C\u673A\u5185\u5BB9\u5DF2\u4FDD\u7559"), { code: "SYNC_INTERRUPTED" });
     function readOnly(fields2) {
-      if (!fields2.token || fields2.mode !== "novel" || !Number.isSafeInteger(fields2.base) || fields2.base < 0) return false;
+      if (!fields2.token || !Number.isSafeInteger(fields2.base) || fields2.base < 0) return false;
+      if (fields2.mode === "roleplay") return fields2.action === "syncRoleplay" && Object.keys(fields2).every((k) => ["action", "token", "mode", "base"].includes(k));
+      if (fields2.mode !== "novel") return false;
       const keys2 = ["token", "action", "mode", "base", "large", "pages", "delta"];
       switch (fields2.action) {
         case "syncNovel":
@@ -3624,7 +3649,12 @@
         throw error;
       };
       const body = JSON.stringify(fields2);
-      const signal = AbortSignal.timeout(2e4);
+      const signingIn = fields2.action === "login";
+      const signal = AbortSignal.timeout(signingIn ? 3e4 : 2e4);
+      const loginFailure = (error) => {
+        if (signingIn && error?.name === "TimeoutError")
+          throw Object.assign(Error("\u767B\u5F55\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u7F51\u7EDC\u540E\u91CD\u65B0\u767B\u5F55"), { name: "TimeoutError", code: "LOGIN_TIMEOUT" });
+      };
       const send = () => fetch2(url, {
         method: "POST",
         credentials: "omit",
@@ -3637,8 +3667,11 @@
       let response;
       const read = typeof canRead === "function" && body.length <= 65536 && readOnly(fields2);
       const transient = (e) => e instanceof TypeError || e?.name === "TimeoutError";
+      let retried = false;
       const retry = async (error) => {
+        if (retried && transient(error)) throw Object.assign(interrupted2(), { code: "READ_UNCONFIRMED" });
         if (!read || !transient(error) || signal.aborted || expired2 || !canRead()) return lost(error);
+        retried = true;
         await new Promise((done) => setTimeout(done, 220));
         if (expired2 || !canRead()) throw Object.assign(Error("\u540C\u6B65\u5DF2\u6682\u505C"), { code: "ACCOUNT_CHANGED" });
         if (signal.aborted) throw interrupted2();
@@ -3652,38 +3685,48 @@
       try {
         response = await send();
       } catch (error) {
+        loginFailure(error);
         if (fields2.action === "register" && error?.name === "TimeoutError" && confirmRegistration?.() === true) {
           return post({ action: "login", name: fields2.name, password: fields2.password });
         }
         response = await retry(error);
       }
-      if (fields2.token && response.status === 401) {
-        expired2 = true;
-        attempts.clear();
-        if (cache && cache === localTicket) await discardShortcut().catch(() => {
-          cacheWarning = true;
-        });
-        throw reauth();
+      return decode(response);
+      async function decode(response2) {
+        if (fields2.token && response2.status === 401) {
+          expired2 = true;
+          attempts.clear();
+          if (cache && cache === localTicket) await discardShortcut().catch(() => {
+            cacheWarning = true;
+          });
+          throw reauth();
+        }
+        if (expired2 && fields2.token) throw reauth();
+        if (fields2.mode === "novel" && response2.status === 426 && fields2.action === "syncNovel") {
+          const info = await response2.json().catch(() => null);
+          if (info?.code === "NOVEL_DELTA_REQUIRED") throw Object.assign(Error("\u8BF7\u66F4\u65B0\u5BA2\u6237\u7AEF\u540E\u767B\u5F55\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: info.code });
+          if (info?.code === "NOVEL_PAGES_REQUIRED") throw Object.assign(Error("\u8BF7\u91CD\u65B0\u767B\u5F55\u540E\u6309\u7AE0\u540C\u6B65\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: info.code });
+          if (info?.code === "NOVEL_LARGE_REQUIRED") throw Object.assign(Error("\u957F\u7BC7\u4E66\u67B6\u5DF2\u6269\u5BB9"), { code: info.code });
+        }
+        if (fields2.mode === "novel" && response2.status === 426 && fields2.action === "sync") {
+          throw Object.assign(Error("\u957F\u7BC7\u540C\u6B65\u7248\u672C\u5DF2\u66F4\u65B0\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: "NOVEL_UPGRADE_REQUIRED" });
+        }
+        if ((fields2.action === "syncNovel" || fields2.action === "novelParts") && [400, 426].includes(response2.status)) {
+          throw Object.assign(Error("\u670D\u52A1\u6682\u4E0D\u652F\u6301\u5206\u7AE0\u540C\u6B65\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: "NOVEL_PROTOCOL_UNAVAILABLE" });
+        }
+        if (fields2.action === "syncRoleplay" && [400, 426].includes(response2.status)) {
+          throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
+        }
+        if (recoverable && [408, 502, 503, 504].includes(response2.status) && !response2.headers?.has("Retry-After")) throw interrupted2();
+        if (!response2.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response2.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
+        try {
+          return await response2.json();
+        } catch (error) {
+          loginFailure(error);
+          if (fields2.mode !== "roleplay") return lost(error);
+          return decode(await retry(error));
+        }
       }
-      if (expired2 && fields2.token) throw reauth();
-      if (fields2.mode === "novel" && response.status === 426 && fields2.action === "syncNovel") {
-        const info = await response.json().catch(() => null);
-        if (info?.code === "NOVEL_DELTA_REQUIRED") throw Object.assign(Error("\u8BF7\u66F4\u65B0\u5BA2\u6237\u7AEF\u540E\u767B\u5F55\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: info.code });
-        if (info?.code === "NOVEL_PAGES_REQUIRED") throw Object.assign(Error("\u8BF7\u91CD\u65B0\u767B\u5F55\u540E\u6309\u7AE0\u540C\u6B65\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: info.code });
-        if (info?.code === "NOVEL_LARGE_REQUIRED") throw Object.assign(Error("\u957F\u7BC7\u4E66\u67B6\u5DF2\u6269\u5BB9"), { code: info.code });
-      }
-      if (fields2.mode === "novel" && response.status === 426 && fields2.action === "sync") {
-        throw Object.assign(Error("\u957F\u7BC7\u540C\u6B65\u7248\u672C\u5DF2\u66F4\u65B0\uFF0C\u672C\u673A\u7A3F\u4EF6\u5DF2\u4FDD\u7559"), { code: "NOVEL_UPGRADE_REQUIRED" });
-      }
-      if ((fields2.action === "syncNovel" || fields2.action === "novelParts") && [400, 426].includes(response.status)) {
-        throw Object.assign(Error("\u670D\u52A1\u6682\u4E0D\u652F\u6301\u5206\u7AE0\u540C\u6B65\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u7A3F\u4EF6"), { code: "NOVEL_PROTOCOL_UNAVAILABLE" });
-      }
-      if (fields2.action === "syncRoleplay" && [400, 426].includes(response.status)) {
-        throw Object.assign(Error("\u804A\u5929\u540C\u6B65\u9700\u66F4\u65B0\uFF0C\u5DF2\u4FDD\u7559\u672C\u673A\u8BB0\u5F55"), { code: "ROLEPLAY_UPGRADE_REQUIRED" });
-      }
-      if (recoverable && [408, 502, 503, 504].includes(response.status) && !response.headers?.has("Retry-After")) throw interrupted2();
-      if (!response.ok) throw Error({ 401: "\u8D26\u53F7\u6216\u5BC6\u7801\u4E0D\u6B63\u786E\uFF0C\u6216\u767B\u5F55\u5DF2\u8FC7\u671F", 403: "\u6CE8\u518C\u6682\u672A\u5F00\u653E", 409: "\u8D26\u53F7\u5DF2\u5B58\u5728\u6216\u4E91\u7AEF\u7248\u672C\u4E0D\u7B26", 413: "\u4E66\u67B6\u8D85\u8FC7\u5927\u5C0F\u9650\u5236", 429: "\u8BF7\u6C42\u8FC7\u591A\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5" }[response.status] || "\u670D\u52A1\u6682\u4E0D\u53EF\u7528");
-      return response.json().catch(lost);
     };
     name = name.trim().toLowerCase();
     if (!/^[a-z0-9_]{4,32}$/.test(name) || password.length < 12 || password.length > 128) throw Error("\u8D26\u53F7\u9700 4 \u81F3 32 \u4F4D\u82F1\u6587\u3001\u6570\u5B57\u6216\u4E0B\u5212\u7EBF\uFF0C\u5BC6\u7801\u9700 12 \u81F3 128 \u4F4D");
@@ -3823,13 +3866,13 @@
     let foreground = true, changing = false, ready = false, activation = 0, attempt = -1;
     const granted = /* @__PURE__ */ new Set();
     const active = (mode) => ready && foreground && granted.has(mode);
-    const local = build(active);
+    const local2 = build(active);
     const host = await openMobileHost({
       endpoint,
       makeId,
       login,
       availability,
-      ...local,
+      ...local2,
       reviewChat,
       canConfirm: () => foreground && changing && attempt === activation,
       onSettlement: (event) => {
@@ -3872,7 +3915,7 @@
           if (prior.phase === "offline" && typeof id === "string" && prior.id === id.trim().toLowerCase() && (action ?? "login") === "login" && (error instanceof TypeError || error?.name === "TimeoutError") && host.status().phase === "offline" && attempt === activation && foreground) {
             let row;
             try {
-              row = await local.sessions.read();
+              row = await local2.sessions.read();
             } catch (readError) {
               relock();
               throw readError;
@@ -3886,7 +3929,7 @@
         reset();
         try {
           if (!foreground || attempt !== activation) fail("BUSY");
-          if (local.select) for (const mode of requested) await local.select(mode);
+          if (local2.select) for (const mode of requested) await local2.select(mode);
           if (!foreground || attempt !== activation) fail("BUSY");
         } catch (error) {
           relock();
@@ -4029,14 +4072,14 @@
       };
       guard();
       const channel = editorSend(() => allowed2(mode));
-      const local = nativePageStore({ Book: Book2, enabled: allowed2, send: async (op, args) => {
+      const local2 = nativePageStore({ Book: Book2, enabled: allowed2, send: async (op, args) => {
         guard();
         const result = await accountIO(op, args, () => allowed2(mode), channel);
         guard();
         return result;
       } });
-      await local.sessions.read();
-      const view = await local.shelves.capture(authority.owner, mode, authority.revision);
+      await local2.sessions.read();
+      const view = await local2.shelves.capture(authority.owner, mode, authority.revision);
       const generation = view.db.generation;
       const retained = Object.fromEntries(reserved.filter((k) => Object.hasOwn(view.db, k)).map((k) => [k, view.db[k]]));
       let hasPending = !!(await view.journal.load() || retained.pendingUpload);
@@ -4177,6 +4220,7 @@
       return task;
     }
     function refresh(reason = "manual") {
+      if (reason === "manual" && recovery) return recovery.task;
       if (reason === "manual" || !foreground || busy) return scan(reason);
       if (recovery) {
         if (reason === "online") recovery.online = true;
@@ -4419,6 +4463,10 @@
           await mounted.reconcile(reason === "online" ? "online" : "manual");
         return status();
       }
+      if (reason === "manual" && (resuming || drain)) {
+        await (resuming ?? drain);
+        return status();
+      }
       if (drain) await drain;
       if (!active || changing || mounted) return status();
       return exclusive(() => report(reason === "online" ? api.online : api.sync));
@@ -4483,7 +4531,8 @@
             try {
               if (await v.edit(snapshot2) !== true) changed5();
             } catch (error) {
-              if (!interrupted(error) && !["COMMIT_UNCONFIRMED", "DEVICE_STORE_UNAVAILABLE"].includes(error?.code)) throw error;
+              const opaque = typeof error?.code !== "string" || !error.code;
+              if (!opaque && !interrupted(error) && !["COMMIT_UNCONFIRMED", "DEVICE_STORE_UNAVAILABLE"].includes(error?.code)) throw error;
               guard();
               const proof = await editor.capture(mode);
               guard();
@@ -4492,6 +4541,7 @@
                 return accepted(proof.db);
               }
               if (proof.db.generation !== seen || !matches(proof.db, slot2.base)) changed5();
+              if (opaque && !interrupted(error)) fail3("COMMIT_UNCONFIRMED");
               throw error;
             }
             guard();
@@ -4592,6 +4642,7 @@
     let view, key2, active = true;
     const allowedErrors = /* @__PURE__ */ new Set([
       "ACCOUNT_CHANGED",
+      "LOGIN_TIMEOUT",
       "BUSY",
       "OFFLINE_RETAINED",
       "RECOVERY_PENDING",
@@ -4686,21 +4737,29 @@
   var retired = false;
   var denied = { ok: false, code: "ACCOUNT_CHANGED" };
   window.maguaLocalPages = window.maguaLocalPieces = 1;
+  var local;
+  window.startEditCheck = (mode) => {
+    if (local || !["novel", "roleplay"].includes(mode)) throw Error("invalid edit probe");
+    local = { mode, op: mode === "novel" ? "pageCommit" : "save", base: null, read: false, repeated: false };
+    return "armed";
+  };
+  window.finishEditCheck = () => local?.read && !local.repeated ? "observed" : "missing";
   async function exchange(op, args) {
-    try {
-      if (receipt?.staged && !receipt.interrupted && op === "save" && args.mode === "roleplay") {
-        receipt.interrupted = true;
-        return await bridge.postMessage({ op, ...args, testLoss: "chat-before-write" });
-      }
-      const value = await bridge.postMessage({ op, ...args });
-      if (receipt && op === "proofWrite" && args.mode === "roleplay" && value === "ok") receipt.staged = true;
-      return value;
-    } catch (error) {
-      if ((op === "save" || op === "pageCommit") && !error?.code) {
-        throw Object.assign(Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4"), { code: "STORAGE" });
-      }
-      throw error;
+    if (receipt?.staged && !receipt.interrupted && op === "save" && args.mode === "roleplay") {
+      receipt.interrupted = true;
+      return bridge.postMessage({ op, ...args, testLoss: "chat-before-write" });
     }
+    if (local && args.mode === local.mode && op === local.op) {
+      if (local.base === null) {
+        local.base = Number(args.base);
+        return bridge.postMessage({ op, ...args, testLoss: "after-edit" });
+      }
+      if (!local.read || Number(args.base) === local.base) local.repeated = true;
+    }
+    const value = await bridge.postMessage({ op, ...args });
+    if (local && local.base !== null && args.mode === local.mode && op === "load" && value && JSON.parse(value).generation === local.base + 1) local.read = true;
+    if (receipt && op === "proofWrite" && args.mode === "roleplay" && value === "ok") receipt.staged = true;
+    return value;
   }
   function connect() {
     if (!port) port = bindPageEditor({

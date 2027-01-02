@@ -20,14 +20,31 @@ def local(name):return (here/name).read_text('utf8')
 swap('SimulatorAccount.swift','        hub.addUserScript(WKUserScript(source:script,','''        hub.addScriptMessageHandler(Writing36(page:entry),contentWorld:.page,name:"maguaWriting36")
         hub.addUserScript(WKUserScript(source:script,''')
 swap('Magua.swift',(here.parent/'host31/Check.swift').read_text('utf8'),local('Writing36.swift')+'\n'+local('Check36.swift'))
+# Only this isolated loopback job delays the second explicit sign-in. A real
+# URLSession must survive the old 20 s deadline with a single request.
+swap('SimulatorAccount.swift','if loggingIn { request.timeoutInterval = 30 }',
+     'if loggingIn { request.timeoutInterval = 30; request.setValue("login",forHTTPHeaderField:"X-Magua-Fixture") }')
+listen='    server.listen(0,"127.0.0.1",()=>console.log(server.address().port))'
+swap('verify-simulator.sh',listen,"""    let signIns=0
+    server.prependListener("request",(req,res)=>{
+      if(req.headers["x-magua-fixture"]!=="login"||++signIns!==2)return
+      const finish=res.end.bind(res)
+      res.end=(...args)=>{setTimeout(()=>finish(...args),21000);return res}
+    })
+"""+listen)
 # Exercise a real WK reply rejection before chat data reaches the file.
 commit='        return try Storage.execute(op,mode:mode,vault:owner,text:text,base:base)'
 swap('Magua.swift',commit,'''        #if MAGUA_SMOKE
         if op == "save", mode == "roleplay", request["testLoss"] == "chat-before-write" {
             throw Problem.stopped
         }
+        if (op == "save" || op == "pageCommit"), request["testLoss"] == "after-edit" {
+            let saved = try Storage.execute(op,mode:mode,vault:owner,text:text,base:base)
+            if saved == "ok" { throw Problem.stopped }
+            return saved
+        }
         #endif
-'''+commit)
+''' +commit)
 swap('web/app.js','const nativeWriting=null // trusted writing host',local('writing-page.mjs').replace('export async function','async function')+"""
 let savingInTest=0
 const nativeWriting=attachWritingPage(async request=>{
@@ -67,12 +84,19 @@ swap('verify-simulator.sh',"""    if [[ "$step" == bound ]]; then
       echo 'Batch 33: lost roleplay receipt, automatic settlement, one message and revision verified'
     fi""","""    if [[ "$step" == registered ]]; then
       echo 'Verified missing native chat receipt, passive wake blocked and manual review completed'
+      echo 'Verified two interrupted chat reads and automatic recovery on the next foreground'
       echo 'Verified automatic home recovery after interrupted reads without an online event'
     fi
     if [[ "$step" == resumed ]]; then
       echo 'Verified offline Chinese composition and confirmed save before the writing session paused'
     fi
+    if [[ "$step" == resumed || "$step" == chatted ]]; then
+      echo "Verified native edit readback without replay after lost receipt: $step"
+    fi
     if [[ "$step" == verified ]]; then
+      [[ $(grep -Ec '^login-ms [0-9]+$' "$home/tmp/lab-init.txt") == 2 ]]
+      [[ $(grep '^login-ms ' "$home/tmp/lab-init.txt" | tail -n 1 | cut -d' ' -f2) -ge 20000 ]]
+      echo 'Verified one slow explicit sign-in beyond twenty seconds and no automated login replay'
       echo 'Verified ignored late login response, locked shelves and explicit sign-in'
       echo 'Verified offline chapter and chat resume, restored cursor, new character, original account and logout'
     fi""")

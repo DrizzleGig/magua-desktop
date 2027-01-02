@@ -33,6 +33,7 @@ try{
   expect(!window.writing36&&!window.iphone31&&!window.webkit.messageHandlers.magua31&&!window.webkit.messageHandlers.maguaLab)
   expect(!window.startHomeCheck&&!window.finishHomeCheck&&!window.startLoginCheck&&!window.finishLoginCheck)
   expect(!window.startReceiptCheck&&!window.finishReceiptCheck)
+  expect(!window.startEditCheck&&!window.finishEditCheck&&!window.finishWakeCheck)
   const state=await send('status')
   expect(!('uid' in state||'token' in state||'ticket' in state))
   expect(state.phase===(step==='registered'?'guest':'locked'))
@@ -77,6 +78,7 @@ try{
     await tap('cloud:login')
     await wait(()=>!q('#loginPassword')?.value&&q('#sheetError')?.textContent)
     mark='late-login'
+    expect(q('#sheetError').textContent.includes('登录超时'))
     expect(q('#loginName')?.value===name&&!q('#loginPassword').value)
     expect((await send('status')).phase==='locked'&&!q('#page'))
     expect(novel.checked&&friends.checked&&remember.checked)
@@ -186,6 +188,23 @@ try{
       mark='chat-manual'
       await tap('cloud:refresh')
       await wait(()=>action()==='立即同步')
+      expect(['updated','current'].includes((await send('status')).results.roleplay))
+      mark='foreground-read'
+      const change=async active=>{
+        let seen=false
+        const observe=e=>{if(e.detail.active===active)seen=true}
+        window.addEventListener('writingLifecycleCheck',observe)
+        try{
+          window.dispatchEvent(new CustomEvent('maguaForeground',{detail:active}))
+          await wait(()=>seen)
+        }finally{window.removeEventListener('writingLifecycleCheck',observe)}
+      }
+      await change(false)
+      await change(true)
+      expect((await send('status')).results.roleplay==='pending')
+      mark='foreground-retry'
+      await change(false)
+      await change(true)
       expect(['updated','current'].includes((await send('status')).results.roleplay))
     }
   }else if(chat){

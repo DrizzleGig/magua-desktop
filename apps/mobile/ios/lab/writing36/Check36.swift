@@ -18,6 +18,12 @@ extension Native31 {
                 let state = try await web.callAsyncJavaScript("return window.startHomeCheck()==='armed' ? window.startReceiptCheck() : null",arguments:[:],in:nil,contentWorld:Native31.world)
                 guard state as? String == "armed" else { return }
             }
+            if step == "resumed" || step == "chatted" {
+                result = "edit-arm"
+                let mode = step == "resumed" ? "novel" : "roleplay"
+                let state = try await web.callAsyncJavaScript("return window.startEditCheck(mode)",arguments:["mode":mode],in:nil,contentWorld:Native31.world)
+                guard state as? String == "armed" else { return }
+            }
             if step == "verified" {
                 result = "login-arm"
                 let state = try await web.callAsyncJavaScript("return window.startLoginCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
@@ -28,13 +34,18 @@ extension Native31 {
                answer.utf8.count <= 56, answer.range(of:"^[a-z-]+$",options:.regularExpression) != nil {
                 if step == "registered", answer == step {
                     result = "home-evidence"
-                    let state = try await web.callAsyncJavaScript("return window.finishReceiptCheck()==='interrupted' ? window.finishHomeCheck() : null",arguments:[:],in:nil,contentWorld:Native31.world)
+                    let state = try await web.callAsyncJavaScript("return window.finishReceiptCheck()==='interrupted' && window.finishWakeCheck()==='recovered' ? window.finishHomeCheck() : null",arguments:[:],in:nil,contentWorld:Native31.world)
                     guard state as? String == "recovered" else { return }
                 }
                 if step == "verified", answer == step {
                     result = "login-evidence"
                     let state = try await web.callAsyncJavaScript("return window.finishLoginCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
                     guard state as? String == "recovered" else { return }
+                }
+                if (step == "resumed" || step == "chatted"), answer == step {
+                    result = "edit-evidence"
+                    let state = try await web.callAsyncJavaScript("return window.finishEditCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
+                    guard state as? String == "observed" else { return }
                 }
                 result = answer
             }

@@ -99,7 +99,7 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
         if registering { request.timeoutInterval = 45 }
         // Use the account client's deadline for a single login. Never replay it.
         let loggingIn = action == "login"
-        if loggingIn { request.timeoutInterval = 20 }
+        if loggingIn { request.timeoutInterval = 30 }
         let began = ProcessInfo.processInfo.systemUptime
         if registering { Self.trace("fixture register") }
         if loggingIn { Self.trace("fixture login") }
@@ -113,7 +113,9 @@ final class SimulatorAccount: NSObject, WKScriptMessageHandlerWithReply {
                 }
                 if let error = failure as? URLError {
                     Self.trace("transport \(error.code.rawValue)")
-                    if registering && error.code == .timedOut {
+                    if loggingIn && error.code == .timedOut {
+                        replyHandler(nil,"MAGUA_LAB_LOGIN_TIMEOUT")
+                    } else if registering && error.code == .timedOut {
                         replyHandler(nil,"MAGUA_LAB_REGISTER_TIMEOUT")
                     } else {
                         replyHandler(nil,"联测服务不可用")
