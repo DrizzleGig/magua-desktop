@@ -15,7 +15,7 @@ extension Native31 {
             let code = try String(contentsOf:file,encoding:.utf8)
             if step == "registered" {
                 result = "home-arm"
-                let state = try await web.callAsyncJavaScript("return window.startHomeCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
+                let state = try await web.callAsyncJavaScript("return window.startHomeCheck()==='armed' ? window.startReceiptCheck() : null",arguments:[:],in:nil,contentWorld:Native31.world)
                 guard state as? String == "armed" else { return }
             }
             if step == "verified" {
@@ -28,7 +28,7 @@ extension Native31 {
                answer.utf8.count <= 56, answer.range(of:"^[a-z-]+$",options:.regularExpression) != nil {
                 if step == "registered", answer == step {
                     result = "home-evidence"
-                    let state = try await web.callAsyncJavaScript("return window.finishHomeCheck()",arguments:[:],in:nil,contentWorld:Native31.world)
+                    let state = try await web.callAsyncJavaScript("return window.finishReceiptCheck()==='interrupted' ? window.finishHomeCheck() : null",arguments:[:],in:nil,contentWorld:Native31.world)
                     guard state as? String == "recovered" else { return }
                 }
                 if step == "verified", answer == step {

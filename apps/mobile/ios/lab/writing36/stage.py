@@ -20,6 +20,14 @@ def local(name):return (here/name).read_text('utf8')
 swap('SimulatorAccount.swift','        hub.addUserScript(WKUserScript(source:script,','''        hub.addScriptMessageHandler(Writing36(page:entry),contentWorld:.page,name:"maguaWriting36")
         hub.addUserScript(WKUserScript(source:script,''')
 swap('Magua.swift',(here.parent/'host31/Check.swift').read_text('utf8'),local('Writing36.swift')+'\n'+local('Check36.swift'))
+# Exercise a real WK reply rejection before chat data reaches the file.
+commit='        return try Storage.execute(op,mode:mode,vault:owner,text:text,base:base)'
+swap('Magua.swift',commit,'''        #if MAGUA_SMOKE
+        if op == "save", mode == "roleplay", request["testLoss"] == "chat-before-write" {
+            throw Problem.stopped
+        }
+        #endif
+'''+commit)
 swap('web/app.js','const nativeWriting=null // trusted writing host',local('writing-page.mjs').replace('export async function','async function')+"""
 let savingInTest=0
 const nativeWriting=attachWritingPage(async request=>{
@@ -58,6 +66,7 @@ swap('verify-simulator.sh','echo "Private host and Keychain: $step"','echo "Veri
 swap('verify-simulator.sh',"""    if [[ "$step" == bound ]]; then
       echo 'Batch 33: lost roleplay receipt, automatic settlement, one message and revision verified'
     fi""","""    if [[ "$step" == registered ]]; then
+      echo 'Verified missing native chat receipt, passive wake blocked and manual review completed'
       echo 'Verified automatic home recovery after interrupted reads without an online event'
     fi
     if [[ "$step" == resumed ]]; then

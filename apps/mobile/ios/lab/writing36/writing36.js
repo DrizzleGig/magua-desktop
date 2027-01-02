@@ -1,4 +1,3 @@
-"use strict";
 (() => {
   var __create = Object.create;
   var __defProp = Object.defineProperty;
@@ -128,7 +127,6 @@
   }
   var init_transport = __esm({
     "../transport.mjs"() {
-      "use strict";
       init_home39();
     }
   });
@@ -163,7 +161,6 @@
   var slow, probe;
   var init_home39 = __esm({
     "home39.mjs"() {
-      "use strict";
       init_transport();
       window.startLoginCheck = () => {
         if (slow) throw Error("already active");
@@ -1623,15 +1620,15 @@
         if (result.next?.mode !== mode) throw stale();
         const change = { owner, mode, generation, next: result.next };
         guard();
-        const receipt = native ? await commitNative(change) : apply(change);
+        const receipt2 = native ? await commitNative(change) : apply(change);
         guard();
-        if (!native && typeof receipt?.then === "function") {
-          Promise.resolve(receipt).catch(() => {
+        if (!native && typeof receipt2?.then === "function") {
+          Promise.resolve(receipt2).catch(() => {
           });
           throw failure("COMMIT_UNCONFIRMED", "\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F");
         }
-        if (receipt === false) return { state: "local-changed" };
-        if (receipt !== true) throw failure("COMMIT_UNCONFIRMED", "\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F");
+        if (receipt2 === false) return { state: "local-changed" };
+        if (receipt2 !== true) throw failure("COMMIT_UNCONFIRMED", "\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4\uFF0C\u8BF7\u6838\u5BF9\u539F\u7A3F");
         if (native && (db.generation !== generation || db.mode !== mode)) return { state: "local-changed" };
         return { state: result.conflict ? "conflict" : result.retry ? "retry" : "updated" };
       } catch (error) {
@@ -2504,18 +2501,17 @@
   function restore(db, value, makeId, repair = true, reuse) {
     if (value.mode !== db.mode || !["roleplay", "novel"].includes(value.mode)) throw Error("\u8D44\u6599\u7A7A\u95F4\u4E0D\u7B26");
     if (db.mode === "novel") {
-      let check4 = function(id) {
+      let check3 = function(id) {
         if (!/^[a-f0-9]{32}$/.test(id) || ids.has(id)) throw Error("\u7AE0\u8282\u6807\u8BC6\u5F02\u5E38");
         ids.add(id);
       };
-      var check3 = check4;
       const ids = /* @__PURE__ */ new Set();
       const records = value.books.map(({ id, title, current, units }) => {
-        check4(id);
+        check3(id);
         if (typeof title !== "string" || !units.some((u) => u.id === current)) throw Error("\u4F5C\u54C1\u7F3A\u5C11\u7AE0\u8282");
         const old2 = db.records.find((b) => b.id === id);
         return { id, title, source: "", current, units: units.map((u) => {
-          check4(u.id);
+          check3(u.id);
           const { name, text, revision, notes } = u;
           if (text === null && reuse?.[u.id]) {
             const previous = old2?.units.find((t) => t.id === u.id);
@@ -3742,7 +3738,7 @@
         cacheWarning = true;
       }
     }
-    async function exchange(db, makeId, journal) {
+    async function exchange2(db, makeId, journal) {
       if (expired2) throw reauth();
       const request = (fields2) => transport(fields2, journal?.canRead);
       return syncShelf(db, makeId, { post: request, token, seal, unseal, attempts, journal, origin: url, chapters, large, pages, store: journal?.transfer ?? localBlocks });
@@ -3782,13 +3778,13 @@
       },
       async sync(db, makeId, journal) {
         try {
-          return await exchange(db, makeId, journal);
+          return await exchange2(db, makeId, journal);
         } catch (error) {
           if (db.mode !== "novel") throw error;
           if (!chapters && error?.code === "NOVEL_UPGRADE_REQUIRED") {
             chapters = true;
             try {
-              return await exchange(db, makeId, journal);
+              return await exchange2(db, makeId, journal);
             } catch (retry) {
               error = retry;
             }
@@ -3796,11 +3792,11 @@
           if (!pages && ["NOVEL_PAGES_REQUIRED", "NOVEL_DELTA_REQUIRED"].includes(error?.code)) {
             large = true;
             pages = true;
-            return exchange(db, makeId, journal);
+            return exchange2(db, makeId, journal);
           }
           if (large || error?.code !== "NOVEL_LARGE_REQUIRED") throw error;
           large = true;
-          return exchange(db, makeId, journal);
+          return exchange2(db, makeId, journal);
         }
       }
     };
@@ -4044,10 +4040,10 @@
       const generation = view.db.generation;
       const retained = Object.fromEntries(reserved.filter((k) => Object.hasOwn(view.db, k)).map((k) => [k, view.db[k]]));
       let hasPending = !!(await view.journal.load() || retained.pendingUpload);
-      const receipt = retained.online;
-      if (verifyReceipt && hasPending && Number.isSafeInteger(receipt?.rev) && receipt.rev > 0 && receipt.hashes) {
+      const receipt2 = retained.online;
+      if (verifyReceipt && hasPending && Number.isSafeInteger(receipt2?.rev) && receipt2.rev > 0 && receipt2.hashes) {
         const hashes = await fingerprints(project(view.db), retained.reuse);
-        hasPending = JSON.stringify(hashes) !== JSON.stringify(receipt.hashes);
+        hasPending = JSON.stringify(hashes) !== JSON.stringify(receipt2.hashes);
       }
       const commit = view.commitNative;
       const db = { ...view.db };
@@ -4679,15 +4675,38 @@
 
   // private36.mjs
   var bridge = window.webkit.messageHandlers.magua31;
+  var receipt;
+  window.startReceiptCheck = () => {
+    if (receipt) throw Error("already active");
+    receipt = { staged: false, interrupted: false };
+    return "armed";
+  };
+  window.finishReceiptCheck = () => receipt?.interrupted ? "interrupted" : "missing";
   var port;
   var retired = false;
   var denied = { ok: false, code: "ACCOUNT_CHANGED" };
   window.maguaLocalPages = window.maguaLocalPieces = 1;
+  async function exchange(op, args) {
+    try {
+      if (receipt?.staged && !receipt.interrupted && op === "save" && args.mode === "roleplay") {
+        receipt.interrupted = true;
+        return await bridge.postMessage({ op, ...args, testLoss: "chat-before-write" });
+      }
+      const value = await bridge.postMessage({ op, ...args });
+      if (receipt && op === "proofWrite" && args.mode === "roleplay" && value === "ok") receipt.staged = true;
+      return value;
+    } catch (error) {
+      if ((op === "save" || op === "pageCommit") && !error?.code) {
+        throw Object.assign(Error("\u672C\u673A\u4FDD\u5B58\u5C1A\u672A\u786E\u8BA4"), { code: "STORAGE" });
+      }
+      throw error;
+    }
+  }
   function connect() {
     if (!port) port = bindPageEditor({
       Book: import_book.default,
       endpoint: "magua-lab/account/v1",
-      send: (op, args) => bridge.postMessage({ op, ...args })
+      send: exchange
     }).then((editor) => bindWritingPort(createWritingSession(editor))).catch((error) => {
       port = void 0;
       throw error;

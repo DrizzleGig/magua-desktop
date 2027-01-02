@@ -32,6 +32,7 @@ try{
   await wait(()=>q('#homePrompt'))
   expect(!window.writing36&&!window.iphone31&&!window.webkit.messageHandlers.magua31&&!window.webkit.messageHandlers.maguaLab)
   expect(!window.startHomeCheck&&!window.finishHomeCheck&&!window.startLoginCheck&&!window.finishLoginCheck)
+  expect(!window.startReceiptCheck&&!window.finishReceiptCheck)
   const state=await send('status')
   expect(!('uid' in state||'token' in state||'ticket' in state))
   expect(state.phase===(step==='registered'?'guest':'locked'))
@@ -167,6 +168,25 @@ try{
       await send('save',{serial,arg:db})
       await send('close',{serial})
       expect(!(await wire('save',{serial,arg:db})).ok)
+      mark='chat-receipt'
+      await wait(async()=>(await send('status')).results.roleplay==='unconfirmed')
+      mark='chat-wake'
+      // The seed used the native channel directly. Let the home page observe
+      // the current receipt through its regular foreground callback.
+      window.dispatchEvent(new CustomEvent('maguaForeground',{detail:true}))
+      await wait(()=>q('#accountStatus')?.textContent.includes('本机保存未确认'))
+      await tap('cloud:devices')
+      mark='chat-guidance'
+      const action=()=>q('[data-do="cloud:refresh"]')?.textContent
+      await wait(()=>action()==='核对后同步')
+      expect(q('#nativeAccountDetail').textContent.includes('本机好友和已发消息'))
+      expect(!q('#nativeAccountDetail').textContent.includes('本机正文'))
+      await send('refresh','online')
+      expect((await send('status')).results.roleplay==='unconfirmed')
+      mark='chat-manual'
+      await tap('cloud:refresh')
+      await wait(()=>action()==='立即同步')
+      expect(['updated','current'].includes((await send('status')).results.roleplay))
     }
   }else if(chat){
     mark='chat-resume'
